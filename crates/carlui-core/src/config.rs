@@ -227,6 +227,8 @@ pub struct CursorConfig {
     /// Fare hızlıca sallanınca imleç bir an büyür (bulmak kolaylaşsın). CarlUI
     /// imleci kapalıyken de çalışır.
     pub shake: bool,
+    /// Tıklayınca imleç bir an küçülüp geri büyür. CarlUI imleci kapalıyken de çalışır.
+    pub click: bool,
 }
 
 impl Default for CursorConfig {
@@ -242,6 +244,7 @@ impl Default for CursorConfig {
             edge: "auto".into(),
             scale: 0.75,
             shake: true,
+            click: true,
         }
     }
 }

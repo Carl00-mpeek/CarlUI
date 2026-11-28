@@ -15,6 +15,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 pub fn sync(cfg: &CursorConfig) {
     let cfg = cfg.clone();
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    // Eski görünümün tıklama kareleri yeni imleçte gösterilmesin.
+    crate::click::forget();
     std::thread::Builder::new()
         .name("cursor".into())
         .spawn(move || {
@@ -39,6 +41,22 @@ pub fn sync(cfg: &CursorConfig) {
             if cfg.shake && GEN.load(Ordering::SeqCst) == gen {
                 cursor::prepare_grow(&cfg);
             }
+            // Tıklama canlandırmasının keskin küçük kareleri de.
+            if GEN.load(Ordering::SeqCst) == gen {
+                crate::click::warm(&cfg);
+            }
+        })
+        .ok();
+}
+
+/// Yalnızca tıklama ayarı açıldı: imleç seti aynı, küçük kareleri hazırla.
+pub fn warm_click(cfg: &CursorConfig) {
+    let cfg = cfg.clone();
+    std::thread::Builder::new()
+        .name("cursor-click".into())
+        .spawn(move || {
+            let _g = LOCK.lock();
+            crate::click::warm(&cfg);
         })
         .ok();
 }

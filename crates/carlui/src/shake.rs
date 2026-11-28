@@ -236,15 +236,25 @@ pub fn listen(hwnd: HWND, on: bool) {
             Ok(()) => {
                 s.on = on;
                 s.unit = (cursor::system_size() as f32 / 32.0).clamp(1.0, 3.0);
-                info!("sallayınca büyüt: {}", if on { "açık" } else { "kapalı" });
+                info!("fare dinleme (sallama/tıklama): {}", if on { "açık" } else { "kapalı" });
             }
             Err(e) => warn!("sallama dinlenemiyor: {e}"),
         }
     });
 }
 
+/// İmleç şu an sallama yüzünden büyümüş mü?
+pub fn active() -> bool {
+    STATE.with_borrow(|s| s.grow.is_some())
+}
+
 /// `WM_INPUT`: fare oynadı.
 pub fn input(hwnd: HWND, cfg: &CursorConfig) {
+    // Dinleme tıklama canlandırması için de açık olabilir. Tıklama imleci
+    // değiştirmişken büyüme başlamasın: küçük kareyi asıl imleç sanıp geri koyardı.
+    if !cfg.shake || crate::click::active() {
+        return;
+    }
     STATE.with_borrow_mut(|s| {
         let now = Instant::now();
         if s.last.is_some_and(|l| now - l < SAMPLE) {
@@ -269,7 +279,7 @@ pub fn input(hwnd: HWND, cfg: &CursorConfig) {
             }
             s.target = 1.0;
             s.anim = None;
-            clock::start(hwnd);
+            clock::start(hwnd, clock::SHAKE);
         }
         let max = s.grow.as_ref().map_or(1.0, |g| g.frames.max());
         let to = next_target(s.target, max);
@@ -283,7 +293,7 @@ pub fn tick(cfg: &CursorConfig) {
     STATE.with_borrow_mut(|s| {
         let now = Instant::now();
         if s.grow.is_none() {
-            clock::stop();
+            clock::stop(clock::SHAKE);
             return;
         }
         if s.target > 1.0 && s.shook.is_none_or(|t| now - t >= HOLD) {
@@ -304,7 +314,7 @@ pub fn tick(cfg: &CursorConfig) {
         }
         if done && s.target <= 1.0 {
             s.reset();
-            clock::stop();
+            clock::stop(clock::SHAKE);
             return;
         }
         match s.grow.as_mut() {
@@ -319,7 +329,7 @@ pub fn tick(cfg: &CursorConfig) {
             }
             None => {
                 s.reset();
-                clock::stop();
+                clock::stop(clock::SHAKE);
             }
         }
     });
@@ -327,7 +337,7 @@ pub fn tick(cfg: &CursorConfig) {
 
 /// İmleci hemen asıl boyutuna döndürür (ayar değişti, imleç yeniden uygulanacak, kapanış).
 pub fn stop() {
-    clock::stop();
+    clock::stop(clock::SHAKE);
     STATE.with_borrow_mut(|s| s.reset());
 }
 
@@ -335,14 +345,14 @@ pub fn stop() {
 /// ana pencereye `FRAME` gönderir. `SetTimer` ~15,6 ms çözünürlüklü ve
 /// titrek (gerçekte ~64 Hz); 144/240 Hz ekranda küçülme takılır gibi görünür.
 /// Önceki kare işlenmeden yenisi gönderilmez, ana kuyruk dolmaz.
-mod clock {
+pub(crate) mod clock {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::*};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering::*};
     use std::sync::OnceLock;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::Graphics::Gdi::*;
 
-    static RUN: AtomicBool = AtomicBool::new(false);
+    static RUN: AtomicU32 = AtomicU32::new(0);
     static PENDING: AtomicBool = AtomicBool::new(false);
     static TARGET: AtomicIsize = AtomicIsize::new(0);
     static PERIOD_NS: AtomicU64 = AtomicU64::new(16_666_667);
@@ -369,17 +379,24 @@ mod clock {
             .unwrap_or(60)
     }
 
-    pub fn start(hwnd: HWND) {
-        let hz = max_hz();
-        PERIOD_NS.store(frame_period(hz).as_nanos() as u64, Relaxed);
+    /// Saati kullananlar (bit): saat en az biri isterken çalışır.
+    pub const SHAKE: u32 = 1;
+    pub const CLICK: u32 = 2;
+
+    pub fn start(hwnd: HWND, who: u32) {
+        // Zaten çalışıyorsa ekranlar yeniden sorulmaz (her tıklamada gereksiz iş).
+        if RUN.load(Acquire) == 0 {
+            let hz = max_hz();
+            PERIOD_NS.store(frame_period(hz).as_nanos() as u64, Relaxed);
+            PENDING.store(false, Relaxed);
+        }
         TARGET.store(hwnd.0 as isize, Relaxed);
-        PENDING.store(false, Relaxed);
-        RUN.store(true, Release);
-        THREAD.get_or_init(|| std::thread::Builder::new().name("shake-clock".into()).spawn(run).expect("saat").thread().clone()).unpark();
+        RUN.fetch_or(who, AcqRel);
+        THREAD.get_or_init(|| std::thread::Builder::new().name("anim-clock".into()).spawn(run).expect("saat").thread().clone()).unpark();
     }
 
-    pub fn stop() {
-        RUN.store(false, Release);
+    pub fn stop(who: u32) {
+        RUN.fetch_and(!who, AcqRel);
     }
 
     /// Kare işlendi: sıradaki gönderilebilir.
@@ -390,7 +407,7 @@ mod clock {
     fn run() {
         let mut next = Instant::now();
         loop {
-            if !RUN.load(Acquire) {
+            if RUN.load(Acquire) == 0 {
                 std::thread::park();
                 next = Instant::now();
                 continue;
@@ -402,7 +419,7 @@ mod clock {
                 next = now + period;
             }
             std::thread::sleep(next - now);
-            if RUN.load(Acquire) && !PENDING.swap(true, AcqRel) {
+            if RUN.load(Acquire) != 0 && !PENDING.swap(true, AcqRel) {
                 let h = HWND(TARGET.load(Relaxed) as _);
                 if unsafe { PostMessageW(h, FRAME, WPARAM(0), LPARAM(0)) }.is_err() {
                     PENDING.store(false, Release);

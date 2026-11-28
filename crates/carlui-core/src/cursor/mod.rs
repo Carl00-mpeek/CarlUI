@@ -46,6 +46,23 @@ pub fn look(cfg: &CursorConfig) -> draw::Look {
     draw::Look { style, color, glow, edge }
 }
 
+/// Basma canlandırmasının keskin kareleri: CarlUI imlecinin `id` rolü her
+/// `sizes` boyutunda yeniden çizilir (küçültülen görsel bulanık olurdu).
+/// Rol CarlUI setinde yoksa ya da animasyonluysa boş döner.
+pub fn press_frames(cfg: &CursorConfig, id: u32, sizes: &[u32]) -> Vec<(u32, swap::Pixels)> {
+    let Some(role) = Role::ALL.into_iter().find(|r| r.ocr() == id && !r.animated()) else { return Vec::new() };
+    let l = look(cfg);
+    let (hx, hy) = role.hot();
+    sizes
+        .iter()
+        .filter_map(|&s| {
+            let px = draw::Renderer::new(s).ok()?.render(role, 0, &l).ok()?;
+            let k = s as f32 / 32.0;
+            Some((s, swap::Pixels { w: s as usize, h: s as usize, hot: ((hx * k).round() as u32, (hy * k).round() as u32), px }))
+        })
+        .collect()
+}
+
 fn key(l: &draw::Look, size: u32) -> String {
     let c = |v: f32| (v * 255.0).round() as u8;
     format!(

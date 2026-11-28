@@ -15,6 +15,7 @@
 
 mod autostart;
 mod focus_log;
+mod click;
 mod fullscreen;
 mod hotkey;
 mod layouts;
@@ -361,9 +362,19 @@ fn check_fullscreen(h: &mut Host) {
         }
         h.fullscreen = s;
         zones::sync(&h.cfg, h.fullscreen.active);
-        shake::listen(h.hwnd, h.cfg.cursor.shake && !h.fullscreen.active);
+        listen_mouse(h.hwnd, &h.cfg.cursor, h.fullscreen.active);
     }
     follow_foreground(h);
+}
+
+/// Ham fare girdisi sallama ya da tıklama canlandırması için dinlenir; tam
+/// ekranda (oyun) hiç dinlenmez.
+fn listen_mouse(hwnd: HWND, c: &carlui_core::config::CursorConfig, fullscreen: bool) {
+    let on = (c.shake || c.click) && !fullscreen;
+    if !on {
+        click::stop();
+    }
+    shake::listen(hwnd, on);
 }
 
 fn shutdown(h: &mut Host) {
@@ -372,6 +383,7 @@ fn shutdown(h: &mut Host) {
     h.sup.shutdown(Duration::from_millis(1500));
     // Durum dosyası olmasa da göster: başka bir örnek dosyayı silmiş olabilir.
     shake::stop();
+    click::stop();
     taskbar::restore();
     pointer::restore();
 }
@@ -439,17 +451,22 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 LRESULT(1)
             }
             WM_INPUT => {
-                with_host(|h| shake::input(hwnd, &h.cfg.cursor));
+                with_host(|h| {
+                    click::input(hwnd, lp, &h.cfg.cursor);
+                    shake::input(hwnd, &h.cfg.cursor);
+                });
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             shake::FRAME => {
                 with_host(|h| shake::tick(&h.cfg.cursor));
+                click::tick();
                 LRESULT(0)
             }
             WM_TIMER if wp.0 == TIMER_CURSOR => {
                 let _ = KillTimer(hwnd, TIMER_CURSOR);
                 with_host(|h| {
                     shake::stop();
+                    click::stop();
                     if h.cfg.cursor.enabled {
                         pointer::sync(&h.cfg.cursor);
                     }
@@ -484,14 +501,25 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                         (true, false) => taskbar::restore(),
                         _ => {}
                     }
-                    // Yalnızca sallama ayarı değiştiyse imleç setini yeniden üretmeye gerek yok.
+                    // Yalnızca sallama/tıklama ayarı değiştiyse imleç setini yeniden üretmeye gerek yok.
                     let mut same = new.cursor.clone();
                     same.shake = h.cfg.cursor.shake;
+                    same.click = h.cfg.cursor.click;
+                    if !new.cursor.shake {
+                        shake::stop();
+                    }
+                    if !new.cursor.click {
+                        click::stop();
+                        click::forget();
+                    } else if !h.cfg.cursor.click && h.cfg.cursor == same {
+                        pointer::warm_click(&new.cursor);
+                    }
                     if h.cfg.cursor != same {
                         shake::stop();
+                        click::stop();
                         pointer::sync(&new.cursor);
                     }
-                    shake::listen(h.hwnd, new.cursor.shake && !h.fullscreen.active);
+                    listen_mouse(h.hwnd, &new.cursor, h.fullscreen.active);
                     if h.cfg.shortcuts != new.shortcuts || h.cfg.tools.rename_enabled != new.tools.rename_enabled || h.cfg.tools.disk_enabled != new.tools.disk_enabled || h.cfg.tools.unlock_enabled != new.tools.unlock_enabled {
                         hotkey::register(h.hwnd, &new);
                     }
@@ -682,7 +710,7 @@ fn run() -> Result<()> {
         });
         with_host(follow_foreground);
         with_host(|h| hotkey::register(h.hwnd, &h.cfg));
-        with_host(|h| shake::listen(h.hwnd, h.cfg.cursor.shake));
+        with_host(|h| listen_mouse(h.hwnd, &h.cfg.cursor, false));
         with_host(|h| zones::sync(&h.cfg, h.fullscreen.active));
         info!("hazır");
 
