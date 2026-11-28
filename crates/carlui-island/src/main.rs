@@ -1212,7 +1212,8 @@ fn create_window() -> Result<HWND> {
         )?;
         let on = BOOL(1);
         let size = std::mem::size_of::<BOOL>() as u32;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as *const _, size);
+        // Host backdrop brush'ın masaüstünü örnekleyebilmesi için gerekli (Win10 dahil).
+        carlui_ui::glass::enable_backdrop(hwnd);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as *const _, size);
         // Başlangıçta hiçbir yer tıklanmasın.
         SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), false);

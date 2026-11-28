@@ -30,6 +30,70 @@ pub fn v3(x: f32, y: f32) -> Vector3 {
     Vector3 { X: x, Y: y, Z: 0.0 }
 }
 
+/// Windows 10'da pencere için host backdrop açıldı mı? (`enable_backdrop` yazar.)
+static WIN10_BACKDROP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Cam yüzey barındıran pencere oluşturulunca çağrılır: host backdrop
+/// fırçasının masaüstünü örnekleyebilmesini sağlar.
+///
+/// Windows 11'de belgelenmiş `DWMWA_USE_HOSTBACKDROPBRUSH` kullanılır.
+/// Windows 10'da (1803+) bu öznitelik yok; aynı işi belgelenmemiş
+/// `SetWindowCompositionAttribute` + `ACCENT_ENABLE_HOSTBACKDROP` görür.
+/// Bulanıklık pencerenin tamamına değil yalnızca fırçanın çizildiği (clip'li,
+/// yuvarlak köşeli) cam katmanına uygulandığı için dikdörtgen bulanıklık çıkmaz.
+pub fn enable_backdrop(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_HOSTBACKDROPBRUSH};
+    if carlui_core::os::is_win11() {
+        let on = BOOL(1);
+        unsafe {
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as *const _, 4);
+        }
+        return;
+    }
+    if carlui_core::os::build() < 17134 || std::env::var_os("CARLUI_NO_WIN10_BLUR").is_some() {
+        return;
+    }
+    if unsafe { set_accent(hwnd, 5) } {
+        WIN10_BACKDROP.store(true, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        carlui_core::info!("Windows 10 host backdrop açılamadı; opak cama dönülüyor");
+    }
+}
+
+/// Bu süreçte sistem bulanıklığı kullanılabilir mi?
+pub fn backdrop_available() -> bool {
+    carlui_core::os::is_win11() || WIN10_BACKDROP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    color: u32,
+    animation: u32,
+}
+
+#[repr(C)]
+struct CompositionData {
+    attribute: u32,
+    data: *mut core::ffi::c_void,
+    size: usize,
+}
+
+/// user32!SetWindowCompositionAttribute(WCA_ACCENT_POLICY). Belgelenmemiş
+/// olduğu için dinamik bulunur; yoksa ya da başarısızsa `false`.
+unsafe fn set_accent(hwnd: windows::Win32::Foundation::HWND, state: u32) -> bool {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    type Swca = unsafe extern "system" fn(windows::Win32::Foundation::HWND, *mut CompositionData) -> i32;
+    let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
+    let Some(f) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return false };
+    let f: Swca = std::mem::transmute(f);
+    let mut accent = AccentPolicy { state, flags: 0, color: 0, animation: 0 };
+    let mut data = CompositionData { attribute: 19, data: &mut accent as *mut _ as *mut _, size: std::mem::size_of::<AccentPolicy>() };
+    f(hwnd, &mut data) != 0
+}
+
 pub struct Glass {
     /// Yüzeyin kendisi; Size/Offset/AnchorPoint buradan ayarlanır.
     pub root: ContainerVisual,
@@ -72,10 +136,12 @@ impl Glass {
         };
 
         // 1) Sistem arka plan bulanıklığı
-        // Windows 10'da host backdrop fırçası yok (çağrı hata verir ya da boş
-        // çizer); yerine opak bir taban rengi koyarız ki yüzey okunur kalsın.
-        if carlui_core::os::is_win11() {
-            layer(&comp.CreateHostBackdropBrush()?.cast()?)?;
+        // Windows 10'da fırça ancak pencere `enable_backdrop` ile hazırlanınca
+        // masaüstünü örnekler; hazırlanamadıysa opak taban rengi konur ki yüzey
+        // okunur kalsın.
+        let host = if backdrop_available() { comp.CreateHostBackdropBrush().ok() } else { None };
+        if let Some(host) = host {
+            layer(&host.cast()?)?;
         } else {
             let base = if crate::tone::light() { Rgba(0xF3, 0xF3, 0xF3, 0xF5) } else { Rgba(0x20, 0x20, 0x20, 0xF5) };
             layer(&comp.CreateColorBrushWithColor(exact(base))?.cast()?)?;

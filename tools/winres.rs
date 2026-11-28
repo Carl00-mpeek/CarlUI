@@ -1,6 +1,7 @@
 // Exe simgesini gömer: assets\icons\<ad>.ico → .rc → .res (Windows SDK'daki
 // rc.exe) → bağlayıcı. Simge kaynak kimliği 1'dir (LoadIconW(inst, 1)).
-// rc.exe bulunamazsa derleme durmaz, yalnızca uyarı verir. Her exe'nin
+// GNU hedefinde rc.exe yerine MinGW'nin windres'i kullanılır.
+// rc.exe/windres bulunamazsa derleme durmaz, yalnızca uyarı verir. Her exe'nin
 // build.rs'i bu dosyayı `include!` ile alır. Simgeler tools\make-icons.ps1
 // ile üretilir.
 
@@ -48,11 +49,33 @@ fn version_rc() -> String {
     )
 }
 
+/// GNU (MinGW) hedefi: aynı .rc betiği MinGW'nin windres'iyle COFF nesnesine
+/// derlenip bağlayıcıya verilir. `WINDRES` ortam değişkeni yolu değiştirir.
+#[allow(dead_code)]
+fn embed_gnu(name: &str, script: &std::path::Path, obj: &std::path::Path) {
+    let windres = std::env::var("WINDRES").unwrap_or_else(|_| "windres".into());
+    let ok = std::process::Command::new(&windres)
+        .args(["-O", "coff", "-i"])
+        .arg(script)
+        .arg("-o")
+        .arg(obj)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        println!("cargo:rustc-link-arg-bins={}", obj.display());
+    } else {
+        println!("cargo:warning=windres bulunamadı ya da simgeyi derleyemedi; {name} simgesiz derleniyor");
+    }
+}
+
 #[allow(dead_code)]
 fn embed_icon(name: &str) {
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
-        return;
-    }
+    let gnu = match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+        Ok("msvc") => false,
+        Ok("gnu") => true,
+        _ => return,
+    };
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let ico = manifest.join(r"..\..\assets\icons").join(format!("{name}.ico"));
     println!("cargo:rerun-if-changed={}", ico.display());
@@ -61,14 +84,18 @@ fn embed_icon(name: &str) {
         println!("cargo:warning=simge yok: {}", ico.display());
         return;
     };
-    let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe bulunamadı; {name} simgesiz derleniyor");
-        return;
-    };
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let script = out.join("icon.rc");
     let path = ico.display().to_string().trim_start_matches(r"\\?\").replace('\\', "\\\\");
     std::fs::write(&script, format!("1 ICON \"{path}\"\n{}", version_rc())).unwrap();
+    if gnu {
+        embed_gnu(name, &script, &out.join("icon.o"));
+        return;
+    }
+    let Some(rc) = find_rc() else {
+        println!("cargo:warning=rc.exe bulunamadı; {name} simgesiz derleniyor");
+        return;
+    };
     let res = out.join("icon.res");
     let ok = std::process::Command::new(rc).arg("/nologo").arg("/fo").arg(&res).arg(&script).status().map(|s| s.success()).unwrap_or(false);
     if ok {

@@ -123,6 +123,8 @@ pub struct App {
     /// Dışarı tıklamayla son kapanış: aynı tıklama dock'un Başlat düğmesine
     /// denk geldiyse menü hemen yeniden açılmasın.
     outside_at: Option<Instant>,
+    /// Pencere bu süreçte en az bir kez gösterildi mi (bkz. `show`).
+    shown_once: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -223,13 +225,21 @@ impl App {
             // açılışın son karesi bir an görünmesin.
             self.set_alpha(from);
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, x, y + self.slide_px(from), w, h, SWP_NOACTIVATE);
-            let _ = self.paint();
+            let painted = self.paint().is_ok() && self.rt.is_some();
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             // Görünür olunca gelen çizim isteği gereksiz (kare zaten çizildi);
-            // ilk animasyon karesini 30 ms bekletiyordu. Eksik simge varsa kalsın.
-            if !self.icons.borrow().missed {
+            // ilk animasyon karesini 30 ms bekletiyordu. Ama süreç açıldıktan
+            // sonraki ilk gösterimde katmanlı pencerenin yüzeyi ShowWindow'da
+            // kurulur ve gizliyken çizilen kare kaybolur; çizim başarısızsa da
+            // (açılış/güncelleme sonrası GPU hazır değil) kare yoktur. Bu
+            // durumlarda çizim isteği kalır, ilk animasyon karesi yeniden çizer.
+            // Yoksa menü, fare üstüne gelip yeniden çizdirene dek boş kalıyordu.
+            if painted && self.shown_once && !self.icons.borrow().missed {
                 let _ = ValidateRect(self.hwnd, None);
+            } else {
+                self.invalidate();
             }
+            self.shown_once = true;
         }
         // Klavye menüye gelsin: yazmaya başlayınca harf aramaya aktarılır.
         carlui_core::win::force_foreground(self.hwnd);
@@ -700,7 +710,9 @@ impl App {
         self.hits = hits;
         unsafe {
             if rt.EndDraw(None, None).is_err() {
+                // Hedef yeniden kurulup bir sonraki fırsatta tekrar çizilsin.
                 self.rt = None;
+                self.invalidate();
             }
         }
         Ok(())
@@ -967,6 +979,7 @@ fn main() -> Result<()> {
             home_x: 0,
             frame_queued: false,
             outside_at: None,
+            shown_once: false,
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         info!("Win menüsü hazır");

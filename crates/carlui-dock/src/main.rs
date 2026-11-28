@@ -1356,8 +1356,8 @@ fn create_window(class: PCWSTR, proc: WNDPROC, title: PCWSTR) -> Result<HWND> {
         )?;
         let on = BOOL(1);
         let size = std::mem::size_of::<BOOL>() as u32;
-        // Host backdrop brush'ın masaüstünü örnekleyebilmesi için gerekli.
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as *const _, size);
+        // Host backdrop brush'ın masaüstünü örnekleyebilmesi için gerekli (Win10 dahil).
+        carlui_ui::glass::enable_backdrop(hwnd);
         // Aero Peek / Win+Tab önizlemelerinde görünmesin.
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as *const _, size);
         Ok(hwnd)

@@ -64,6 +64,26 @@ fn clean_icon(s: &str) -> String {
     s.trim().trim_matches('"').to_string()
 }
 
+/// `DisplayIcon` yazmayan kurucular için (Discord, rustup…) simge kaldırma
+/// komutundaki exe'den alınır. Bu exe'ler çoğu zaman uygulamanın kendi
+/// simgesini taşır (Discord'un Update.exe'si gibi). msiexec ve genel kaldırıcılar
+/// (unins000.exe, uninstall.exe) uygulamanın değil kurucunun simgesini
+/// gösterdiği için atlanır.
+fn uninstall_exe(cmd: &str) -> Option<String> {
+    let cmd = cmd.trim();
+    let path = if let Some(rest) = cmd.strip_prefix('"') {
+        rest.split('"').next()?.to_string()
+    } else {
+        let end = cmd.to_ascii_lowercase().find(".exe")? + 4;
+        cmd[..end].to_string()
+    };
+    let file = Path::new(&path).file_name()?.to_string_lossy().to_ascii_lowercase();
+    if !file.ends_with(".exe") || file == "msiexec.exe" || file.starts_with("unins") || file.starts_with("uninst") {
+        return None;
+    }
+    Path::new(&path).exists().then_some(path)
+}
+
 /// FILETIME değerini `YYYYMMDD` metnine çevirir (UTC).
 fn day(filetime: u64) -> String {
     // 1601-01-01 ile 1970-01-01 arası 134774 gün.
@@ -125,7 +145,7 @@ fn read(root: &str, sub: &str, guard: &Guard) -> Option<App> {
     // Bazı kurucular yalnızca sessiz kaldırma komutu yazar.
     let raw = k.string("UninstallString").or_else(|| k.string("QuietUninstallString"));
     let uninstall = if msi { format!("MsiExec.exe /X{sub}") } else { run::msi_fix(&raw?) };
-    let icon = k.string("DisplayIcon").map(|s| clean_icon(&s)).filter(|p| Path::new(p).exists()).unwrap_or_default();
+    let icon = k.string("DisplayIcon").map(|s| clean_icon(&s)).filter(|p| Path::new(p).exists()).or_else(|| uninstall_exe(&uninstall)).unwrap_or_default();
     let mut location = k.string("InstallLocation").map(|s| s.trim_matches('"').trim_end_matches('\\').to_string()).unwrap_or_default();
     if location.is_empty() {
         let exe = if msi { String::new() } else { run::split(&uninstall).0 };
@@ -308,6 +328,10 @@ mod tests {
         assert_eq!(clean_icon(r#""C:\a b\x.exe",0"#), r"C:\a b\x.exe");
         assert_eq!(clean_icon(r"C:\a\x.ico"), r"C:\a\x.ico");
         assert_eq!(clean_icon(r"C:\a,b\x.exe,-101"), r"C:\a,b\x.exe");
+        assert_eq!(uninstall_exe(r"MsiExec.exe /X{1}"), None);
+        assert_eq!(uninstall_exe(r#""C:\Windows\notepad.exe" --x"#).as_deref(), Some(r"C:\Windows\notepad.exe"));
+        assert_eq!(uninstall_exe(r"C:\Windows\notepad.exe --uninstall").as_deref(), Some(r"C:\Windows\notepad.exe"));
+        assert_eq!(uninstall_exe(r#""C:\Windows\unins000.exe""#), None);
     }
 
     #[test]

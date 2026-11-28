@@ -88,8 +88,8 @@ pub fn ui_font_w() -> PCWSTR {
 }
 
 /// Yalnızca Fluent Icons'ta bulunan birkaç glifi MDL2'deki karşılığına çevirir.
-/// Fluent Icons varsa glif aynen döner. CarlUI'nin kullandığı E7xx–EDxx glifleri
-/// iki yazı tipinde de aynı kod noktasındadır.
+/// Fluent Icons varsa glif aynen döner. CarlUI'nin kullandığı diğer E7xx–EDxx
+/// glifleri iki yazı tipinde de aynı kod noktasındadır (segmdl2.ttf ile denetlendi).
 pub fn glyph(c: char) -> char {
     if has_fluent_icons() {
         return c;
@@ -99,6 +99,8 @@ pub fn glyph(c: char) -> char {
         0xEEA0 => '\u{E950}', // RAM → Component
         0xF2B7 => '\u{E8C1}', // Çeviri → Character
         0xF012 => '\u{E7B8}', // Arşiv → Package
+        0xE733 => '\u{F140}', // Blocked (Durdur) → StatusCircleBlock
+        0xED1A => '\u{E890}', // Hide → View
         _ => c,
     }
 }

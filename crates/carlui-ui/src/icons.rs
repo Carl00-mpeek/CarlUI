@@ -117,13 +117,7 @@ fn unplated_logo(dir: &std::path::Path, key: &str, req: i32) -> Option<std::path
     let mut best: Option<(i32, std::path::PathBuf)> = None;
     for e in std::fs::read_dir(logo.parent()?).ok()?.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
-        let Some(size) = name
-            .strip_prefix(&format!("{stem}.targetsize-"))
-            .and_then(|s| s.strip_suffix("_altform-unplated.png"))
-            .and_then(|s| s.parse::<i32>().ok())
-        else {
-            continue;
-        };
+        let Some(size) = unplated_size(&name, &stem) else { continue };
         let better = match &best {
             None => true,
             Some((b, _)) => (size >= req && (*b < req || size < *b)) || (*b < req && size > *b),
@@ -133,6 +127,38 @@ fn unplated_logo(dir: &std::path::Path, key: &str, req: i32) -> Option<std::path
         }
     }
     best.map(|(_, p)| p)
+}
+
+/// Plakasız logo dosyasının piksel boyu. Paketler iki adlandırma kullanır:
+/// `logo.targetsize-48_altform-unplated.png` (çoğu uygulama) ve
+/// `logo.scale-200_altform-unplated.png` (Ayarlar gibi sistem uygulamaları;
+/// 44 pikselin yüzdesi). Ölçeksiz `logo.altform-unplated.png` 44 sayılır.
+fn unplated_size(name: &str, stem: &str) -> Option<i32> {
+    let rest = name.strip_prefix(stem)?.strip_prefix('.')?;
+    if rest == "altform-unplated.png" {
+        return Some(44);
+    }
+    let q = rest.strip_suffix("_altform-unplated.png")?;
+    if let Some(n) = q.strip_prefix("targetsize-") {
+        return n.parse().ok();
+    }
+    let pct: i32 = q.strip_prefix("scale-")?.parse().ok()?;
+    Some(44 * pct / 100)
+}
+
+#[cfg(test)]
+mod unplated_tests {
+    use super::unplated_size;
+
+    #[test]
+    fn names() {
+        assert_eq!(unplated_size("logo.targetsize-48_altform-unplated.png", "logo"), Some(48));
+        assert_eq!(unplated_size("logo.scale-200_altform-unplated.png", "logo"), Some(88));
+        assert_eq!(unplated_size("logo.altform-unplated.png", "logo"), Some(44));
+        assert_eq!(unplated_size("logo.scale-200_altform-lightunplated.png", "logo"), None);
+        assert_eq!(unplated_size("logo.scale-200.png", "logo"), None);
+        assert_eq!(unplated_size("logox.altform-unplated.png", "logo"), None);
+    }
 }
 
 /// PNG dosyasını PBGRA olarak yükler.
