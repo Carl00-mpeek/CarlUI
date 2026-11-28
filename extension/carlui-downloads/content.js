@@ -30,6 +30,8 @@
     .no:hover, .again:hover { background: #dfdcef; }
     .no:focus-visible, .again:focus-visible { outline-color: #7a2fc0; }
   }`;
+  // Açık tema stili ayrı <style> olarak eklenir (innerHTML sabit kalır).
+  const addLight = (r) => { const s = document.createElement("style"); s.textContent = LIGHT; r.appendChild(s); };
   window.__carlVault = true;
 
   // Firefox `browser` (söz döndürür), Chromium `chrome` (geri çağırma).
@@ -112,7 +114,6 @@
   .note { position: absolute; right: 0; top: 28px; padding: 7px 9px; border-radius: 6px; background: #23202a; color: #eee;
     font-weight: 400; white-space: nowrap; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
   .note.on { display: block; }
-  ${LIGHT}
 </style>
 <button class="pill" title="Carl Vault ile doldur">
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.5 2.5 3.6v4.1c0 3.2 2.3 5.8 5.5 6.8 3.2-1 5.5-3.6 5.5-6.8V3.6z"/><rect x="5.6" y="7.2" width="4.8" height="3.6" rx=".6" fill="currentColor" stroke="none"/><path d="M6.6 7.2V6a1.4 1.4 0 0 1 2.8 0v1.2"/></svg>
@@ -120,6 +121,7 @@
 </button>
 <div class="menu"></div>
 <div class="note"></div>`;
+  addLight(root);
   const pill = root.querySelector(".pill");
   const label = root.querySelector(".label");
   const menu = root.querySelector(".menu");
@@ -353,7 +355,6 @@
   .no { background: #3a3445; color: #eee; }
   .no:hover { background: #48405a; }
   button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
-  ${LIGHT}
 </style>
 <div class="box" role="dialog" aria-label="Carl Vault">
   <div class="head"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.5 2.5 3.6v4.1c0 3.2 2.3 5.8 5.5 6.8 3.2-1 5.5-3.6 5.5-6.8V3.6z"/></svg>Carl Vault</div>
@@ -361,6 +362,7 @@
   <label class="nm"><span></span><input maxlength="120" spellcheck="false"></label>
   <div class="row"><button class="no"></button><button class="yes"></button></div>
 </div>`;
+  addLight(barRoot);
   const barMsg = barRoot.querySelector(".msg");
   const barRow = barRoot.querySelector(".row");
   const nameBox = barRoot.querySelector(".nm");
@@ -514,13 +516,13 @@
   .use:hover { background: #9b55d6; }
   .again { background: #3a3445; color: #eee; }
   .again:hover { background: #48405a; }
-  ${LIGHT}
 </style>
 <div class="box">
   <div class="t"></div>
   <div class="pw"></div>
   <div class="row"><label><input type="checkbox" class="sym" checked><span class="symt"></span></label><button class="again">↻</button><button class="use"></button></div>
 </div>`;
+  addLight(genRoot);
   const genPw = genRoot.querySelector(".pw");
   const genSym = genRoot.querySelector(".sym");
   const genText = () => {
