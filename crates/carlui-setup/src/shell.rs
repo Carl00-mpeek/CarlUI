@@ -23,7 +23,9 @@ use windows::{
 pub const NO_WINDOW: u32 = 0x0800_0000;
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CarlUI";
 pub const FIREFOX_KEY: &str = r"Software\Mozilla\Firefox\Extensions";
-pub const EXT_ID: &str = "downloads@carlui.local";
+pub const EXT_ID: &str = "carlui@carl00-mpeek.github.io";
+/// Eski kimlik (Firefox Eklentileri'nde başka hesapta kayıtlı); kayıt defterinden silinir.
+pub const OLD_EXT_ID: &str = "downloads@carlui.local";
 pub const UNINSTALLER: &str = "CarlUI-Uninstall.exe";
 
 fn wide(s: &str) -> Vec<u16> {

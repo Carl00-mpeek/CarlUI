@@ -89,8 +89,10 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
             let _ = std::fs::remove_file(&l);
         }
     }
-    if shell::reg_get(windows::Win32::System::Registry::HKEY_CURRENT_USER, shell::FIREFOX_KEY, shell::EXT_ID).is_some_and(|v| points_into(&v, dir)) {
-        shell::reg_delete_value(shell::FIREFOX_KEY, shell::EXT_ID);
+    for id in [shell::EXT_ID, shell::OLD_EXT_ID] {
+        if shell::reg_get(windows::Win32::System::Registry::HKEY_CURRENT_USER, shell::FIREFOX_KEY, id).is_some_and(|v| points_into(&v, dir)) {
+            shell::reg_delete_value(shell::FIREFOX_KEY, id);
+        }
     }
     office::unregister();
     shell::reg_delete_key(shell::UNINSTALL_KEY);

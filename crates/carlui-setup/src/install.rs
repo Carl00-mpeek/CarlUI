@@ -283,6 +283,7 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
 
     if o.firefox && payload::XPI.is_some() {
         let xpi = xpi_path(&o.dir).display().to_string();
+        shell::reg_delete_value(shell::FIREFOX_KEY, shell::OLD_EXT_ID);
         if shell::reg_set(shell::FIREFOX_KEY, &[(shell::EXT_ID, shell::Val::Str(&xpi))]) {
             notes.push(t!("Firefox bir sonraki açılışta eklentiyi etkinleştirmek için onay isteyecek", "Firefox will ask to enable the extension next time it starts").into());
         } else {
