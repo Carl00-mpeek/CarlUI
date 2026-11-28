@@ -40,6 +40,7 @@ pub mod importing;
 pub mod passkeys;
 pub mod leaks;
 mod hello;
+mod mailcodes;
 
 pub const TIMER_CLIP: usize = 3;
 /// Windows Hello imzası ya da sızıntı denetimi bitti (arka plan iş parçacığından).
@@ -127,6 +128,12 @@ pub enum Act {
     HelloToggle,
     /// Güvenlik sayfasında parolaları sızıntı listesinde ara (HIBP).
     LeakCheck,
+    /// Güvenlik sayfasında Gmail'i bağla (Form(4) istemci kimliği, Form(5) sır).
+    MailConnect,
+    /// Süren Gmail bağlamasından vazgeç.
+    MailCancel,
+    /// Gmail bağlantısını kaldır (iki adımlı).
+    MailRemove,
     /// Kaydırılabilir alan (tekerlek hedefi, tıklanmaz).
     Scroll,
 }
@@ -262,7 +269,7 @@ pub struct App {
     pub dir: PathBuf,
     pub vault: Option<Vault>,
     pub view: View,
-    pub form: [TextBox; 4],
+    pub form: [TextBox; 6],
     pub want_recovery: bool,
     pub focus: Option<Focus>,
     pub search: TextBox,
@@ -276,6 +283,8 @@ pub struct App {
     /// Art arda yanlış parola: bekleme süresi (diskte, bkz. `throttle`).
     throttle: Throttle,
     pub confirm_remove_recovery: bool,
+    /// Gmail bağlantısını kaldırma onayı bekleniyor.
+    pub confirm_mail_remove: bool,
     /// Panoya verilen tek kullanımlık belirteçler (Aşama 2).
     pub tokens: Tokens,
     /// Ekran görüntüsü aracından gelen, henüz açılmamış 2FA (otpauth adresi).
@@ -308,6 +317,8 @@ pub struct App {
     pub hello_busy: bool,
     /// Sızıntı denetimi: çalışıyor mu ve son sonuç.
     pub leak: crate::app::leaks::LeakState,
+    /// Gmail kodları: bağlama, arka plan bakışı ve bulunan kodlar.
+    pub mail: mailcodes::MailState,
 }
 
 /// Bekleyen 2FA aktarımı bu kadar sonra unutulur.
@@ -350,7 +361,7 @@ impl App {
             dir,
             vault,
             view,
-            form: [TextBox::new("", false), TextBox::new("", false), TextBox::new("", false), TextBox::new("", false)],
+            form: std::array::from_fn(|_| TextBox::new("", false)),
             want_recovery: true,
             focus: Some(Focus::Form(0)),
             search: TextBox::new("", false),
@@ -363,6 +374,7 @@ impl App {
             clip_seq: None,
             throttle,
             confirm_remove_recovery: false,
+            confirm_mail_remove: false,
             tokens: Tokens::default(),
             import: None,
             batch: None,
@@ -379,6 +391,7 @@ impl App {
             back: None,
             hello_busy: false,
             leak: Default::default(),
+            mail: Default::default(),
         }
     }
 
@@ -418,6 +431,7 @@ impl App {
         self.import_error = None;
         self.export_error = None;
         self.confirm_remove_recovery = false;
+        self.confirm_mail_remove = false;
         self.focus = match self.view {
             View::Setup | View::Locked | View::Recover | View::NewPassword => Some(Focus::Form(0)),
             View::Security => Some(Focus::Form(2)),
@@ -442,6 +456,7 @@ impl App {
         self.clear_forms();
         self.search.clear();
         self.leak.report = None;
+        self.mail_forget();
         self.codes.clear();
         self.tokens.clear();
         self.with_passkey.clear();
@@ -549,8 +564,11 @@ impl App {
         if let Request::AppFill { hwnd } = req {
             return self.app_request(hwnd, client_pid);
         }
+        if let Request::AppMailCode { hwnd, since } = req {
+            return self.app_mail_code(hwnd, since, client_pid);
+        }
         let passkey = matches!(req, Request::PasskeyCreate { .. } | Request::PasskeyGet { .. } | Request::PasskeyWait { .. });
-        if (passkey || matches!(req, Request::Find { .. } | Request::Fill { .. } | Request::Open { .. } | Request::Save { .. })) && !self.cfg.vault.browser_fill {
+        if (passkey || matches!(req, Request::Find { .. } | Request::Fill { .. } | Request::Open { .. } | Request::Save { .. } | Request::MailCode { .. })) && !self.cfg.vault.browser_fill {
             return Reply::fallback(t!("Tarayıcıda doldurma Ayarlar'da kapalı.", "Browser filling is turned off in Settings."));
         }
         if let Request::Open { back } = req {
@@ -562,6 +580,10 @@ impl App {
         if passkey {
             return self.passkey_request(req);
         }
+        // Gmail bağlı değilse kilitliyken de "kilitli" denmez (eklenti düğme göstermesin).
+        if matches!(req, Request::MailCode { .. }) && !self.mail_linked() {
+            return Reply::no(t!("Carl Vault'ta Gmail bağlı değil.", "Gmail isn't connected in Carl Vault."));
+        }
         if !self.is_open() {
             self.tokens.clear();
             return Reply { locked: true, ..Reply::no(t!("Carl Vault kilitli.", "Carl Vault is locked.")) };
@@ -571,7 +593,8 @@ impl App {
             Request::Find { url } => self.find_logins(&url),
             Request::Fill { url, id } => self.fill_login(&url, &id),
             Request::Save { url, user, password, commit, name } => self.save_login(&url, Zeroizing::new(user), Zeroizing::new(password), commit, &name),
-            Request::ImportTotp { .. } | Request::AppFill { .. } | Request::Open { .. } | Request::PasskeyCreate { .. } | Request::PasskeyGet { .. } | Request::PasskeyWait { .. } => unreachable!(),
+            Request::MailCode { url, since } => self.mail_code(&url, since),
+            Request::ImportTotp { .. } | Request::AppFill { .. } | Request::AppMailCode { .. } | Request::Open { .. } | Request::PasskeyCreate { .. } | Request::PasskeyGet { .. } | Request::PasskeyWait { .. } => unreachable!(),
         }
     }
 
@@ -779,6 +802,9 @@ impl App {
         if !matches!(a, Act::RemoveRecovery) {
             self.confirm_remove_recovery = false;
         }
+        if !matches!(a, Act::MailRemove) {
+            self.confirm_mail_remove = false;
+        }
         match a {
             Act::Focus(f) => self.focus = Some(f),
             Act::Scroll => {}
@@ -819,6 +845,16 @@ impl App {
             Act::HelloUnlock => self.hello_start(false),
             Act::HelloToggle => self.hello_toggle(),
             Act::LeakCheck => self.leak_start(),
+            Act::MailConnect => self.mail_connect(),
+            Act::MailCancel => self.mail_cancel(),
+            Act::MailRemove => {
+                if self.confirm_mail_remove {
+                    self.confirm_mail_remove = false;
+                    self.mail_remove();
+                } else {
+                    self.confirm_mail_remove = true;
+                }
+            }
             Act::GoRecover => {
                 self.clear_forms();
                 self.go(View::Recover);
@@ -1161,7 +1197,7 @@ impl App {
         match &self.view {
             View::Setup | View::NewPassword => vec![Focus::Form(0), Focus::Form(1)],
             View::Locked | View::Recover => vec![Focus::Form(0)],
-            View::Security => vec![Focus::Form(2), Focus::Form(0), Focus::Form(1), Focus::Form(3)],
+            View::Security => vec![Focus::Form(2), Focus::Form(0), Focus::Form(1), Focus::Form(4), Focus::Form(5), Focus::Form(3)],
             View::Restore => vec![Focus::Form(3)],
             View::List => vec![Focus::Search],
             View::Edit(e) => std::iter::once(Focus::Name).chain((0..e.fields.len()).map(Focus::Value)).collect(),
@@ -1221,6 +1257,7 @@ impl App {
                 View::NewPassword => self.act(Act::SetPassword),
                 View::Security if matches!(f, Focus::Form(1)) => self.act(Act::ChangePassword),
                 View::Security if matches!(f, Focus::Form(3)) => self.act(Act::Export),
+                View::Security if matches!(f, Focus::Form(5)) => self.act(Act::MailConnect),
                 View::Restore => self.act(Act::Restore),
                 View::Edit(_) if crate::ui::ctrl_down() => self.act(Act::Save),
                 _ => self.next_focus(),

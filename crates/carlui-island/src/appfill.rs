@@ -19,14 +19,24 @@
 //!   başka Chromium pencerelerine sorulmaz). Kutu bulunursa düğme yanında;
 //!   bulunamazsa başlık giriş ekranını açıkça söylüyorsa üst ortada, adres
 //!   başlığında hiç görünmez (yükleniyor ekranı olabilir).
+//!
+//! E-posta kodu: düğmeyle giriş yapıldıktan sonra (4 dk) ya da öndeki
+//! uygulamanın başlığı kod istiyorsa ("Steam Guard", "Doğrulama"…) ada,
+//! pencere öndeyken birkaç saniyede bir kasaya `Request::AppMailCode` sorar.
+//! Kasa bağlı Gmail'de kod bulursa düğme "Kod 123456" olur; basınca kod
+//! odaktaki kutuya yazılır. Kendiliğinden hiçbir şey yazılmaz. Kasa
+//! kapalıyken açılmaz, Gmail bağlı değilse bir süre hiç sorulmaz.
 
 use carlui_core::{
-    vaultlink::{ask, linked_apps, Request},
+    vaultlink::{ask, linked_apps, Reply, Request},
     win,
 };
 use std::{
     cell::RefCell,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -35,7 +45,7 @@ use windows::{
         Foundation::*,
         Graphics::Gdi::*,
         System::{Com::*, LibraryLoader::GetModuleHandleW},
-        UI::{Accessibility::*, HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+        UI::{Accessibility::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
 
@@ -44,6 +54,19 @@ pub static ENABLED: AtomicBool = AtomicBool::new(true);
 
 const TIMER: usize = 1;
 const WM_DONE: u32 = WM_APP + 1;
+/// Kasanın e-posta kodu yanıtı geldi (`CODE_REPLY`).
+const WM_CODE: u32 = WM_APP + 2;
+/// Kod izleme bu kadar sürer.
+const WATCH_FOR: Duration = Duration::from_secs(4 * 60);
+/// Kasaya en sık bu arayla sorulur (kasa Gmail'e kendi sıklığıyla bakar).
+const CODE_POLL: Duration = Duration::from_secs(4);
+/// Gmail bağlı değil / ayar kapalı: bu süre hiç sorulmaz.
+const MAIL_OFF: Duration = Duration::from_secs(5 * 60);
+/// Kod isteyen pencere başlıklarındaki sözcükler (küçük harf).
+const CODE_WORDS: [&str; 14] = ["steam guard", "doğrulama", "dogrulama", "verification", "verify", "two-factor", "two-step", "2fa", "güvenlik kodu", "security code", "onay kodu", "one-time", "tek kullanımlık", "confirm your email"];
+
+/// Kod sorusunun yanıtı: (pencere, yanıt; kasa kapalıysa `None`).
+static CODE_REPLY: Mutex<Option<(isize, Option<Reply>)>> = Mutex::new(None);
 const SCAN_EVERY: Duration = Duration::from_millis(1500);
 /// Taraması bu kadar süren pencere bir daha taranmaz (çok büyük ağaç).
 const SLOW_SCAN: Duration = Duration::from_millis(400);
@@ -52,6 +75,17 @@ const SLOW_SCAN: Duration = Duration::from_millis(400);
 const SKIP: [&str; 12] = ["explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "lockapp", "logonui", "consent", "credentialuibroker", "keepass", "keepassxc", "bitwarden"];
 /// Giriş ekranı başlıklarındaki sözcükler (küçük harf).
 const LOGIN_WORDS: [&str; 9] = ["giriş", "oturum aç", "sign in", "sign-in", "log in", "login", "anmelden", "connexion", "iniciar sesión"];
+
+/// E-posta kodu beklenen uygulama penceresi.
+struct Watch {
+    hwnd: HWND,
+    until: Instant,
+    /// Bu zamandan (Unix ms) sonra gelen postalar.
+    since: i64,
+    asking: bool,
+    asked: Option<Instant>,
+    code: Option<String>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Look {
@@ -77,6 +111,14 @@ struct State {
     linked: (Vec<String>, Option<Instant>),
     size: (i32, i32),
     scale: f32,
+    watch: Option<Watch>,
+    /// Kod izlemesi bitmiş pencereler (başlıkları yüzünden yeniden başlamasın).
+    watched: Vec<isize>,
+    /// Yazılmış kodlar (yeniden önerilmez).
+    used: Vec<String>,
+    mail_off: Option<Instant>,
+    /// Düğme şu an kod gösteriyor.
+    showing: Option<String>,
 }
 
 thread_local! {
@@ -118,6 +160,11 @@ pub fn start() {
                 linked: (Vec::new(), None),
                 size: (0, 0),
                 scale: 1.0,
+                watch: None,
+                watched: Vec::new(),
+                used: Vec::new(),
+                mail_off: None,
+                showing: None,
             })
         });
         SetTimer(btn, TIMER, 250, None);
@@ -168,6 +215,37 @@ fn url_title(title: &str) -> bool {
     let t = title.trim().to_lowercase();
     let page = t.rsplit_once(" - ").map_or(t.as_str(), |(p, _)| p).trim();
     !page.is_empty() && !page.contains(char::is_whitespace) && page.contains('.') && page.contains('/')
+}
+
+/// Başlık e-posta kodu istiyor gibi mi ("Steam Guard", "Doğrulama kodu"…).
+fn code_title(title: &str) -> bool {
+    let t = title.to_lowercase();
+    CODE_WORDS.iter().any(|w| t.contains(w))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Kodu odaktaki kutuya harf harf yazar (tek haneli kutu dizileri kendiliğinden
+/// ilerler). Pencere önden çekilirse durur; kod başka pencereye gitmez.
+fn type_code(target: HWND, code: &str) {
+    std::thread::sleep(Duration::from_millis(60));
+    for u in code.encode_utf16() {
+        if unsafe { GetForegroundWindow() } != target {
+            carlui_core::warn!("uygulama düğmesi: pencere önde değil; kod yazılmadı");
+            return;
+        }
+        let key = |up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: u, dwFlags: if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE }, time: 0, dwExtraInfo: 0 } },
+        };
+        unsafe {
+            SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    carlui_core::info!("uygulama düğmesi: e-posta kodu yazıldı");
 }
 
 impl State {
@@ -221,8 +299,8 @@ impl State {
         found
     }
 
-    /// Düğme bu pencerede nerede görünmeli (sol üst köşe, ekran koordinatı).
-    fn place(&mut self, fg: HWND) -> Option<(i32, i32)> {
+    /// Düğmenin görünebileceği bir uygulama penceresiyse anahtarı.
+    fn app_of(&mut self, fg: HWND) -> Option<String> {
         unsafe {
             if fg.is_invalid() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() || GetAncestor(fg, GA_ROOT) != fg {
                 return None;
@@ -245,7 +323,12 @@ impl State {
         }
         let dpi = unsafe { GetDpiForWindow(fg) };
         self.scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-        let (bw, bh) = ((86.0 * self.scale) as i32, (28.0 * self.scale) as i32);
+        Some(key)
+    }
+
+    /// Düğme bu pencerede nerede görünmeli (sol üst köşe, ekran koordinatı).
+    fn place(&mut self, fg: HWND, key: &str) -> Option<(i32, i32)> {
+        let (bw, bh) = self.button_size();
         let wr = rect(fg);
         if self.chromium.0 != fg {
             self.chromium = (fg, win::is_chromium_window(fg));
@@ -258,7 +341,7 @@ impl State {
         if self.chromium.1 {
             let t = title(fg);
             let linked = self.linked().to_vec();
-            let sure = login_title(&t, &key, &linked);
+            let sure = login_title(&t, key, &linked);
             if !sure && !url_title(&t) {
                 return None;
             }
@@ -304,12 +387,27 @@ impl State {
         if fg == self.btn {
             return;
         }
-        let spot = if ENABLED.load(Ordering::Relaxed) { self.place(fg) } else { None };
+        let key = if ENABLED.load(Ordering::Relaxed) { self.app_of(fg) } else { None };
+        self.track(fg, key.is_some());
+        let code = key.as_ref().and(self.watch.as_ref()).filter(|w| w.hwnd == fg).and_then(|w| w.code.clone());
+        if self.showing != code {
+            self.showing = code;
+            unsafe {
+                let _ = InvalidateRect(self.btn, None, true);
+            }
+        }
+        let (w, h) = self.button_size();
+        let spot = key.and_then(|k| self.place(fg, &k));
+        // Kod varken pencere giriş ekranı değilse düğme üst ortada durur.
+        let spot = spot.or_else(|| {
+            self.showing.as_ref()?;
+            let wr = rect(fg);
+            Some((wr.left + (wr.right - wr.left - w) / 2, wr.top + (8.0 * self.scale) as i32))
+        });
         unsafe {
             match spot {
                 Some((x, y)) => {
                     self.target = fg;
-                    let (w, h) = ((86.0 * self.scale) as i32, (28.0 * self.scale) as i32);
                     if self.size != (w, h) {
                         self.size = (w, h);
                         let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h / 2 * 2 / 2 + 8, h / 2 * 2 / 2 + 8);
@@ -327,8 +425,102 @@ impl State {
         }
     }
 
+    /// Düğmenin boyutu (kod gösterirken kodun uzunluğuna göre geniş).
+    fn button_size(&self) -> (i32, i32) {
+        let w = match &self.showing {
+            Some(c) => 66.0 + 8.5 * c.chars().count() as f32,
+            None => 86.0,
+        };
+        ((w * self.scale) as i32, (28.0 * self.scale) as i32)
+    }
+
+    fn remember(&mut self, hwnd: HWND) {
+        if self.watched.len() > 64 {
+            self.watched.clear();
+        }
+        self.watched.push(hwnd.0 as isize);
+    }
+
+    /// `hwnd` için e-posta kodu izlemesini başlatır (`back`: bu kadar önceki postalar da sayılır).
+    fn start_watch(&mut self, hwnd: HWND, back: Duration) {
+        if self.mail_off.is_some_and(|t| t.elapsed() < MAIL_OFF) {
+            return;
+        }
+        self.watched.retain(|h| *h != hwnd.0 as isize);
+        self.watch = Some(Watch { hwnd, until: Instant::now() + WATCH_FOR, since: now_ms() - back.as_millis() as i64, asking: false, asked: None, code: None });
+    }
+
+    /// İzlemeyi sürdürür: süresi dolanı bırakır, kod isteyen başlıkta başlatır,
+    /// izlenen pencere öndeyse kasaya sorar.
+    fn track(&mut self, fg: HWND, eligible: bool) {
+        let ended = self.watch.as_ref().is_some_and(|w| Instant::now() > w.until || !unsafe { IsWindow(w.hwnd) }.as_bool());
+        if ended {
+            if let Some(w) = self.watch.take() {
+                self.remember(w.hwnd);
+            }
+        }
+        if self.watch.is_none() && eligible && !self.watched.contains(&(fg.0 as isize)) && code_title(&title(fg)) {
+            self.start_watch(fg, Duration::from_secs(3 * 60));
+        }
+        let btn = self.btn.0 as isize;
+        let Some(w) = self.watch.as_mut() else { return };
+        if w.hwnd != fg || w.asking || w.asked.is_some_and(|t| t.elapsed() < CODE_POLL) {
+            return;
+        }
+        w.asking = true;
+        w.asked = Some(Instant::now());
+        let (hwnd, since) = (w.hwnd.0 as isize, w.since);
+        let _ = std::thread::Builder::new().name("appfill-code".into()).spawn(move || {
+            // Kasa kapalıysa açılmaz: kod isteyen her pencerede kasa başlamasın.
+            let reply = ask(&Request::AppMailCode { hwnd, since }).ok();
+            if let Ok(mut g) = CODE_REPLY.lock() {
+                *g = Some((hwnd, reply));
+            }
+            unsafe {
+                let _ = PostMessageW(HWND(btn as _), WM_CODE, WPARAM(0), LPARAM(0));
+            }
+        });
+    }
+
+    /// Kasanın kod yanıtı.
+    fn on_code(&mut self) {
+        let Some((h, reply)) = CODE_REPLY.lock().ok().and_then(|mut g| g.take()) else { return };
+        let Some(w) = self.watch.as_mut().filter(|w| w.hwnd.0 as isize == h) else { return };
+        w.asking = false;
+        match reply {
+            Some(r) if r.locked => {} // kilit açılınca kod çıkar
+            Some(r) if r.ok => {
+                if !r.code.is_empty() && !self.used.contains(&r.code) {
+                    w.code = Some(r.code);
+                }
+            }
+            other => {
+                // Kasa kapalı (yalnızca bu pencere) ya da Gmail bağlı değil / ayar kapalı.
+                let hwnd = w.hwnd;
+                self.watch = None;
+                self.remember(hwnd);
+                if let Some(r) = other {
+                    carlui_core::info!("uygulama düğmesi: e-posta kodu sorulmayacak: {}", r.message);
+                    self.mail_off = Some(Instant::now());
+                }
+            }
+        }
+    }
+
     fn click(&mut self) {
         if self.look == Look::Busy || self.target.is_invalid() {
+            return;
+        }
+        if let Some(code) = self.showing.take() {
+            let target = self.target;
+            self.used.push(code.clone());
+            self.watch = None;
+            self.remember(target);
+            unsafe {
+                let _ = ShowWindow(self.btn, SW_HIDE);
+            }
+            let h = target.0 as isize;
+            let _ = std::thread::Builder::new().name("appfill-type".into()).spawn(move || type_code(HWND(h as _), &code));
             return;
         }
         self.look = Look::Busy;
@@ -393,14 +585,22 @@ impl State {
             let old = SelectObject(dc, glyph);
             SetTextColor(dc, COLORREF(0x00FFC24C));
             let mut gr = RECT { left: pad, top: 0, right: pad + gw, bottom: r.bottom };
-            let mut g: Vec<u16> = (if failed { "\u{E783}" } else { "\u{E72E}" }).encode_utf16().collect();
+            let icon = if failed {
+                "\u{E783}"
+            } else if self.showing.is_some() {
+                "\u{E715}" // posta
+            } else {
+                "\u{E72E}"
+            };
+            let mut g: Vec<u16> = icon.encode_utf16().collect();
             DrawTextW(dc, &mut g, &mut gr, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             SelectObject(dc, text);
             SetTextColor(dc, COLORREF(0x00F2F2F2));
-            let label = match self.look {
-                Look::Busy => "…",
-                Look::Failed(_) => carlui_core::t!("Olmadı", "Failed"),
-                Look::Idle => "Vault",
+            let label = match (&self.showing, self.look) {
+                (_, Look::Busy) => "…".to_string(),
+                (_, Look::Failed(_)) => carlui_core::t!("Olmadı", "Failed").to_string(),
+                (Some(code), Look::Idle) => format!("{} {code}", carlui_core::t!("Kod", "Code")),
+                (None, Look::Idle) => "Vault".to_string(),
             };
             let mut tr = RECT { left: pad + gw + (4.0 * self.scale) as i32, top: 0, right: r.right - pad / 2, bottom: r.bottom };
             let mut l: Vec<u16> = label.encode_utf16().collect();
@@ -430,9 +630,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if wp.0 != 0 {
                     // Kasa öne geldi ya da yazıyor: düğme yeni öndeki pencereye göre yeniden konur.
                     let _ = ShowWindow(s.btn, SW_HIDE);
+                    // Giriş sonrası site e-postayla kod yollayabilir.
+                    let target = s.target;
+                    s.start_watch(target, Duration::from_secs(60));
                 }
                 let _ = InvalidateRect(s.btn, None, true);
             });
+            LRESULT(0)
+        }
+        WM_CODE => {
+            with(|s| s.on_code());
             LRESULT(0)
         }
         WM_PAINT => {
@@ -450,7 +657,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{login_title, url_title};
+    use super::{code_title, login_title, url_title};
 
     /// Canlı pencerede adım adım: `CARLUI_HWND=<ondalık> cargo test -p carlui-island live_window -- --ignored --nocapture`
     #[test]
@@ -463,7 +670,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let ua: Option<IUIAutomation> = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
-        let mut s = State { btn: HWND::default(), ua, target: HWND::default(), look: Look::Idle, scanned: (HWND::default(), None, None), slow: Vec::new(), warm: Vec::new(), noted: None, chromium: (HWND::default(), false), linked: (Vec::new(), None), size: (0, 0), scale: 1.0 };
+        let mut s = State { btn: HWND::default(), ua, target: HWND::default(), look: Look::Idle, scanned: (HWND::default(), None, None), slow: Vec::new(), warm: Vec::new(), noted: None, watch: None, watched: Vec::new(), used: Vec::new(), mail_off: None, showing: None, chromium: (HWND::default(), false), linked: (Vec::new(), None), size: (0, 0), scale: 1.0 };
         let t = title(hwnd);
         let exe = win::window_exe(hwnd);
         println!("title={t:?} exe={exe} key={} chromium={} game={} game_front={}", win::app_key_of(&exe), win::is_chromium_window(hwnd), win::window_like_game(hwnd), win::game_in_front());
@@ -475,7 +682,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
         }
         s.scanned.1 = None;
-        println!("place={:?}", s.place(hwnd));
+        println!("place={:?}", s.app_of(hwnd).and_then(|k| s.place(hwnd, &k)));
         unsafe {
             let ua = s.ua.as_ref().unwrap();
             let edits = ua.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0)).unwrap();
@@ -500,6 +707,15 @@ mod tests {
         assert!(!url_title("#genel | Sunucu - Discord"));
         assert!(!url_title(" - Discord"));
         assert!(!url_title("Steam"));
+    }
+
+    #[test]
+    fn code_titles() {
+        assert!(code_title("Steam Guard"));
+        assert!(code_title("Doğrulama kodu"));
+        assert!(code_title("Verify your email - Epic Games"));
+        assert!(!code_title("Visual Studio Code"));
+        assert!(!code_title("Friends - Discord"));
     }
 
     #[test]

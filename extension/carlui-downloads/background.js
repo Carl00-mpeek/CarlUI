@@ -289,6 +289,7 @@ API.runtime.onMessage.addListener((msg, sender, reply) => {
     msg.op === "vault-find" ? call("/vault/find", { url }, 5000)
     : msg.op === "vault-fill" ? call("/vault/fill", { url, id: String(msg.id || "") }, 5000)
     : msg.op === "vault-open" ? call("/vault/open", {}, 15000)
+    : msg.op === "vault-mailcode" ? call("/vault/mailcode", { url, since: Number(msg.since) || 0 }, 5000)
     : msg.op === "vault-capture" ? capture(tab, url, msg)
     : msg.op === "vault-pending" ? (pending.get(tab)?.check ?? Promise.resolve({ show: false }))
     : msg.op === "vault-save" ? save(tab, msg.name)

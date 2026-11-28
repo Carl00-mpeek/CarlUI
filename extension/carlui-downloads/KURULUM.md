@@ -63,6 +63,46 @@ boyut görünür.
 - Listede passkey'i olan kayıtlarda mor **Passkey** etiketi görünür; kaydı
   düzenlerken passkey'i kaldırabilirsiniz.
 
+## E-posta kodları (Gmail)
+Site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456**
+çıkar; basınca kod yazılır. Kod kendiliğinden yazılmaz.
+
+- Kasa açık olmalı. Kilitliyse düğme **Carl Vault kilitli** der; basınca kasa
+  öne gelir, kilidi açınca kod çıkar.
+- Yalnızca kod kutusu görünürken ve son 15 dakikada gelen postalara bakılır.
+  Gmail'e yalnızca okuma izniyle bağlanılır; posta içeriği kaydedilmez, bağlantı
+  anahtarı kasanın içinde şifreli durur.
+- Birden çok kod varsa önce sayfanın sitesinden gelen, sonra en yeni gösterilir.
+  Düğmenin üzerine gelince gönderen görünür.
+- **Masaüstü uygulamaları (Steam, Epic…):** Adanın **Vault** düğmesiyle giriş
+  yaptıktan sonra 4 dakika, ya da pencere başlığı kod istiyorsa ("Steam Guard",
+  "Doğrulama"…) ada kasaya kod sorar. Kod gelince düğme **Kod 123456** olur;
+  önce kod kutusuna tıkla, sonra düğmeye bas, kod harf harf yazılır. Uygulamanın
+  sitesinden gelen posta (Steam → steampowered.com) öne alınır. Ayarlar → Carl
+  Vault → "Uygulamalarda doldurma" kapalıysa çıkmaz. Kasa kapalıyken ada kasayı
+  açmaz.
+
+**Bir kez kurulum (yaklaşık 5 dakika).** Google, Gmail'i okuyan her uygulamanın
+kendi OAuth istemcisi olmasını ister; bu istemci senin Google hesabında olur:
+
+1. https://console.cloud.google.com adresinde yeni bir proje oluştur.
+2. **API'ler ve Hizmetler → Kitaplık**'ta **Gmail API**'yi bul, **Etkinleştir**'e bas.
+3. **OAuth izin ekranı**'nda (Google Auth Platform) kullanıcı türü **Harici**
+   seç, uygulama adı ve e-posta adresini gir.
+4. **Kitle (Audience)** bölümünde **Uygulamayı yayınla**'ya bas (**Yayında /
+   In production**). Test modunda kalırsa Google bağlantıyı 7 günde bir düşürür.
+   Uygulama doğrulanmamış kalır; bu yalnızca senin kullanımın için sorun değildir.
+5. **İstemciler → İstemci oluştur**, tür **Masaüstü uygulaması**. Çıkan
+   **İstemci kimliği** ve **İstemci sırrı**'nı kopyala.
+6. Carl Vault → **Güvenlik → E-posta kodları (Gmail)** bölümüne ikisini yapıştır,
+   **Gmail'i bağla**'ya bas. Tarayıcıda hesabını seç. "Google bu uygulamayı
+   doğrulamadı" uyarısında **Gelişmiş → (uygulama adı) sayfasına git**'e bas,
+   Gmail okuma iznini onayla. Sekme "Gmail bağlandı" deyince kapatabilirsin.
+
+Bağlantıyı **Bağlantıyı kaldır** ile silersin; izin Google tarafında da geri
+alınır. Ayarlar → Carl Vault → "Tarayıcıda doldurma" kapalıysa kod düğmesi de
+çıkmaz.
+
 ## İndirmeler: ne yapar?
 - **İndirme yöneticisi açıkken:** Tarayıcıda bir indirme başlayınca tarayıcıdaki
   indirme hemen iptal edilir; onay vermeden hiçbir şey inmez. Ada aşağı doğru

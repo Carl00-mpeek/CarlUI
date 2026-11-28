@@ -115,6 +115,24 @@ pub enum Request {
     /// kayda `app://<anahtar>` bağı eklenir) ve giriş bilgileri pencereye
     /// yazılır. Uygulama anahtarını kasa pencereden kendisi çıkarır.
     AppFill { hwnd: isize },
+    /// Tarayıcı eklentisi: sayfada tek kullanımlık kod kutusu var. Kasa bağlı
+    /// Gmail'e arka planda bakar; `since` (Unix ms) sonrasında gelen en yeni
+    /// kodu `Reply::code` ile verir. Kod yoksa yanıt boştur, eklenti yeniden
+    /// sorar. Kod sayfaya yalnızca kullanıcı düğmeye basınca yazılır.
+    MailCode {
+        url: String,
+        #[serde(default)]
+        since: i64,
+    },
+    /// Adanın uygulama düğmesi: `hwnd` (Steam Guard gibi kod isteyen uygulama
+    /// penceresi) için bağlı Gmail'de `since` sonrasında gelen en yeni kod.
+    /// Uygulama anahtarını kasa pencereden kendisi çıkarır; uygulamanın
+    /// sitesinden gelen posta öne alınır. Kodu ada kullanıcı basınca yazar.
+    AppMailCode {
+        hwnd: isize,
+        #[serde(default)]
+        since: i64,
+    },
 }
 
 /// Bir sayfaya uyan kayıt (yalnızca ad ve kullanıcı adı; parola yok).
@@ -157,6 +175,18 @@ pub struct Reply {
     /// Passkey sonucu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<PasskeyCred>,
+    /// `MailCode` yanıtı: postada bulunan kod.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    /// `MailCode` yanıtı: kodun geldiği gönderen.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// `MailCode` yanıtı: gönderen sayfanın sitesinden.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_site: bool,
+    /// `MailCode` yanıtı: posta hâlâ aranıyor (eklenti biraz sonra yeniden sorar).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub busy: bool,
 }
 
 /// Passkey sonucu (hepsi base64url). Kayıtta `attestation_object` ve
@@ -340,7 +370,17 @@ mod tests {
         let j = serde_json::to_string(&r).unwrap();
         assert!(j.contains("\"op\":\"app-fill\""), "{j}");
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+        let r = Request::MailCode { url: "https://x.com".into(), since: 1764331200000 };
+        let j = serde_json::to_string(&r).unwrap();
+        assert!(j.contains("\"op\":\"mail-code\""), "{j}");
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+        assert_eq!(serde_json::from_str::<Request>(r#"{"op":"mail-code","url":"u"}"#).unwrap(), Request::MailCode { url: "u".into(), since: 0 });
+        let r = Request::AppMailCode { hwnd: 9, since: 5 };
+        let j = serde_json::to_string(&r).unwrap();
+        assert!(j.contains("\"op\":\"app-mail-code\""), "{j}");
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
         let reply = Reply::no("x");
-        assert!(!serde_json::to_string(&reply).unwrap().contains("fill"), "boş alanlar yazılmaz");
+        let j = serde_json::to_string(&reply).unwrap();
+        assert!(!j.contains("fill") && !j.contains("code") && !j.contains("busy"), "boş alanlar yazılmaz");
     }
 }

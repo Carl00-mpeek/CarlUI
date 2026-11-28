@@ -106,6 +106,11 @@
   - Tarayıcı eklentisiyle giriş sayfalarını doldurur (Ctrl+Shift+L), yeni
     girişte ya da parola değişince kaydetmeyi sorar, kayıt formunda güçlü
     parola önerir. Passkey de saklar.
+  - E-posta kodları: Gmail bağlanırsa (Güvenlik sayfası, yalnızca okuma
+    izni) site e-postana kod yollayınca kod kutusunun yanında "Vault: 123456"
+    çıkar; basınca yazılır. Masaüstü uygulamalarında (Steam Guard, Epic…)
+    adanın düğmesi "Kod 123456" olur ve kodu odaktaki kutuya yazar. Kurulum:
+    eklentinin `KURULUM.md` dosyası.
   - Masaüstü uygulamalarında (Steam, Discord…) giriş ekranında "Vault"
     düğmesi çıkar; kayıt seçince giriş bilgisi yazılıp giriş yapılır. Kayıt
     bir dahaki sefer için o uygulamaya bağlanır. Oyunlarda görünmez.
@@ -366,8 +371,8 @@ imzalanması için başvuru yapıldı.
 ### Gizlilik
 
 CarlUI veri toplamaz, telemetri içermez. Yalnızca senin istediğin işlerde
-(döviz kuru, çeviri, web araması, kasa sızıntı denetimi, indirmeler, model
-indirme) ve günlük
+(döviz kuru, çeviri, web araması, kasa sızıntı denetimi, bağladıysan Gmail'deki
+kodlar, indirmeler, model indirme) ve günlük
 güncelleme denetiminde (GitHub API) internete bağlanır; denetim **Ayarlar →
 Genel → Sistem** bölümünden kapatılabilir. Yapay zekâ özellikleri
 tamamen bilgisayarında çalışır; ses, metin ve görüntülerin hiçbir yere

@@ -31,6 +31,7 @@ const FORMAT: u32 = 1;
 const AAD_MK_PW: &[u8] = b"carlui-vault/1/mk/password";
 const AAD_MK_REC: &[u8] = b"carlui-vault/1/mk/recovery";
 const AAD_MK_HELLO: &[u8] = b"carlui-vault/1/mk/hello";
+const AAD_MAIL: &[u8] = b"carlui-vault/1/mail";
 /// Ek dosya üst sınırı.
 pub const MAX_FILE: u64 = 25 * 1024 * 1024;
 
@@ -51,6 +52,9 @@ struct VaultFile {
     mk_recovery: Option<Sealed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mk_hello: Option<HelloWrap>,
+    /// Gmail bağlantısı (`mail::Link`), ana anahtarla mühürlü.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mail: Option<Sealed>,
     entries: Vec<EntryRec>,
 }
 
@@ -167,7 +171,7 @@ impl Vault {
         std::fs::create_dir_all(dir).map_err(io)?;
         let mk = Key::random()?;
         let pk = kdf.derive(password.as_bytes())?;
-        let file = VaultFile { format: FORMAT, mk_password: crypto::wrap_key(&pk, AAD_MK_PW, &mk)?, kdf, mk_recovery: None, mk_hello: None, entries: Vec::new() };
+        let file = VaultFile { format: FORMAT, mk_password: crypto::wrap_key(&pk, AAD_MK_PW, &mk)?, kdf, mk_recovery: None, mk_hello: None, mail: None, entries: Vec::new() };
         let v = Vault { dir: dir.to_path_buf(), file, open: Some(Open { mk, items: Vec::new() }) };
         v.save()?;
         Ok(v)
@@ -288,6 +292,33 @@ impl Vault {
     pub fn disable_hello(&mut self) -> Result<()> {
         if self.file.mk_hello.take().is_some() {
             self.save()?;
+        }
+        Ok(())
+    }
+
+    /// Gmail bağlı mı (kilitliyken de bilinir; içerik çözülmez).
+    pub fn has_mail_link(&self) -> bool {
+        self.file.mail.is_some()
+    }
+
+    pub fn mail_link(&self) -> Result<Option<crate::mail::Link>> {
+        let mk = &self.opened()?.mk;
+        match &self.file.mail {
+            None => Ok(None),
+            Some(s) => from_json(&crypto::open(mk, AAD_MAIL, s)?).map(Some),
+        }
+    }
+
+    /// Gmail bağlantısını yazar ya da (`None`) siler; kaydedilemezse eski hal kalır.
+    pub fn set_mail_link(&mut self, link: Option<&crate::mail::Link>) -> Result<()> {
+        let sealed = match link {
+            Some(l) => Some(crypto::seal(&self.opened()?.mk, AAD_MAIL, &to_json(l)?)?),
+            None => None,
+        };
+        let old = std::mem::replace(&mut self.file.mail, sealed);
+        if let Err(e) = self.save() {
+            self.file.mail = old;
+            return Err(e);
         }
         Ok(())
     }
@@ -446,6 +477,25 @@ mod tests {
         let d = std::env::temp_dir().join(format!("carlui-vault-test-{}", hex::encode(&crypto::random::<8>().unwrap())));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn mail_link_sealed() {
+        let d = tmp();
+        let mut v = Vault::create(&d, "parola-1", KdfParams::fast()).unwrap();
+        assert!(!v.has_mail_link());
+        let l = crate::mail::Link { client_id: "id".into(), client_secret: "gizli-sir".into(), refresh_token: "1//yenile".into(), email: "a@b.c".into() };
+        v.set_mail_link(Some(&l)).unwrap();
+        let raw = std::fs::read_to_string(d.join("vault.json")).unwrap();
+        assert!(!raw.contains("gizli-sir") && !raw.contains("yenile"));
+        let mut w = Vault::load(&d).unwrap();
+        assert!(w.has_mail_link());
+        assert!(w.mail_link().is_err());
+        w.unlock("parola-1").unwrap();
+        assert_eq!(w.mail_link().unwrap(), Some(l));
+        w.set_mail_link(None).unwrap();
+        assert!(!Vault::load(&d).unwrap().has_mail_link());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn sample(name: &str, secret: &str) -> (Meta, Body) {

@@ -317,6 +317,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             with(|a| {
                 a.app.hello_done();
                 a.app.leak_done();
+                a.app.mail_done();
                 a.invalidate();
             });
             LRESULT(0)

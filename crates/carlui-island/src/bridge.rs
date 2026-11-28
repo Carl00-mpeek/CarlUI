@@ -299,11 +299,12 @@ fn handle(mut s: TcpStream, hwnd: isize) {
             let msg = t!("Eklentinin Carl Vault'a bağlanması gerekiyor. Eklentiyi güncelleyip yeniden dene.", "The extension needs to connect to Carl Vault. Update the extension and try again.");
             respond(&mut s, "200 OK", &serde_json::json!({ "ok": false, "pair": true, "message": msg }).to_string());
         }
-        ("POST", "/vault/find") | ("POST", "/vault/fill") | ("POST", "/vault/save") => {
+        ("POST", "/vault/find") | ("POST", "/vault/fill") | ("POST", "/vault/save") | ("POST", "/vault/mailcode") => {
             use carlui_core::vaultlink::{ask, Request};
             let req = match path.as_str() {
                 "/vault/find" => Request::Find { url: g("url") },
                 "/vault/fill" => Request::Fill { url: g("url"), id: g("id") },
+                "/vault/mailcode" => Request::MailCode { url: g("url"), since: v.get("since").and_then(|x| x.as_i64()).unwrap_or(0) },
                 _ => Request::Save { url: g("url"), user: g("user"), password: g("password"), commit: v.get("commit").and_then(|x| x.as_bool()).unwrap_or(false), name: g("name") },
             };
             let body = match ask(&req) {

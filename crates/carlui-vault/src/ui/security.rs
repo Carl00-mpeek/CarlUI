@@ -66,6 +66,7 @@ pub fn paint(app: &App, p: &mut P, w: f32, h: f32) -> f32 {
             y = hello(app, p, x, y, cw);
         }
         y = leaks(app, p, x, y, cw);
+        y = mail(app, p, x, y, cw);
 
         section(p, t!("İçe aktar", "Import"), x, &mut y, cw);
         y += para(
@@ -112,8 +113,8 @@ pub fn paint(app: &App, p: &mut P, w: f32, h: f32) -> f32 {
         para(
             p,
             t!(
-                "Kasa yalnızca bu bilgisayarda, %APPDATA%\\CarlUI\\vault içinde şifreli durur. Hiçbir veri sunucuya gönderilmez. Hiçbir yazılım mutlak güvenlik sağlayamaz; bilgisayarını güncel ve temiz tut.",
-                "The vault is stored encrypted only on this computer, in %APPDATA%\\CarlUI\\vault. No data is sent to a server. No software can promise absolute security; keep your computer updated and clean."
+                "Kasa yalnızca bu bilgisayarda, %APPDATA%\\CarlUI\\vault içinde şifreli durur. Kasa verisi sunucuya gönderilmez (Gmail bağlıysa yalnızca Google'dan posta okunur).Hiçbir yazılım mutlak güvenlik sağlayamaz; bilgisayarını güncel ve temiz tut.",
+                "The vault is stored encrypted only on this computer, in %APPDATA%\\CarlUI\\vault. Vault data isn't sent to a server (with Gmail connected, mail is only read from Google).No software can promise absolute security; keep your computer updated and clean."
             ),
             x,
             y,
@@ -219,6 +220,65 @@ fn leaks(app: &App, p: &mut P, mut x: f32, mut y: f32, cw: f32) -> f32 {
         ) + 4.0;
     }
     y + 14.0
+}
+
+/// "E-posta kodları" bölümü: Gmail'i bağla/kaldır, durum.
+fn mail(app: &App, p: &mut P, x: f32, mut y: f32, cw: f32) -> f32 {
+    section(p, t!("E-posta kodları (Gmail)", "Email codes (Gmail)"), x, &mut y, cw);
+    let linked = app.mail_linked();
+    let (msg, col) = match (linked, app.mail_account()) {
+        (true, Some(a)) if !a.is_empty() => (t!(format!("Bağlı: {a}"), format!("Connected: {a}")), GREEN),
+        (true, _) => (t!("Gmail bağlı.", "Gmail is connected.").to_string(), GREEN),
+        _ => (t!("Gmail bağlı değil.", "Gmail isn't connected.").to_string(), TEXT),
+    };
+    p.text(&msg, R::new(x + 2.0, y, cw, 22.0), 13.0, true, col, 0.95, Align::Left);
+    y += 28.0;
+    y += para(
+        p,
+        t!(
+            "Siteler girişte e-postana kod yollayınca eklenti kod kutusunun yanında \"Vault: 123456\" gösterir; basınca yazılır. Masaüstü uygulamalarında (Steam Guard…) adanın düğmesi \"Kod 123456\" olur. Kasa yalnızca açıkken, kod istenirken ve yalnızca okuma izniyle son 15 dakikadaki postalara bakar. Posta içeriği kaydedilmez; bağlantı anahtarı kasanın içinde şifreli durur.",
+            "When a site emails you a sign-in code, the extension shows \"Vault: 123456\" next to the code box; press it to fill. In desktop apps (Steam Guard…) the island button turns into \"Code 123456\". The vault looks only while it's unlocked, only while a code is being asked for, and only at the last 15 minutes of mail, with read-only access. Mail content isn't stored; the connection key stays encrypted inside the vault."
+        ),
+        x,
+        y,
+        cw,
+        12.5,
+        TEXT,
+        0.6,
+    ) + 10.0;
+    if let Some(e) = &app.mail.error {
+        y += para(p, e, x, y, cw, 12.5, ORANGE, 0.95) + 6.0;
+    }
+    if linked {
+        let l = if app.confirm_mail_remove { t!("Emin misin?", "Sure?") } else { t!("Bağlantıyı kaldır", "Disconnect") };
+        p.button(R::new(x, y, 190.0, 34.0), Some('\u{E8BB}'), l, Act::MailRemove, true, true);
+        return y + 50.0;
+    }
+    y += para(
+        p,
+        t!(
+            "Bir kez kurulur: Google Cloud Console'da proje aç, Gmail API'yi etkinleştir, OAuth izin ekranını \"Yayında\" yap (yoksa bağlantı 7 günde düşer) ve \"Masaüstü uygulaması\" türünde OAuth istemcisi oluştur. Kimliği ve sırrı buraya yapıştır. Ayrıntı: KURULUM.md.",
+            "One-time setup: create a project in Google Cloud Console, enable the Gmail API, set the OAuth consent screen to \"In production\" (otherwise the connection drops after 7 days) and create an OAuth client of type \"Desktop app\". Paste its ID and secret here. Details: KURULUM.md."
+        ),
+        x,
+        y,
+        cw,
+        12.0,
+        TEXT,
+        0.45,
+    ) + 10.0;
+    let fw = cw.min(420.0);
+    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(4), false, t!("İstemci kimliği (….apps.googleusercontent.com)", "Client ID (….apps.googleusercontent.com)"));
+    y += 46.0;
+    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(5), true, t!("İstemci sırrı", "Client secret"));
+    y += 50.0;
+    if app.mail.connecting {
+        p.button(R::new(x, y, 230.0, 34.0), None, t!("Tarayıcıda onay bekleniyor…", "Waiting for approval…"), Act::MailConnect, false, false);
+        p.button(R::new(x + 240.0, y, 110.0, 34.0), None, t!("Vazgeç", "Cancel"), Act::MailCancel, true, false);
+    } else {
+        primary(p, R::new(x, y, 180.0, 36.0), t!("Gmail'i bağla", "Connect Gmail"), Act::MailConnect, true);
+    }
+    y + 50.0
 }
 
 /// "Dışa aktar" bölümü: biçim, parola seçimi, ana parola ve düğme.

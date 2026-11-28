@@ -107,6 +107,11 @@
   - With the browser extension it fills login pages (Ctrl+Shift+L), offers to
     save new logins and changed passwords, and suggests a strong password on
     sign-up forms. It stores passkeys too.
+  - Email codes: connect Gmail (Security page, read-only access) and when a
+    site emails you a code, "Vault: 123456" appears next to the code box;
+    press it to fill. In desktop apps (Steam Guard, Epic…) the island's button
+    turns into "Code 123456" and types the code into the focused box. Setup:
+    the extension's `KURULUM.md`.
   - In desktop apps (Steam, Discord…) a "Vault" button appears on the sign-in
     screen; pick an item and the login is typed and submitted. The item is
     linked to that app for next time. Never shown over games.
@@ -368,7 +373,8 @@ Windows installers are to be signed for free through
 
 CarlUI collects no data and has no telemetry. It only connects to other
 systems when you ask it to (currency rates, translation, web search, the
-vault breach check, downloads, model downloads) and for the daily update
+vault breach check, codes from Gmail if you connected it, downloads, model
+downloads) and for the daily update
 check against the GitHub API, which can be turned off in **Settings → General
 → System**. AI features
 run entirely on your PC; your voice, text and images are never sent anywhere.

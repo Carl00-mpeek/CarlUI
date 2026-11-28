@@ -50,6 +50,10 @@
 //! Passkey (`passkey`, pencere tarafı `app/passkeys.rs`): eklenti sitenin
 //! WebAuthn isteğini yakalar; kasa onay kartını gösterir, ES256 anahtarını
 //! kaydın şifreli gövdesinde saklar ve girişte imzalar.
+//!
+//! E-posta kodları (`mail`, pencere tarafı `app/mailcodes.rs`): Gmail salt
+//! okuma yetkisiyle bağlanır; eklenti kod kutusu görünce son 15 dakikadaki
+//! postalardan kodu sorar, kullanıcı "Vault: 123456" düğmesine basınca yazar.
 
 pub mod autofill;
 pub mod card;
@@ -61,6 +65,7 @@ pub mod export;
 pub(crate) mod hex;
 pub mod import;
 pub mod leak;
+pub mod mail;
 pub mod passkey;
 pub mod recovery;
 pub mod throttle;

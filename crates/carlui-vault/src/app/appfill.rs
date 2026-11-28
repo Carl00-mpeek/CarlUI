@@ -30,7 +30,7 @@ impl AppAsk {
 }
 
 /// Uygulama penceresi kabul edilir mi; öyleyse anahtarı.
-fn app_target(hwnd: HWND, client_pid: u32) -> Result<String, String> {
+pub(super) fn app_target(hwnd: HWND, client_pid: u32) -> Result<String, String> {
     unsafe {
         if hwnd.is_invalid() || !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || GetAncestor(hwnd, GA_ROOT) != hwnd {
             return Err(t!("Uygulama penceresi geçersiz.", "The app window isn't valid.").into());
