@@ -1,19 +1,29 @@
 ## Türkçe
 
-**CarlUI 1.3.4: Dock artık sağ tık menüsünden sonra büyük ikonla kalmıyor ve tarayıcıda gezerken açık takılı kalmıyor.**
+**CarlUI 1.3.5: Carl Vault e-postana gelen doğrulama kodlarını Gmail'den bulup tek tıkla yazıyor: tarayıcıda ve Steam, Epic gibi masaüstü uygulamalarında.**
 
-**Düzeltmeler**
-- **Sağ tıktan sonra büyük kalan ikon:** Dock'ta bir öğeye sağ tıklayıp menüden bir işlem seçince ikon üzerine gelme büyüklüğünde kalıyor, fare yeniden üstüne gelene kadar küçülmüyordu. Menü açıkken farenin çıktığı bildirimi kayboluyor, komut öğeleri yeniden kurunca da dock hangi ikonun büyük olduğunu unutuyordu. Menü (ve klasör yığını) kapanınca dock artık imlecin gerçek yerine bakıp ikonları yerine oturtuyor.
-- **Dock'un açık takılı kalması:** Önizlemedeki bir pencere kartına tıklayınca önizleme kapanıyor ama "imleç önizlemenin üstünde" bilgisi açık kalıyordu; dock da bu yüzden bir daha otomatik gizlenmiyordu. Önizleme kapanınca bu bilgi artık sıfırlanıyor, gizleme de dock, önizleme ve pil panelinde imlecin gerçekten üstlerinde olup olmadığını denetliyor.
-- **Yarıda kalan sürükleme:** Bir ikonu sürüklerken başka bir pencere öne gelirse ya da Alt+Tab yapılırsa ikon bırakıldığı yerde ya da basılı boyutta kalabiliyordu. Artık sürükleme iptal edilip ikonlar eski sıralarına dönüyor.
+**Yeni**
+- **E-posta kodları (Gmail):** Carl Vault → Güvenlik → "E-posta kodları (Gmail)" bölümünden Gmail hesabını bağlayabilirsin. Bağlantı yalnızca okuma izniyle kurulur. Bağlantı anahtarı kasanın içinde şifreli durur, posta içeriği kaydedilmez. Kurulum adımları eklentinin KURULUM.md dosyasında.
+- **Tarayıcıda (eklenti 1.8.0):** Bir site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456** düğmesi çıkar; basınca kod yazılır. Birden çok kod varsa önce sayfanın sitesinden gelen, sonra en yeni kod seçilir. Kasa kilitliyse düğme kasayı öne getirir.
+- **Masaüstü uygulamalarında:** Adanın **Vault** düğmesiyle giriş yaptıktan sonra 4 dakika boyunca ya da pencere başlığı kod istiyorsa ("Steam Guard", "Doğrulama"…) ada kasaya kod sorar. Kod gelince düğme **Kod 123456** olur. Önce kod kutusuna tıkla, sonra düğmeye bas. Uygulamanın kendi sitesinden gelen posta öne alınır (Steam → steampowered.com).
+- Kod hiçbir zaman kendiliğinden yazılmaz. Yalnızca son 15 dakikada gelen postalara bakılır. Kasa kapalıyken ada kasayı açmaz.
+- **Tıklama animasyonu:** Tıklayınca imleç (ok ya da bağlantı eli) bir an küçülüp geri büyür. Tıklanan nokta kaymaz. Ayarlar → İmleç → "Tıklama animasyonu" ile kapatılabilir.
+
+**Kurulum notu**
+- Chromium tabanlı tarayıcılarda eklenti güncellenince uzantılar sayfasında CarlUI kartındaki ↻ düğmesine bas.
 
 ---
 
 ## English
 
-**CarlUI 1.3.4: The dock no longer leaves an icon enlarged after a right-click menu, and no longer gets stuck open while you browse.**
+**CarlUI 1.3.5: Carl Vault finds verification codes sent to your email in Gmail and types them with one click, in the browser and in desktop apps like Steam and Epic.**
 
-**Fixes**
-- **Icon stuck enlarged after right-click:** After right-clicking a dock item and choosing an action, the icon stayed at its hover size until the mouse came over it again. The mouse-leave notice was lost while the menu was open, and when a command rebuilt the items the dock forgot which icon was enlarged. When the menu (or a folder stack) closes, the dock now checks where the cursor really is and settles every icon.
-- **Dock stuck open:** Clicking a window card in the preview closed the preview, but the "cursor is over the preview" flag stayed on, so the dock never auto-hid again. The flag is now cleared when the preview closes, and auto-hide checks whether the cursor is really over the dock, the preview or the battery panel.
-- **Interrupted drag:** If another window came to the front or you pressed Alt+Tab while dragging an icon, the icon could stay where it was dropped or at its pressed size. The drag is now cancelled and the icons return to their previous order.
+**New**
+- **Email codes (Gmail):** Connect your Gmail account in Carl Vault → Security → "Email codes (Gmail)". The connection uses read-only access. The connection key is stored encrypted inside the vault, and no mail content is saved. Setup steps are in the extension's KURULUM.md.
+- **In the browser (extension 1.8.0):** When a site emails you a sign-in code, a **Vault: 123456** button appears next to the code box; click it to type the code. If there are several codes, the one from the page's own site comes first, then the newest. If the vault is locked, the button brings the vault to the front.
+- **In desktop apps:** The island asks the vault for a code for 4 minutes after you sign in with its **Vault** button, or while the window title asks for a code ("Steam Guard", "Verification"…). When a code arrives the button turns into **Code 123456**. Click the code box first, then the button. Mail from the app's own site comes first (Steam → steampowered.com).
+- A code is never typed on its own. Only mail from the last 15 minutes is checked. The island doesn't open the vault when it's closed.
+- **Click animation:** When you click, the pointer (arrow or link hand) briefly shrinks and springs back. The clicked point doesn't move. Turn it off in Settings → Cursor → "Click animation".
+
+**Setup note**
+- In Chromium-based browsers, press ↻ on the CarlUI card on the extensions page after the extension updates.
