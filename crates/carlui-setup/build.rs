@@ -9,7 +9,7 @@ include!("../../tools/winres.rs");
 use std::path::{Path, PathBuf};
 
 const EXES: [&str; 15] = ["carlui", "carlui-dock", "carlui-tray", "carlui-island", "carlui-start", "carlui-settings", "carlui-taskmgr", "carlui-convert", "carlui-sensors", "carlui-vault", "carlui-remover", "carlui-office", "carlui-tools", "carlui-expand", "carlui-replay"];
-const EXTENSION: [&str; 12] = ["manifest.json", "background.js", "content.js", "mailcode.js", "passkey-page.js", "passkey-relay.js", "_locales/en/messages.json", "_locales/tr/messages.json", "popup.html", "popup.js", "popup.css", "KURULUM.md"];
+const EXTENSION: [&str; 17] = ["manifest.json", "background.js", "content.js", "mailcode.js", "passkey-page.js", "passkey-relay.js", "_locales/en/messages.json", "_locales/tr/messages.json", "popup.html", "popup.js", "popup.css", "KURULUM.md", "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-96.png", "icons/icon-128.png"];
 
 fn plain(p: &Path) -> String {
     p.display().to_string().trim_start_matches(r"\\?\").to_string()
