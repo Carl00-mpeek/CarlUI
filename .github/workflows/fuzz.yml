@@ -1,0 +1,84 @@
+# Haftalık kapsam güdümlü bulanıklaştırma (libFuzzer, fuzz/ klasörü).
+#
+# Her hedef kendi işinde ~10 dakika rastgele ama "yeni kod yolu açan" girdiler
+# üretir. Bulunan girdiler (corpus) önbellekte saklanır, böylece her hafta
+# kaldığı yerden daha derine iner. Bir çökme bulunursa iş kırmızı olur ve
+# çökmeye yol açan girdi "fuzz-<hedef>" adlı yapıt olarak indirilebilir.
+# Ne yapılacağı: fuzz/BENIOKU.md ("Bir çökme bulunursa").
+#
+# Elle başlatmak: Actions → Fuzz → Run workflow (süre dakika olarak seçilebilir).
+
+name: Fuzz
+
+on:
+  schedule:
+    # Her pazar 03:00 UTC (Türkiye 06:00).
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Hedef başına süre (dakika)"
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [import, otp, backup, site, mail, photos]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+          key: ${{ matrix.target }}
+
+      - name: cargo-fuzz kur
+        run: cargo install cargo-fuzz --locked
+
+      # libFuzzer'ın MSVC'deki AddressSanitizer çalışma zamanı DLL'i PATH'te
+      # olmalı. Bulunamazsa temizleyicisiz çalışılır (paniği yine yakalar).
+      - name: AddressSanitizer DLL'ini bul
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $dll = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter "clang_rt.asan_dynamic-x86_64.dll" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DirectoryName -like "*Hostx64\x64" } | Select-Object -First 1
+          if ($dll) {
+            Write-Host "ASan: $($dll.DirectoryName)"
+            $dll.DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+            "SANITIZER=address" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          } else {
+            Write-Host "::warning::ASan DLL'i bulunamadı, temizleyicisiz çalışılıyor"
+            "SANITIZER=none" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          }
+
+      - name: Önceki haftaların girdilerini al
+        uses: actions/cache@v4
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+      - name: Bulanıklaştır (${{ matrix.target }})
+        shell: pwsh
+        run: |
+          $min = [int]("${{ github.event.inputs.minutes }}" -replace '^$', '10')
+          cargo fuzz run ${{ matrix.target }} --sanitizer $env:SANITIZER -- "-max_total_time=$($min * 60)" -rss_limit_mb=4096 -timeout=30
+
+      - name: Çökme girdisini yükle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

@@ -48,6 +48,17 @@ Windows'ta cargo-fuzz için MSVC ve AddressSanitizer gerekir (Visual Studio'nun
 "C++ AddressSanitizer" bileşeni). MinGW `g++` ile libfuzzer-sys derlenmez. Sorun
 çıkarsa WSL içinde de çalışır.
 
+### CI'da haftalık tarama
+
+`.github/workflows/fuzz.yml` her pazar (03:00 UTC) altı hedefin her birini
+ayrı işte 10 dakika çalıştırır; Actions → Fuzz → "Run workflow" ile elle de
+başlatılabilir ve süre seçilebilir. Bulunan girdiler önbellekte tutulur, yani
+tarama hafta hafta derinleşir. AddressSanitizer DLL'i runner'da bulunamazsa
+temizleyicisiz çalışır (paniği yine yakalar) ve uyarı yazar.
+
+Bir iş kırmızıysa: işin "Artifacts" bölümünden `fuzz-<hedef>` dosyasını indir,
+`cargo +nightly fuzz run <hedef> <dosya>` ile yerelde tekrarla.
+
 Bir çökme bulunursa girdiyi küçült (`cargo +nightly fuzz tmin <hedef> <dosya>`),
 ilgili modüle birim testi olarak ekle, sonra düzelt.
 
