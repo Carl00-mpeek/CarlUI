@@ -14,7 +14,7 @@ use crate::{
     names::{self, base, norm, Names},
     reg::{self, Key},
     safety::{self, Guard},
-    system,
+    system, traces,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -49,7 +49,7 @@ pub struct Left {
 }
 
 impl Left {
-    fn new(kind: Kind, path: String, on: bool) -> Self {
+    pub(crate) fn new(kind: Kind, path: String, on: bool) -> Self {
         Self { kind, path, value: String::new(), size: 0, on }
     }
 
@@ -175,7 +175,7 @@ fn anchor(app: &App, others: &[App], guard: &Guard) -> Option<String> {
 }
 
 /// Komut ya da yol metni `dir` klasörünün içini gösteriyor mu?
-fn points(text: &str, dir: &str) -> bool {
+pub(crate) fn points(text: &str, dir: &str) -> bool {
     let t = text.to_lowercase().replace('/', "\\");
     let d = dir.to_lowercase();
     let d = d.trim_end_matches('\\');
@@ -319,6 +319,15 @@ pub fn scan(app: &App, others: &[App], gone: bool) -> Vec<Left> {
         paths.extend(entries(&d).into_iter().filter(|(n, _, dir)| !*dir && is_link(n).is_some_and(|s| want.top.contains(&norm(s)))).map(|(_, p, _)| p));
     }
     shortcuts(app, &want, anchor.as_deref(), &mut paths);
+    // Belgeler'deki klasörler (`Belgeler\Foo`, `Belgeler\My Games\Foo`) çoğu zaman
+    // kullanıcının kendi kayıtlarını tutar: listelenir ama kendiliğinden seçilmez.
+    let mut personal = Vec::new();
+    if let Some(d) = safety::documents() {
+        data_folders(&d, &want, &mut personal);
+        data_folders(&d.join("My Games"), &want, &mut personal);
+    }
+    paths.extend(personal.iter().cloned());
+    let personal: HashSet<String> = personal.iter().map(|p| p.to_string_lossy().to_lowercase()).collect();
 
     let mut list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
     list.retain(|p| guard.path_ok(p) && !claimed(p, others) && !linked(Path::new(p)));
@@ -330,7 +339,7 @@ pub fn scan(app: &App, others: &[App], gone: bool) -> Vec<Left> {
         .map(|path| {
             let p = Path::new(&path);
             let (kind, size) = if p.is_dir() { (Kind::Folder, size(p)) } else { (Kind::File, p.metadata().map_or(0, |m| m.len())) };
-            let on = gone && !(doubtful && path.eq_ignore_ascii_case(&app.location));
+            let on = gone && !(doubtful && path.eq_ignore_ascii_case(&app.location)) && !personal.contains(&path.to_lowercase());
             Left { size, ..Left::new(kind, path, on) }
         })
         .collect();
@@ -339,8 +348,10 @@ pub fn scan(app: &App, others: &[App], gone: bool) -> Vec<Left> {
     for root in [r"HKCU\Software", r"HKLM\SOFTWARE", r"HKLM\SOFTWARE\WOW6432Node"] {
         keys(root, &want, &mut ks);
     }
+    let mut progids = HashSet::new();
     if let Some(a) = &anchor {
         registrations(a, &mut ks);
+        traces::class_keys(a, &want, &mut ks, &mut progids);
     }
     if !app.key.is_empty() && reg::exists(&app.key) {
         ks.push(app.key.clone());
@@ -351,6 +362,8 @@ pub fn scan(app: &App, others: &[App], gone: bool) -> Vec<Left> {
     out.extend(ks.into_iter().map(|path| Left::new(Kind::Key, path, gone)));
     out.extend(startup_values(app, &want, anchor.as_deref(), &link_names, gone));
     if let Some(a) = &anchor {
+        out.extend(traces::open_with(&progids, gone));
+        out.extend(traces::values(a, gone));
         out.extend(services_and_tasks(a, gone));
     }
     carlui_core::info!("kaldırıcı: {} için {} artık bulundu (çapa: {})", base(&app.name), out.len(), anchor.as_deref().unwrap_or("-"));

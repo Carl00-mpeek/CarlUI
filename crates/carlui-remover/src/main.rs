@@ -30,6 +30,7 @@ mod reg;
 mod run;
 mod safety;
 mod system;
+mod traces;
 mod ui;
 
 use carlui_core::log;

@@ -47,6 +47,10 @@ pub fn desktops() -> Vec<PathBuf> {
     known(&FOLDERID_Desktop).into_iter().chain(env("PUBLIC").map(|p| p.join("Desktop"))).collect()
 }
 
+pub fn documents() -> Option<PathBuf> {
+    known(&FOLDERID_Documents)
+}
+
 pub fn menus() -> Vec<PathBuf> {
     let tail = r"Microsoft\Windows\Start Menu\Programs";
     [env("APPDATA"), env("ProgramData")].into_iter().flatten().map(|d| d.join(tail)).collect()
@@ -89,9 +93,37 @@ pub fn run_keys() -> Vec<(String, bool)> {
     out
 }
 
+/// Bir kaydı silmek uygun mu? Başlangıç kayıtları, `traces`'teki iz anahtarları
+/// ve uzantıların "Birlikte aç" listesi; başka hiçbir yerde değer silinmez.
 pub fn value_ok(key: &str, name: &str) -> bool {
     let Some((hive, rest)) = key.split_once('\\') else { return false };
-    matches!(hive.to_ascii_uppercase().as_str(), "HKCU" | "HKLM") && RUN_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest)) && !name.trim().is_empty()
+    if !matches!(hive.to_ascii_uppercase().as_str(), "HKCU" | "HKLM") || name.trim().is_empty() {
+        return false;
+    }
+    RUN_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
+        || crate::traces::NAME_IS_PATH.iter().chain([&crate::traces::FIREWALL]).any(|k| k.eq_ignore_ascii_case(key))
+        || open_with_key(rest)
+}
+
+/// `Software\Classes\.ext\OpenWithProgids`.
+fn open_with_key(rest: &str) -> bool {
+    let up = rest.to_uppercase();
+    let p: Vec<&str> = up.split('\\').collect();
+    matches!(p.as_slice(), ["SOFTWARE", "CLASSES", ext, "OPENWITHPROGIDS"] if ext.len() > 1 && ext.starts_with('.') && plain_name(&ext[1..]))
+}
+
+/// `{8 4 4 4 12}` biçiminde bir GUID.
+fn guid(s: &str) -> bool {
+    let Some(inner) = s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) else { return false };
+    let parts: Vec<&str> = inner.split('-').collect();
+    parts.len() == 5 && parts.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Uygulamanın kendi dosya türü: `Foo.Document`, `VLC.mp4`. Noktasız sistem
+/// türleri (`txtfile`), uzantılar (`.txt`) ve Windows'unkiler sayılmaz.
+fn progid_ok(s: &str) -> bool {
+    let Some((head, tail)) = s.split_once('.') else { return false };
+    !head.is_empty() && !tail.is_empty() && !s.ends_with('.') && plain_name(s) && !["MICROSOFT", "WINDOWS", "CARLUI", "SHELL", "SYSTEM", "INTERNET", "MSEDGE", "APPX"].iter().any(|d| head.starts_with(d))
 }
 
 fn plain_name(s: &str) -> bool {
@@ -187,6 +219,9 @@ pub fn key_ok(key: &str) -> bool {
         ["MICROSOFT", "WINDOWS", "CURRENTVERSION", "UNINSTALL", entry] => !entry.starts_with("CARLUI"),
         // Uygulamanın kendi "uygulama yolu" ve "Birlikte aç" kaydı.
         ["MICROSOFT", "WINDOWS", "CURRENTVERSION", "APP PATHS", entry] | ["CLASSES", "APPLICATIONS", entry] => !entry.starts_with("CARLUI"),
+        // Uygulamanın COM sunucusu / kabuk eklentisi ve kendi dosya türü.
+        ["CLASSES", "CLSID", g] | ["CLASSES", "WOW6432NODE", "CLSID", g] => guid(g),
+        ["CLASSES", progid] => progid_ok(progid),
         [first, ..] => !SEALED_KEYS.contains(first),
     }
 }
@@ -257,6 +292,26 @@ mod tests {
         for k in [r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", r"HKCU\Software\Classes\Applications", r"HKCU\Software\Classes\Applications\foo.exe\shell", r"HKCU\Software\Classes\.txt"] {
             assert!(!key_ok(k), "{k}");
         }
+    }
+
+    #[test]
+    fn class_keys() {
+        for k in [r"HKCU\Software\Classes\VLC.mp4", r"HKLM\SOFTWARE\Classes\Foo.Project.1", r"HKLM\SOFTWARE\Classes\CLSID\{0A1B2C3D-0000-1111-2222-333344445555}", r"HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\{0a1b2c3d-0000-1111-2222-333344445555}", r"HKLM\SOFTWARE\WOW6432Node\Classes\CLSID\{0A1B2C3D-0000-1111-2222-333344445555}"] {
+            assert!(key_ok(k), "{k}");
+        }
+        for k in [r"HKCU\Software\Classes\txtfile", r"HKCU\Software\Classes\.mp4", r"HKCU\Software\Classes\Microsoft.PowerShellScript.1", r"HKCU\Software\Classes\Windows.Foo", r"HKCU\Software\Classes\VLC.", r"HKCU\Software\Classes\CLSID", r"HKCU\Software\Classes\CLSID\notaguid", r"HKCU\Software\Classes\CLSID\{0A1B2C3D-0000-1111-2222-333344445555}\InprocServer32", r"HKCU\Software\Classes\VLC.mp4\shell", r"HKCU\Software\Classes\*", r"HKCU\Software\Classes\CarlUI.File"] {
+            assert!(!key_ok(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn open_with_values() {
+        assert!(value_ok(r"HKCU\Software\Classes\.mp4\OpenWithProgids", "VLC.mp4"));
+        assert!(value_ok(r"HKLM\SOFTWARE\Classes\.foo\OpenWithProgids", "Foo.File"));
+        assert!(!value_ok(r"HKCU\Software\Classes\.mp4", "VLC.mp4"));
+        assert!(!value_ok(r"HKCU\Software\Classes\.\OpenWithProgids", "x"));
+        assert!(!value_ok(r"HKCU\Software\Classes\mp4\OpenWithProgids", "x"));
+        assert!(!value_ok(r"HKLM\SYSTEM\CurrentControlSet\Services\Foo", "ImagePath"));
     }
 
     #[test]
