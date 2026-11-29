@@ -156,6 +156,8 @@ pub struct App {
     /// Performans sekmesinde seçili disk ve son açık alt sayfa.
     pub perf_disk: usize,
     pub perf_last: Tab,
+    /// Pencerenin bulunduğu ekran küçük (düşük çözünürlük): Performans listesi sıkışık çizilir.
+    pub compact: bool,
     pub mode: power::Mode,
     pub routes: HashMap<u32, (power::Route, Option<bool>)>,
     message: Option<(String, Instant)>,
@@ -462,6 +464,7 @@ impl App {
         p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
         p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
         self.sidebar(&mut p, h);
+        self.compact = low_res(self.hwnd, self.scale);
         let area = R::new(SIDEBAR + 24.0, 18.0, w - SIDEBAR - 48.0, h - 36.0);
         let max = match self.tab {
             Tab::Processes => pages::processes::paint(self, &mut p, area),
@@ -844,6 +847,7 @@ fn main() -> Result<()> {
             cpu_detail: false,
             perf_disk: 0,
             perf_last: Tab::Cpu,
+            compact: false,
             mode: power::mode(),
             routes: HashMap::new(),
             message: None,
@@ -877,4 +881,22 @@ fn main() -> Result<()> {
         drop(app);
     }
     Ok(())
+}
+
+/// Pencerenin ekranı düşük çözünürlüklü mü (mantıksal piksel; ör. 1366×768 ya
+/// da %150 ölçekli 1080p). `CARLUI_COMPACT=1|0` zorlar (ekran görüntüsü testi).
+fn low_res(hwnd: HWND, scale: f32) -> bool {
+    if let Ok(v) = std::env::var("CARLUI_COMPACT") {
+        return v == "1";
+    }
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return false;
+        }
+        let s = scale.max(1.0);
+        let (w, h) = ((mi.rcWork.right - mi.rcWork.left) as f32 / s, (mi.rcWork.bottom - mi.rcWork.top) as f32 / s);
+        w < 1400.0 || h < 820.0
+    }
 }
