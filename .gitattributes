@@ -1,0 +1,17 @@
+# Depoda metin dosyaları hep LF; çalışma kopyasında git ayarına göre çevrilir.
+# Böylece aynı dosya farklı bilgisayarlarda "tüm satırlar değişti" diye görünmez.
+* text=auto
+
+# Linux'ta çalışan betikler her yerde LF kalmalı (CRLF'li betik çalışmaz).
+*.sh text eol=lf
+linux/** text eol=lf
+
+# PowerShell betikleri Windows'ta açılıyor.
+*.ps1 text eol=crlf
+
+# İkili dosyalar: çevrilmez, fark gösterilmez.
+*.png binary
+*.ico binary
+*.bin binary
+*.exe binary
+*.zip binary
