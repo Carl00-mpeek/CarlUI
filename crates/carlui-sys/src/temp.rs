@@ -100,6 +100,11 @@ fn reader() -> Option<Temps> {
         let out = if v.Value.is_null() {
             None
         } else {
+            // SAFETY: görünüm size_of::<Shared>() bayt istendi (eşleme daha küçükse
+            // MapViewOfFile başarısız olur, null döner); görünüm sayfa hizalı.
+            // Shared repr(C) ve yalnızca tam sayı/f32 alanlı: başka bir süreç ne
+            // yazmış olursa olsun her bayt dizilimi geçerli. count aşağıda MAX'a
+            // kırpılıyor, magic ve tick ayrıca denetleniyor.
             let s = *(v.Value as *const Shared);
             let _ = UnmapViewOfFile(v);
             (s.magic == MAGIC && GetTickCount64().saturating_sub(s.tick) < 5000 && s.package > 0.0)
@@ -138,6 +143,8 @@ impl Publisher {
     pub fn publish(&self, t: &Temps) {
         let mut s = Shared { magic: MAGIC, count: t.cores.len().min(MAX) as u32, tick: unsafe { GetTickCount64() }, package: t.package, cores: [0.0; MAX] };
         s.cores[..s.count as usize].copy_from_slice(&t.cores[..s.count as usize]);
+        // SAFETY: view, `new` içinde size_of::<Shared>() bayt yazılabilir olarak
+        // eşlendi ve null olmadığı denetlendi; Drop'a kadar eşli kalır.
         unsafe {
             std::ptr::write_volatile(self.view.Value as *mut Shared, s);
         }
@@ -166,6 +173,9 @@ pub struct Msr {
     probes: Vec<u32>,
 }
 
+// SAFETY: HANDLE yalnızca bir çekirdek nesnesi numarası; PawnIO tanıtıcısı
+// iş parçacığına bağlı değil. `exec` düz bir fonksiyon işaretçisi. Msr &mut
+// ile kullanıldığı için aynı anda iki iş parçacığından çağrılmaz.
 unsafe impl Send for Msr {}
 
 const IA32_THERM_STATUS: u64 = 0x19C;
@@ -178,6 +188,8 @@ impl Msr {
         unsafe {
             let lib = LoadLibraryW(&HSTRING::from(PAWNIO_DLL)).map_err(|_| t!("PawnIO kurulu değil", "PawnIO is not installed").to_string())?;
             let get = |n: PCSTR| GetProcAddress(lib, n).ok_or_else(|| "PawnIOLib eksik".to_string());
+            // SAFETY: imzalar PawnIOLib.h ile aynı (stdcall/"system", HRESULT
+            // döner). `lib` hiç serbest bırakılmıyor, işaretçiler süreç boyunca geçerli.
             let open: PioOpen = std::mem::transmute(get(s!("pawnio_open"))?);
             let load: PioLoad = std::mem::transmute(get(s!("pawnio_load"))?);
             let exec: PioExec = std::mem::transmute(get(s!("pawnio_execute"))?);

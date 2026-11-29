@@ -83,6 +83,9 @@ fn process_sid(proc: HANDLE) -> Option<Vec<u8>> {
         if !ok {
             return None;
         }
+        // SAFETY: GetTokenInformation başarılı; tampon u64 hizalı ve en az `len`
+        // bayt, başında TOKEN_USER var. Sid işaretçisi aynı tamponun içini
+        // gösterir ve GetLengthSid kadar baytı geçerli; `buf` kopyalanana kadar yaşıyor.
         let sid = (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid;
         if sid.0.is_null() {
             return None;

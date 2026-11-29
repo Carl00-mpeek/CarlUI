@@ -34,6 +34,11 @@ pub fn read() -> Option<Temps> {
         } else {
             let mut info = MEMORY_BASIC_INFORMATION::default();
             let len = VirtualQuery(Some(v.Value), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>());
+            // SAFETY: VirtualQuery, görünümün başından itibaren aynı özellikteki
+            // (okunabilir, eşli) bölgenin boyutunu verir; dilim o bölgenin dışına
+            // çıkmaz ve UnmapViewOfFile'dan önce bırakılır. HWiNFO aynı anda yazıyor
+            // olabilir: yalnızca bayt okunuyor, `parse` her konumu ve sayıyı sınır
+            // denetimiyle okuyor, yani yarım yazılmış veri en kötü yanlış değer verir.
             let out = (len != 0).then(|| std::slice::from_raw_parts(v.Value as *const u8, info.RegionSize)).and_then(|buf| parse(buf, now_unix()));
             let _ = UnmapViewOfFile(v);
             out

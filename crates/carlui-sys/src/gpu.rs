@@ -49,6 +49,9 @@ struct Nvml {
     name: String,
 }
 
+// SAFETY: Nvml yalnızca fonksiyon işaretçileri, NVML aygıt tanıtıcısı ve bir
+// String tutuyor; NVML iş parçacığı güvenli (belgesi: "thread-safe") ve
+// nvml.dll hiç serbest bırakılmıyor.
 unsafe impl Send for Nvml {}
 unsafe impl Sync for Nvml {}
 
@@ -58,6 +61,9 @@ unsafe impl Sync for Nvml {}
 fn load() -> Option<Nvml> {
     unsafe {
         let lib = LoadLibraryW(w!("nvml.dll")).ok()?;
+        // SAFETY (f!): her kullanımda hedef tür nvml.h'deki imzayla aynı yazılı
+        // (cdecl, nvmlReturn_t = i32). `lib` serbest bırakılmadığı için işaretçiler
+        // süreç boyunca geçerli.
         macro_rules! f {
             ($n:literal) => {
                 std::mem::transmute(GetProcAddress(lib, s!($n))?)

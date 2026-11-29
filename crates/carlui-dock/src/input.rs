@@ -194,6 +194,8 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
         }
         LAST_EVENT.store(GetTickCount() as u64, Ordering::Relaxed);
         if WANT_EDGE.load(Ordering::Relaxed) {
+            // SAFETY: WH_MOUSE_LL kancasında code >= 0 iken lp, Windows'un bu çağrı
+            // süresince geçerli tuttuğu bir MSLLHOOKSTRUCT'u gösterir.
             let info = &*(lp.0 as *const MSLLHOOKSTRUCT);
             let slack = 24;
             let edge = EDGE_Y.load(Ordering::Relaxed);
@@ -209,6 +211,8 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
         }
         if WANT_SNOW.load(Ordering::Relaxed) {
+            // SAFETY: WH_MOUSE_LL kancasında code >= 0 iken lp, Windows'un bu çağrı
+            // süresince geçerli tuttuğu bir MSLLHOOKSTRUCT'u gösterir.
             let info = &*(lp.0 as *const MSLLHOOKSTRUCT);
             let (x, y) = (info.pt.x, info.pt.y);
             let packed = ((x as i16 as u16 as u32) | ((y as i16 as u16 as u32) << 16)) as isize;
@@ -288,6 +292,8 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
     if code >= 0 {
         LAST_EVENT.store(GetTickCount() as u64, Ordering::Relaxed);
         LAST_KEY.store(GetTickCount(), Ordering::Relaxed);
+        // SAFETY: WH_KEYBOARD_LL kancasında code >= 0 iken lp, bu çağrı süresince
+        // geçerli bir KBDLLHOOKSTRUCT'u gösterir.
         let info = &*(lp.0 as *const KBDLLHOOKSTRUCT);
         let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
         let down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;

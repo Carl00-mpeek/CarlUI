@@ -73,8 +73,11 @@ fn parse_tray(bytes: &[u8]) -> Option<(u32, NotifyIconData32, usize)> {
     }
     let body = &bytes[HEAD..];
     let n = body.len().min(std::mem::size_of::<NotifyIconData32>());
-    // Yalnızca tam sayı alanları var: sıfır geçerli bir değer.
+    // SAFETY: NotifyIconData32 repr(C) ve yalnızca tam sayı/dizi alanlarından
+    // oluşuyor: tümü sıfır ve herhangi bir bayt dizilimi geçerli bir değer.
     let mut nid: NotifyIconData32 = unsafe { std::mem::zeroed() };
+    // SAFETY: n <= body.len() ve n <= size_of::<NotifyIconData32>(); kaynak ve
+    // hedef ayrı bellek. Hedef bayt bayt yazıldığı için hizalama gerekmez.
     unsafe { std::ptr::copy_nonoverlapping(body.as_ptr(), &mut nid as *mut _ as *mut u8, n) };
     Some((word(4), nid, bytes.len()))
 }
@@ -131,6 +134,8 @@ pub struct Host {
 /// Üst düzey pencereler ve yalnızca-mesaj pencereleri (tepsi ikonu sahipleri çoğu zaman bunlardır).
 fn all_windows() -> Vec<HWND> {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: l, aşağıdaki EnumWindows çağrısına verilen `&mut v`; EnumWindows
+        // geri çağrıyı yalnızca kendi süresince ve aynı iş parçacığında çağırır.
         (*(l.0 as *mut Vec<HWND>)).push(h);
         TRUE
     }
@@ -184,11 +189,16 @@ pub fn file_description(exe: &str) -> Option<String> {
         if !VerQueryValueW(data.as_ptr() as _, w!("\\VarFileInfo\\Translation"), &mut ptr, &mut n).as_bool() || n < 4 {
             return stem;
         }
+        // SAFETY: VerQueryValueW `data` içini gösteren bir işaretçi ve n bayt
+        // uzunluk verdi; n >= 4 denetlendi, yani iki u16 okunabilir. Sürüm bloğu
+        // 4 bayt hizalı tutulur.
         let (lang, cp) = (*(ptr as *const u16), *(ptr as *const u16).add(1));
         let key = HSTRING::from(format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription"));
         if !VerQueryValueW(data.as_ptr() as _, &key, &mut ptr, &mut n).as_bool() || n == 0 {
             return stem;
         }
+        // SAFETY: dize değerlerinde VerQueryValueW n'yi karakter (u16) sayısı olarak
+        // verir ve işaretçi `data` içinde kalır; `data` bu satırdan sonra da yaşıyor.
         let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr as *const u16, n as usize));
         let s = s.trim_end_matches('\0').trim().to_string();
         if s.is_empty() { stem } else { Some(s) }
@@ -259,6 +269,9 @@ impl Host {
     /// uygulamaların mesajları iç içe işlenir; o an uygulama kilitli olursa ikonları
     /// kaybolurdu. Dönüş: (kendi sonucumuz, değişiklik, explorer'a da iletilsin mi).
     pub fn copydata(&mut self, lp: LPARAM) -> (Option<LRESULT>, Change, bool) {
+        // SAFETY: yalnızca WM_COPYDATA işlenirken çağrılır; Windows lp'nin
+        // gösterdiği COPYDATASTRUCT'u ve lpData'daki cbData baytı mesaj
+        // dönene kadar bu sürecin belleğine kopyalanmış ve geçerli tutar.
         let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
         let bytes = if cds.lpData.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize) } };
         self.handle(cds.dwData, bytes)
@@ -278,6 +291,8 @@ impl Host {
             3 if bytes.len() >= std::mem::size_of::<IconIdentifier32>() => {
                 // Shell_NotifyIconGetRect: uygulama ikonunun yerini soruyor (açılır pencereyi
                 // konumlandırmak için). Dock'taki tray düğmesini gösteriyoruz.
+                // SAFETY: uzunluk kolun koşulunda denetlendi; read_unaligned hizalama
+                // istemez ve yapı yalnızca tam sayı alanlarından oluşuyor.
                 let id = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const IconIdentifier32) };
                 let r = self.anchor;
                 let v = if id.message == 1 { (r.left & 0xFFFF) | (r.top << 16) } else { (r.right & 0xFFFF) | (r.bottom << 16) };
@@ -289,6 +304,8 @@ impl Host {
 
     /// Meşgulken gelen ikon mesajı: kopyasını saklar, sonra `copydata` ile işlenir.
     pub fn copy_of(lp: LPARAM) -> (usize, Vec<u8>) {
+        // SAFETY: `copydata` ile aynı (WM_COPYDATA süresince geçerli); baytlar
+        // mesaj dönmeden kopyalanıyor.
         let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
         let bytes = if cds.lpData.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize) }.to_vec() };
         (cds.dwData, bytes)
@@ -301,6 +318,7 @@ impl Host {
 
     /// İkon mesajını explorer'ın tepsisine iletir (uygulama kilidi dışında çağrılır).
     pub fn forward_copydata(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // SAFETY: WM_COPYDATA işlenirken çağrılır; yapı mesaj dönene kadar geçerli.
         let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
         let t = std::time::Instant::now();
         let r = Host::new(hwnd).forward(WM_COPYDATA, wp, lp);

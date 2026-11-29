@@ -42,13 +42,20 @@ fn ntdll(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     unsafe { GetProcAddress(GetModuleHandleW(w!("ntdll.dll")).ok()?, name) }
 }
 
-fn rd<T: Copy>(b: &[u8], off: usize) -> T {
+/// `b[off..]`'tan hizasız okuma; tamponun dışına taşacaksa varsayılan değer.
+fn rd<T: Copy + Default>(b: &[u8], off: usize) -> T {
+    if off.checked_add(std::mem::size_of::<T>()).is_none_or(|end| end > b.len()) {
+        return T::default();
+    }
+    // SAFETY: okunan aralık yukarıda `b`'nin içinde olduğu denetlendi;
+    // read_unaligned hizalama istemez ve T yalnızca tam sayı türleriyle kullanılır.
     unsafe { std::ptr::read_unaligned(b.as_ptr().add(off) as *const T) }
 }
 
 /// Çalışan bütün süreçler.
 pub fn list() -> Vec<Proc> {
     let Some(f) = ntdll(s!("NtQuerySystemInformation")) else { return Vec::new() };
+    // SAFETY: NtQsi, NtQuerySystemInformation'ın belgelenmiş imzası.
     let f: NtQsi = unsafe { std::mem::transmute(f) };
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -76,6 +83,9 @@ pub fn list() -> Vec<Proc> {
         let name = if name_ptr.is_null() {
             if pid == 0 { t!("Sistem boşta", "System Idle Process").into() } else { "System".into() }
         } else {
+            // SAFETY: SYSTEM_PROCESS_INFORMATION'daki ImageName.Buffer, çekirdeğin
+            // aynı `buf` içine yazdığı dizeyi gösterir; `buf` burada hâlâ yaşıyor ve
+            // Length bayt cinsinden (yukarıda /2 ile u16 sayısına çevrildi).
             String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(name_ptr, name_len) })
         };
         // Durdurulmuş mu: her iş parçacığı Waiting(5) + Suspended(5).
@@ -129,6 +139,7 @@ fn with_handle(pid: u32, access: PROCESS_ACCESS_RIGHTS, f: impl FnOnce(HANDLE) -
 
 fn nt_call(pid: u32, name: PCSTR) -> bool {
     let Some(f) = ntdll(name) else { return false };
+    // SAFETY: NtSuspendProcess/NtResumeProcess tek bir HANDLE alır, NTSTATUS döner.
     let f: NtProc = unsafe { std::mem::transmute(f) };
     with_handle(pid, PROCESS_SUSPEND_RESUME, |h| unsafe { f(h) } >= 0)
 }

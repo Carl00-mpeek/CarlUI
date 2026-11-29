@@ -90,6 +90,8 @@ pub fn fullscreen_here(hwnd: HWND, monitor: &str) -> bool {
 
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn cb(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+        // SAFETY: data, EnumDisplayMonitors'a verilen `&mut list`; geri çağrı
+        // yalnızca o çağrı süresince ve aynı iş parçacığında çalışır.
         let list = &mut *(data.0 as *mut Vec<Monitor>);
         let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetMonitorInfoW(h, &mut info).as_bool() {
@@ -244,6 +246,7 @@ pub fn is_chromium_window(hwnd: HWND) -> bool {
     unsafe extern "system" fn each(child: HWND, found: LPARAM) -> BOOL {
         let c = class_name(child);
         if c == "Chrome_RenderWidgetHostHWND" || c == "CefBrowserWindow" || c.starts_with("Chrome_WidgetWin") {
+            // SAFETY: found, EnumChildWindows'a verilen `&mut found`; çağrı süresince geçerli.
             *(found.0 as *mut bool) = true;
             return false.into();
         }
@@ -286,6 +289,9 @@ pub fn tcp_client_pid(peer: std::net::SocketAddrV4, server_port: u16) -> Option<
             if r != 0 {
                 return None;
             }
+            // SAFETY: çağrı başarılı, yani tampon başında geçerli bir tablo var;
+            // tampon u32 hizalı (yapının hizası). dwNumEntries satırı Windows'un
+            // yazdığı `size` bayta sığar, tampon da en az o kadar.
             let t = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
             let rows = std::slice::from_raw_parts(t.table.as_ptr(), t.dwNumEntries as usize);
             return rows
