@@ -1,0 +1,141 @@
+//! Adaya tıklamalar: saat, bildirim, medya paneli düğmeleri, ses kaydırıcıları
+//! ve diğer görünümlerdeki dokunmalar.
+
+use super::*;
+
+impl App {
+    pub(super) fn mouse_up(&mut self, x: i32, y: i32) {
+        let pressed = std::mem::replace(&mut self.pressed, Hit::None);
+        if pressed == Hit::Pill {
+            self.island.press(false);
+        }
+        if self.dragging != Hit::None {
+            let which = std::mem::replace(&mut self.dragging, Hit::None);
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            if which == Hit::Seek {
+                if let (Some(v), Some(m)) = (self.island.drag_bar(Hit::Seek, x), self.media.as_mut()) {
+                    let target = v as f64 * m.end;
+                    m.pos = target;
+                    m.at = Some(Instant::now());
+                    media::command(m.app.clone(), Cmd::Seek(target));
+                    let snap = m.clone();
+                    self.island.run_progress(&snap);
+                    self.island.tick_elapsed(&self.gfx, &snap);
+                }
+            }
+            return;
+        }
+        let h = self.island.hit(x, y);
+        if h != pressed || h == Hit::None {
+            return;
+        }
+        let view = self.island.view;
+        match view {
+            View::Note => {
+                // Ekran görüntüsü: ilk tıklama düğmeleri açar; bildirim yalnızca Sil ile silinir.
+                if let Some(path) = self.note.as_ref().and_then(|n| n.shot.clone()) {
+                    let Hit::BannerAct(act) = h else {
+                        if !self.note_open {
+                            self.note_open = true;
+                            self.refresh(true);
+                        }
+                        return;
+                    };
+                    let Some(n) = self.note.take() else { return };
+                    match act {
+                        0 => {
+                            shots::open(&path);
+                            self.archive(n);
+                        }
+                        1 => {
+                            self.shot_edit(&path);
+                            self.archive(n);
+                        }
+                        _ => self.delete_shot(&path, n.clip_id.as_deref()),
+                    }
+                    self.show_next_note();
+                    return;
+                }
+                if let Some(n) = self.note.take() {
+                    if n.update.is_some() && h == Hit::BannerAct(1) {
+                        // Sonra: adada saklanır, oradan tıklayınca da güncellenir.
+                        self.archive(n);
+                    } else if let Some(r) = &n.update {
+                        update::apply(self.island.hwnd.0 as isize, WM_APP_NOTE, self.notes_in.clone(), r.clone());
+                    } else {
+                        if let Some(f) = &n.file {
+                            dlman::open(f);
+                        } else if !activate::open_app(&n.aumid) && !n.app.is_empty() {
+                            activate::open_app(&n.app);
+                        }
+                        // Açılan bildirim kaybolmasın, adada saklansın.
+                        self.archive(n);
+                    }
+                }
+                self.show_next_note();
+            }
+            View::Offer => {
+                if let Hit::OfferBtn(b) = h {
+                    self.offer_choice(b);
+                }
+            }
+            View::Clock if self.hub_click() => {}
+            View::Media | View::Osd if self.hub_click() => {}
+            View::Hub => match h {
+                Hit::HubClear | Hit::NoteRow(_) | Hit::NoteDel(_) | Hit::NoteAct(..) | Hit::GroupToggle(_) | Hit::GroupClear(_) | Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),
+                Hit::Prev => self.command(Cmd::Prev),
+                Hit::Next => self.command(Cmd::Next),
+                Hit::Play => self.command(Cmd::PlayPause),
+                Hit::Source => {
+                    if let Some(m) = &self.media {
+                        activate::open_app(&m.app);
+                    }
+                }
+                _ => self.hub_close(),
+            },
+            View::Clock if island::date_hidden() => {}
+            View::Clock => {
+                self.date = true;
+                unsafe {
+                    SetTimer(self.island.hwnd, TIMER_DATE, 4000, None);
+                }
+                self.refresh(false);
+            }
+            View::Date => {
+                self.date = false;
+                self.refresh(false);
+            }
+            View::Media | View::Osd => {
+                self.expanded = self.media_active();
+                self.vols.clear();
+                self.refresh(false);
+            }
+            View::MediaFull => match h {
+                Hit::Prev => self.command(Cmd::Prev),
+                Hit::Next => self.command(Cmd::Next),
+                Hit::Play => self.command(Cmd::PlayPause),
+                Hit::Source => {
+                    if let Some(m) = &self.media {
+                        activate::open_app(&m.app);
+                    }
+                }
+                _ => {
+                    self.expanded = false;
+                    self.refresh(false);
+                }
+            },
+            View::Search if self.spot.listen.is_some() => self.listen_click(h),
+            View::Search => {
+                if let Hit::Row(i) | Hit::Tile(i) | Hit::Chip(i) = h {
+                    let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+                    let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+                    let o = self.spot.activate(&self.cfg, i, ctrl, shift);
+                    self.spot_outcome(o);
+                }
+            }
+            View::Hidden | View::Clip => {}
+        }
+    }
+}
