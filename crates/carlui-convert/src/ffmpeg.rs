@@ -1,5 +1,5 @@
-//! FFmpeg: video, ses ve WIC'in yazamadığı resim biçimleri (WebP, AVIF,
-//! JPEG XL) için. Bilgisayarda bulunan bir ffmpeg.exe kullanılır; yoksa
+//! FFmpeg: video, ses ve WIC'in yazamadığı resim biçimleri (WebP, AVIF;
+//! JPEG XL yalnızca jxl-oxide okuyamazsa yedek olarak) için. Bilgisayarda bulunan bir ffmpeg.exe kullanılır; yoksa
 //! kullanıcı isterse resmi derlemesi (Gyan, GPL; sabit sürüm ve SHA-256) `%LOCALAPPDATA%\CarlUI\ffmpeg`
 //! altına indirilir. İlerleme stderr'deki "Duration:" ve "time=" satırlarından
 //! okunur; iptal edilince süreç sonlandırılır ve yarım dosya silinir.

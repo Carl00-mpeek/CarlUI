@@ -1,11 +1,13 @@
 //! Resim dönüştürme. Okuma Windows Imaging Component (WIC) ile yapılır:
 //! PNG, JPG, BMP, TIFF, GIF, ICO, DDS, JXR ve kuruluysa HEIC/AVIF/WebP
-//! eklentileri. WIC'in okuyamadıkları (PSD, TGA, SVG, JXL, EXR …) önce FFmpeg
-//! ile geçici PNG'ye çevrilir. Yazma:
+//! eklentileri. JPEG XL `jxl` modülüyle (jxl-oxide) okunur. WIC'in
+//! okuyamadıkları (PSD, TGA, SVG, EXR …) önce FFmpeg ile geçici PNG'ye
+//! çevrilir. Yazma:
 //! - PNG, JPG, BMP, TIFF → WIC; GIF → FFmpeg (saydam paletle), yoksa WIC
 //! - DDS (sıkıştırmasız BGRA8), TGA (32 bit), ICO (256…16 px PNG katmanları)
 //!   → burada elle yazılır; her oyun/düzenleyici açabilir
-//! - WebP, AVIF, JPEG XL → FFmpeg (geçici PNG üzerinden)
+//! - JPEG XL → libjxl'in cjxl'i (geçici PNG üzerinden; JPG kaynak kayıpsız paketlenir)
+//! - WebP, AVIF → FFmpeg (geçici PNG üzerinden)
 //! Hareketli GIF gibi çok kareli dosyalarda ilk kare (ICO'da en büyük kare) alınır.
 
 use crate::{ffmpeg, kinds::Kind};
@@ -64,6 +66,13 @@ fn wic_decode(path: &str) -> Result<Pixels> {
 
 /// Dosyayı okur; WIC başaramazsa FFmpeg ile geçici PNG'ye çevirip okur.
 pub fn decode(path: &str, ff: Option<&PathBuf>) -> std::result::Result<Pixels, String> {
+    if crate::kinds::ext(path) == "jxl" {
+        match crate::jxl::decode(path) {
+            Ok(p) => return Ok(p),
+            Err(e) if ff.is_none() => return Err(e),
+            Err(e) => carlui_core::warn!("jxl-oxide okuyamadı, FFmpeg deneniyor: {e}"),
+        }
+    }
     if let Ok(p) = wic_decode(path) {
         return Ok(p);
     }
@@ -233,6 +242,10 @@ fn write_tga(path: &str, p: &Pixels) -> std::result::Result<(), String> {
 
 /// `src` → `dst` (uzantı `ext`).
 pub fn convert(src: &str, dst: &str, ext: &str, ff: Option<&PathBuf>) -> std::result::Result<(), String> {
+    // JPG → JXL: pikseller açılmadan, kayıpsız yeniden paketlenir.
+    if ext == "jxl" && matches!(crate::kinds::ext(src).as_str(), "jpg" | "jpeg" | "jfif") && crate::jxl::encode(src, dst).is_ok() {
+        return Ok(());
+    }
     let p = decode(src, ff)?;
     encode(&p, dst, ext, ff)
 }
@@ -253,6 +266,12 @@ pub fn encode(p: &Pixels, dst: &str, ext: &str, ff: Option<&PathBuf>) -> std::re
         "ico" => write_ico(dst, p),
         "dds" => write_dds(dst, p),
         "tga" => write_tga(dst, p),
+        "jxl" => {
+            let tmp = temp_png("jxl");
+            let r = wic_encode(&tmp.to_string_lossy(), &GUID_ContainerFormatPng, p).map_err(|e| e.message().to_string()).and_then(|_| crate::jxl::encode(&tmp.to_string_lossy(), dst));
+            let _ = std::fs::remove_file(&tmp);
+            r
+        }
         _ => {
             let Some(ff) = ff else { return Err(t!("Bu biçim için FFmpeg gerekli", "This format needs FFmpeg").into()) };
             let tmp = temp_png("out");

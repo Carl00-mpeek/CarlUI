@@ -2,6 +2,9 @@
 
 **CarlUI 1.3.7: Windows 10'da cam artık arkasını anında izliyor.**
 
+**Yeni**
+- Dönüştürücüde JPEG XL (.jxl) artık FFmpeg'siz. .jxl dosyaları doğrudan açılıyor. .jxl'e dönüştürünce resmi libjxl kodlayıcısı ilk seferde bir kez indiriliyor (yaklaşık 2 MB, FFmpeg'in 250 MB'ı yerine). JPG → JXL kayıpsız: kalite hiç düşmeden dosya yaklaşık %20 küçülüyor.
+
 **Düzeltmeler**
 - Windows 10'da dock, ada ve tray panelinin bulanıklığı arkadaki pencere değişince eski görüntüde takılı kalıyordu (ör. kapanan pencerenin rengi camda kalıyordu). Artık Windows 11'deki gibi anında güncelleniyor; altından geçen pencereyi de akıcı biçimde izliyor.
 - Windows 10'da Ayarlar, Görev Yöneticisi, Kasa, Office ve Kurulum pencereleri, sağ tık menüleri ve dock klasör ızgarası artık Windows 11'deki gibi arkasını bulanık gösteren cam görünümünde (önceden düz renkliydi). Başlık çubuğu ve kenarlar da pencereyle tek parça görünüyor.
@@ -13,6 +16,9 @@
 ## English
 
 **CarlUI 1.3.7: On Windows 10 the glass now follows what's behind it instantly.**
+
+**New**
+- JPEG XL (.jxl) in the converter no longer needs FFmpeg. .jxl files open directly. Converting to .jxl downloads the official libjxl encoder once, the first time (about 2 MB, instead of FFmpeg's 250 MB). JPG → JXL is lossless: the file gets about 20% smaller with no quality loss.
 
 **Fixes**
 - On Windows 10 the blur behind the dock, island and tray panel got stuck on an old image when the window behind changed (e.g. a closed window's color stayed on the glass). It now updates instantly, and follows a window moving underneath smoothly, like on Windows 11.

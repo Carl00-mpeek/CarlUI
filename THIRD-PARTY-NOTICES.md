@@ -48,6 +48,12 @@ All of the following are used under the MIT license (most are dual-licensed
 | tracing, tracing-core | MIT | https://github.com/tokio-rs/tracing |
 | ruzstd (setup only) | MIT | https://github.com/KillingSpark/zstd-rs |
 | zstd, zstd-safe, zstd-sys (build time only, compresses the setup payload) | MIT / BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| jxl-oxide, jxl-bitstream, jxl-coding, jxl-color, jxl-frame, jxl-grid, jxl-image, jxl-jbr, jxl-modular, jxl-oxide-common, jxl-render, jxl-threadpool, jxl-vardct (JPEG XL decoder) | MIT OR Apache-2.0 | https://github.com/tirr-c/jxl-oxide |
+| rayon, rayon-core, crossbeam-deque, crossbeam-epoch, crossbeam-utils, either | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
+| brotli-decompressor | BSD-3-Clause OR MIT | https://github.com/dropbox/rust-brotli-decompressor |
+| bytemuck | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/bytemuck |
+| miniz_oxide, adler2 | MIT OR Zlib OR Apache-2.0 / 0BSD OR MIT OR Apache-2.0 | https://github.com/Frommi/miniz_oxide |
+| deflate64 | MIT | https://github.com/anatawa12/deflate64-rs |
 | proc-macro2, quote, syn, unicode-ident (build time only) | MIT OR Apache-2.0 (unicode-ident also Unicode-3.0) | https://github.com/dtolnay |
 
 ### MIT License (applies to the crates above)
@@ -88,6 +94,45 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF 
 NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
+
+## alloc-no-stdlib, alloc-stdlib — BSD-3-Clause
+
+Used by brotli-decompressor inside the JPEG XL decoder.
+Source: https://github.com/dropbox/rust-alloc-no-stdlib
+
+```
+Copyright (c) 2016 Dropbox, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## JPEG XL encoder (not bundled) — libjxl, BSD-3-Clause
+
+To write `.jxl`, the converter downloads `cjxl.exe` from the official libjxl
+release (v0.13.0, `jxl-x64-windows-static.zip` at
+https://github.com/libjxl/libjxl/releases) into `%LOCALAPPDATA%\CarlUI\jxl` the
+first time it's needed. Only that file's record is fetched from the archive
+(~2 MB); both the downloaded part and the extracted file are SHA-256 checked.
+It is run as a separate program and isn't modified. libjxl is
+Copyright (c) the JPEG XL Project Authors, BSD-3-Clause; its static build also
+contains brotli (MIT), giflib (MIT), Highway (Apache-2.0), libjpeg-turbo
+(BSD-style / IJG), libpng (libpng license), libwebp (BSD-3-Clause), sjpeg
+(Apache-2.0), skcms (BSD-3-Clause) and zlib (zlib license). The license files
+are in the same release archive.
+
+`.jxl` yazmak için dönüştürücü, ilk gerektiğinde libjxl'in resmi sürümünden
+(v0.13.0) yalnızca `cjxl.exe`'yi (~2 MB, SHA-256 doğrulamalı)
+`%LOCALAPPDATA%\CarlUI\jxl` altına indirir. Ayrı bir program olarak, değiştirilmeden
+çalıştırılır. `.jxl` okumak FFmpeg gerektirmez (jxl-oxide, program içinde).
 
 ## AI models and runtimes (not bundled)
 

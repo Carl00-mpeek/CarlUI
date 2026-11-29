@@ -26,15 +26,18 @@ pub fn dml_dll() -> PathBuf {
     dll().with_file_name("DirectML.dll")
 }
 
-// Motorun istediği DirectML sürümü. Paketin tamamı 200 MB; içinden yalnızca
-// `bin/x64-win/DirectML.dll` kaydının bayt aralığı (yerel başlık + sıkışık
-// veri) indirilir.
-pub(crate) const DML_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg";
-pub(crate) const DML_ENTRY: &str = "bin/x64-win/DirectML.dll";
-pub(crate) const DML_FROM: u64 = 142_873_380;
-pub(crate) const DML_SIZE: u64 = 9_332_795;
-pub(crate) const DML_PART_SHA256: &str = "881b74f738250da8b6ef896d745bdb3bc1371ea44dbfea78eeafbf56e6662449";
-pub(crate) const DML_SHA256: &str = "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1";
+/// Motorun istediği DirectML sürümü. Paketin tamamı 200 MB; içinden yalnızca
+/// bu kayıt (yaklaşık 9 MB) indirilir.
+pub(crate) const DML: crate::net::ZipEntry = crate::net::ZipEntry {
+    url: "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg",
+    name: "bin/x64-win/DirectML.dll",
+    at: 142_873_380,
+    len: 9_332_795,
+    part_sha256: "881b74f738250da8b6ef896d745bdb3bc1371ea44dbfea78eeafbf56e6662449",
+    size: 18_527_776,
+    sha256: "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1",
+};
+const DML_SIZE: u64 = DML.len;
 
 /// Motor kurulu mu (DirectML olmadan da işlemcide çalışır).
 pub fn installed() -> bool {
@@ -74,61 +77,8 @@ pub fn install(cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<(), String
 }
 
 fn install_dml(cancel: &AtomicBool, tick: &dyn Fn(u64)) -> Result<(), String> {
-    let d = dll().parent().unwrap().to_path_buf();
-    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-    let zip = d.join("dml.zip");
-    crate::net::fetch_range(DML_URL, Some(DML_FROM), &zip, DML_SIZE, DML_PART_SHA256, cancel, tick)?;
-    // Parça tek başına geçerli bir arşiv değil: kayıt düz bir ada çevrilip
-    // sonuna tek kayıtlık merkez dizini eklenir ki tar.exe klasör açmadan
-    // motorun yanına çıkarsın. Doğrulanmadan asıl adına geçmez.
-    const NEW: &str = "DirectML.dll.new";
-    let b = std::fs::read(&zip).map_err(|e| e.to_string())?;
-    let b = single_zip(&b, DML_ENTRY, NEW).ok_or_else(|| t!("DirectML parçası bozuk", "The DirectML piece is broken").to_string())?;
-    std::fs::write(&zip, &b).map_err(|e| e.to_string())?;
-    let src = d.join(NEW);
-    let _ = std::fs::remove_file(&src);
-    let r = crate::net::unzip(&zip, &d, Some(NEW)).and_then(|_| {
-        if crate::store::sha256_file(&src)? != DML_SHA256 {
-            return Err(t!("DirectML doğrulanamadı", "DirectML failed verification").into());
-        }
-        std::fs::rename(&src, dml_dll()).map_err(|e| e.to_string())
-    });
-    let _ = std::fs::remove_file(&src);
-    r
-}
-
-/// Tek bir yerel kayıttan (`PK\3\4…`, adı `was`) kaydı `name` adıyla taşıyan
-/// eksiksiz bir arşiv kurar (yerel başlık + veri + merkez dizini + dizin sonu).
-fn single_zip(part: &[u8], was: &str, name: &str) -> Option<Vec<u8>> {
-    if part.len() < 30 || part[..4] != [0x50, 0x4b, 0x03, 0x04] {
-        return None;
-    }
-    let u16_at = |i: usize| u16::from_le_bytes([part[i], part[i + 1]]) as usize;
-    let (name_len, extra_len) = (u16_at(26), u16_at(28));
-    if part.get(30..30 + name_len)? != was.as_bytes() {
-        return None;
-    }
-    let data = part.get(30 + name_len + extra_len..)?;
-    let n = (name.len() as u16).to_le_bytes();
-    let mut z = Vec::with_capacity(part.len() + 128);
-    z.extend(&part[..26]); // imza, sürüm, bayraklar, yöntem, zaman, CRC, boyutlar
-    z.extend(n);
-    z.extend([0, 0]); // ek alan yok
-    z.extend(name.as_bytes());
-    z.extend(data);
-    let cd_at = z.len() as u32;
-    z.extend([0x50, 0x4b, 0x01, 0x02, 20, 0]); // imza, oluşturan sürüm
-    z.extend(&part[4..26]);
-    z.extend(n);
-    z.extend([0u8; 12]); // ek alan, açıklama, disk, iç/dış öznitelik
-    z.extend(0u32.to_le_bytes()); // yerel başlık konumu
-    z.extend(name.as_bytes());
-    let cd_len = z.len() as u32 - cd_at;
-    z.extend([0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0]);
-    z.extend(cd_len.to_le_bytes());
-    z.extend(cd_at.to_le_bytes());
-    z.extend([0, 0]);
-    Some(z)
+    std::fs::create_dir_all(dll().parent().unwrap()).map_err(|e| e.to_string())?;
+    crate::net::fetch_entry(&DML, &dml_dll(), cancel, tick)
 }
 
 fn install_ort(cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<(), String> {

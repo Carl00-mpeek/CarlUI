@@ -27,6 +27,7 @@ mod dictate;
 mod license;
 mod ffmpeg;
 mod image;
+mod jxl;
 mod kinds;
 mod progress;
 mod select;
@@ -126,7 +127,7 @@ fn choose(owner: HWND, groups: &[(Kind, Vec<String>)], skipped: usize, accent: O
 
 fn needs_ffmpeg(kind: Kind, t: &Target, files: &[String]) -> bool {
     match kind {
-        Kind::Image => matches!(t.ext, "webp" | "avif" | "jxl") || files.iter().any(|f| matches!(kinds::ext(f).as_str(), "psd" | "tga" | "svg" | "jxl" | "exr" | "hdr" | "qoi" | "pcx" | "ppm" | "pgm")),
+        Kind::Image => matches!(t.ext, "webp" | "avif") || files.iter().any(|f| matches!(kinds::ext(f).as_str(), "psd" | "tga" | "svg" | "exr" | "hdr" | "qoi" | "pcx" | "ppm" | "pgm")),
         _ => true,
     }
 }
@@ -257,6 +258,9 @@ fn main() -> Result<()> {
             if download && !fetch_ffmpeg(&worker, &mut ff) {
                 return;
             }
+            if kind == Kind::Image && target.ext == "jxl" && !fetch_jxl(&worker) {
+                return;
+            }
             convert_all(&worker, kind, target, &list, ff.as_ref());
         });
     })?;
@@ -342,6 +346,27 @@ fn fetch_ffmpeg(w: &progress::Shared, ff: &mut Option<PathBuf>) -> bool {
             false
         }
     }
+}
+
+/// JPEG XL kodlayıcısı (≈2 MB) yoksa sormadan ilerleme kartında indirir.
+fn fetch_jxl(w: &progress::Shared) -> bool {
+    if jxl::installed() {
+        return true;
+    }
+    w.update(|s| {
+        s.title = t!("JPEG XL kodlayıcı indiriliyor", "Downloading the JPEG XL encoder").into();
+        s.file = format!("libjxl {} · github.com/libjxl/libjxl", jxl::VERSION);
+    });
+    if let Err(e) = jxl::download(&w.cancel) {
+        carlui_core::warn!("cjxl indirilemedi: {e}");
+        w.update(|s| {
+            s.title = e;
+            s.failed = true;
+            s.done = true;
+        });
+        return false;
+    }
+    true
 }
 
 pub fn cursor() -> (i32, i32) {

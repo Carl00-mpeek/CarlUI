@@ -108,6 +108,69 @@ pub fn fetch_range(url: &str, from: Option<u64>, dst: &Path, size: u64, sha256: 
     std::fs::rename(&part, dst).map_err(|e| e.to_string())
 }
 
+/// Büyük bir zip'in içindeki tek bir dosya: yerel başlığının konumu ve kaydın
+/// toplam uzunluğu (başlık + ad + sıkışık veri) ile hem indirilen parçanın hem
+/// açılan dosyanın SHA-256'sı. Değerler sabit sürüm arşivden bir kez çıkarılır.
+pub struct ZipEntry {
+    pub url: &'static str,
+    pub name: &'static str,
+    pub at: u64,
+    pub len: u64,
+    pub part_sha256: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+/// Kaydı aralıklı istekle indirir, bellekte açar (Deflate ya da Deflate64),
+/// doğrular ve `dst`'ye koyar. Klasör açılmaz, tar kullanılmaz.
+pub fn fetch_entry(e: &ZipEntry, dst: &Path, cancel: &AtomicBool, tick: &dyn Fn(u64)) -> Result<(), String> {
+    let part = dst.with_extension("zip-part");
+    fetch_range(e.url, Some(e.at), &part, e.len, e.part_sha256, cancel, tick)?;
+    let b = std::fs::read(&part).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&part);
+    let data = inflate_entry(&b?, e.name, e.size)?;
+    let new = dst.with_extension("new");
+    std::fs::write(&new, &data).map_err(|e| e.to_string())?;
+    let ok = crate::store::sha256_file(&new).map(|s| s == e.sha256);
+    if ok != Ok(true) {
+        let _ = std::fs::remove_file(&new);
+        carlui_core::warn!("açılan dosya doğrulanamadı: {} ({})", e.name, e.url);
+        return Err(t!("İndirilen dosya doğrulanamadı; tekrar deneyin.", "The downloaded file failed verification; try again.").into());
+    }
+    let _ = std::fs::remove_file(dst);
+    std::fs::rename(&new, dst).map_err(|e| e.to_string())
+}
+
+/// Tek bir yerel zip kaydını (`PK\3\4…`) açar; ad ve açılmış boyut tutmalı.
+fn inflate_entry(b: &[u8], name: &str, size: u64) -> Result<Vec<u8>, String> {
+    let bad = || -> String { t!("Arşiv parçası bozuk", "The archive piece is broken").into() };
+    if b.len() < 30 || b[..4] != [0x50, 0x4b, 0x03, 0x04] {
+        return Err(bad());
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize;
+    let (method, name_len, extra_len) = (u16_at(8), u16_at(26), u16_at(28));
+    if b.get(30..30 + name_len) != Some(name.as_bytes()) {
+        return Err(bad());
+    }
+    let data = b.get(30 + name_len + extra_len..).ok_or_else(bad)?;
+    let limit = size as usize;
+    let out = match method {
+        0 => data.to_vec(),
+        8 => miniz_oxide::inflate::decompress_to_vec_with_limit(data, limit).map_err(|_| bad())?,
+        9 => {
+            use std::io::Read;
+            let mut v = Vec::with_capacity(limit);
+            deflate64::Deflate64Decoder::new(data).take(size + 1).read_to_end(&mut v).map_err(|_| bad())?;
+            v
+        }
+        _ => return Err(bad()),
+    };
+    if out.len() != limit {
+        return Err(bad());
+    }
+    Ok(out)
+}
+
 /// Arşivdeki bir kaydın adı güvenli mi?
 fn safe_entry(n: &str) -> bool {
     !n.is_empty() && !n.starts_with(['/', '\\']) && !n.contains([':', '\0']) && !n.split(['/', '\\']).any(|p| p == "..")
@@ -175,7 +238,7 @@ mod tests {
     fn links_unchanged() {
         let mut all: Vec<(&str, u64, &str)> = crate::catalog::MODELS.iter().flat_map(|m| m.files.iter().map(|f| (f.url, f.size, f.sha256))).collect();
         all.push((crate::runtime::ORT_URL, crate::runtime::ORT_SIZE, crate::runtime::ORT_SHA256));
-        all.push((crate::runtime::DML_URL, 202_292_617, ""));
+        all.push((crate::runtime::DML.url, 202_292_617, ""));
         let mut bad = Vec::new();
         for (url, size, sha) in all {
             let (got, remote_sha) = probe(url);
