@@ -118,7 +118,7 @@ pub fn backdrop() -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
     let (v, a) = if carlui_core::os::is_win11() {
         if light() { (1.0, 0.88) } else { (0.0, 0.0) }
     } else if WIN10_GLASS.load(std::sync::atomic::Ordering::Relaxed) {
-        if light() { (0.96, 0.78) } else { (0.09, 0.66) }
+        if light() { (0.96, 0.87) } else { (0.09, 0.80) }
     } else if light() {
         (0.95, 1.0)
     } else {
