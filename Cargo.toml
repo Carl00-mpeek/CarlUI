@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/carlui-dock", "crates/carlui-tray", "crates/carlui-island", "crates/carlui-launcher", "crates/carlui-clip", "crates/carlui-sys", "crates/carlui-sensors", "crates/carlui-taskmgr", "crates/carlui-convert", "crates/carlui-settings", "crates/carlui-start", "crates/carlui-setup", "crates/carlui-vault",
-    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai"]
+    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos"]
 
 [workspace.package]
-version = "1.3.6"
+version = "1.3.7"
 edition = "2021"
 license = "MIT"
 authors = ["Demhat Dayan <maildemhat@gmail.com>"]
@@ -20,6 +20,7 @@ toml = "0.8"
 version = "0.58"
 features = [
     "Foundation",
+    "implement",
     "Foundation_Collections",
     "Foundation_Numerics",
     "Graphics",
