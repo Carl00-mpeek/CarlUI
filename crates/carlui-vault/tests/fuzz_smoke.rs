@@ -199,3 +199,38 @@ fn site_matching() {
         }
     });
 }
+
+#[test]
+fn mail_codes() {
+    use carlui_vault::mail;
+    let plain = br#"{"internalDate":"1700000000000","payload":{"mimeType":"multipart/alternative","headers":[{"name":"Subject","value":"Your code"},{"name":"From","value":"GitHub <noreply@github.com>"}],"parts":[{"mimeType":"text/plain","body":{"data":"WW91ciB2ZXJpZmljYXRpb24gY29kZSBpcyA0ODI5MTMuIEl0IGV4cGlyZXMgaW4gMTAgbWludXRlcy4"}}]}}"#;
+    let html = br#"{"payload":{"mimeType":"text/html","headers":[{"name":"from","value":"Roblox <a@mail.roblox.com>"}],"body":{"data":"PHA-Q29kZTogPGI-MDc0MzE2PC9iPjwvcD48YSBocmVmPSJodHRwczovL3guY29tLz9jPTExMTExMSI-bGluazwvYT4"}}}"#;
+    let client = br#"{"installed":{"client_id":"1-abc.apps.googleusercontent.com","client_secret":"GOCSPX-x","redirect_uris":["http://localhost"]}}"#;
+    let text: &[u8] = b"Subject: 123-456\x00<html><body>Kodunuz: <b>9 8 7 6 5 4</b> &amp; &#x31;&#50; <script>var c=111111</script></body></html>";
+    let addr: &[u8] = b"\"Ali\" <ali@accounts.google.co.uk>\x00https://login.live.com/x?a=1&b=%41%";
+    let seeds: &[&[u8]] = &[plain, html, client, text, addr];
+    run("mail", 0x3A11_0001, seeds, rounds(20_000), |d| {
+        let s = String::from_utf8_lossy(d);
+        let (a, b) = s.split_once('\0').unwrap_or((&s, ""));
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(d) {
+            let _ = mail::parse_message(&v);
+        }
+        let _ = mail::client_from_json(&s);
+        if let Some(code) = mail::find_code(a, b) {
+            assert!(!code.is_empty() && code.len() <= 64, "find_code tuhaf kod döndü: {code:?}");
+        }
+        let _ = mail::html_text(&s);
+        let _ = mail::sender_domain(a);
+        let _ = mail::base_domain(a);
+        let _ = mail::url_host(b);
+        let _ = mail::same_site(a, b);
+        let _ = mail::app_site(a, b);
+        let _ = mail::query_value(b, "a");
+        let _ = mail::enc(a);
+    });
+    // Örnekler gerçekten kod veriyor (bozma testinin boşa dönmediğini gösterir).
+    let v: serde_json::Value = serde_json::from_slice(plain).unwrap();
+    assert_eq!(mail::parse_message(&v).map(|f| f.code).as_deref(), Some("482913"));
+    let v: serde_json::Value = serde_json::from_slice(html).unwrap();
+    assert_eq!(mail::parse_message(&v).map(|f| f.code).as_deref(), Some("074316"));
+}

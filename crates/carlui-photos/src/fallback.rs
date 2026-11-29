@@ -156,6 +156,42 @@ mod tests {
         }
     }
 
+    /// Bozulmuş DDS ve JXL girdileri: panik yok, çıkan resim sınırın içinde.
+    /// Daha uzun tarama: `CARLUI_FUZZ_ROUNDS`; kapsam güdümlüsü `fuzz/` (photos).
+    #[test]
+    fn mutated_inputs_never_panic() {
+        let n: usize = std::env::var("CARLUI_FUZZ_ROUNDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3_000);
+        let mut seed = tiny_dds(4, 4);
+        seed.extend_from_slice(&[0x80; 64]);
+        let jxl = [0xFF, 0x0A, 0xFA, 0x7F, 0x01, 0x90, 0x08, 0x06, 0x01, 0x00, 0x48, 0x01, 0x00];
+        let mut s = 0x0DD5_F00Du64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..n {
+            let (ext, mut v) = if next() % 2 == 0 { ("dds", seed.clone()) } else { ("jxl", jxl.to_vec()) };
+            for _ in 0..1 + next() % 4 {
+                let i = (next() % v.len() as u64) as usize;
+                match next() % 4 {
+                    0 => v[i] ^= 1 << (next() % 8),
+                    1 => v[i] = [0, 0xFF, 0x7F, 0x80][(next() % 4) as usize],
+                    2 => v.truncate(i),
+                    _ => v.insert(i, next() as u8),
+                }
+                if v.is_empty() {
+                    break;
+                }
+            }
+            if let Ok(img) = decode_bytes(ext, &v) {
+                assert!(img.w as u64 * img.h as u64 <= MAX_PIXELS);
+                assert_eq!(img.px.len(), img.w as usize * img.h as usize * 4);
+            }
+        }
+    }
+
     #[test]
     fn handles_by_extension() {
         assert!(handles(Path::new("a.DDS")));

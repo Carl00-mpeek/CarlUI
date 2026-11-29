@@ -1,37 +1,63 @@
 # Bulanıklaştırma (fuzz)
 
-Carl Vault'un dışarıdan veri okuyan ayrıştırıcıları için iki katman var:
+Dışarıdan gelen veriyi (dosyalar, e-postalar, başka süreçlerin mesajları)
+okuyan ayrıştırıcılar için iki katman var.
 
-1. **`crates/carlui-vault/tests/fuzz_smoke.rs`**: Kararlı (stable) Rust'ta,
-   normal `cargo test` ile çalışır. Örnek girdilerden binlerce bozuk girdi
-   türetir. Sabit tohum, CI'da her seferinde aynı sonuç. Daha uzun tarama:
+## 1. Kararlı Rust'ta bozma testleri (`cargo test` ile, CI'da her gönderimde)
 
-   ```powershell
-   $env:CARLUI_FUZZ_ROUNDS = "500000"
-   cargo test -p carlui-vault --release --test fuzz_smoke
-   ```
+Örnek girdilerden binlerce bozuk girdi türetirler. Tohum sabit olduğu için
+CI'da her seferinde aynı sonucu verirler.
 
-2. **Bu klasör (`fuzz/`)**: libFuzzer ile kapsam güdümlü bulanıklaştırma.
-   Daha derin arar ama nightly ister ve çalışma alanının dışında durur.
+| Yer | Kapsam |
+| --- | --- |
+| `crates/carlui-vault/tests/fuzz_smoke.rs` | Kasa: içe aktarma dosyaları, otpauth, `.carlvault` yedeği, site eşleştirme, e-posta kodu okuyucu (`mail`) |
+| `crates/carlui-office/src/fuzz_smoke.rs` | Office: xlsx, xls, csv, docx, pptx, PDF; zip, XML, formül ve sayı biçimi. Zip içindeki XML parçaları ayrı ayrı bozulur |
+| `crates/carlui-photos/src/fallback.rs` (`mutated_inputs_never_panic`) | Fotoğraflar: DDS ve JPEG XL yedek çözücüleri |
+| `crates/carlui-tray/src/host.rs` (`random_bytes_never_panic`) | Tepsi: başka süreçlerden `WM_COPYDATA` ile gelen ikon mesajları |
 
-   ```powershell
-   rustup toolchain install nightly
-   cargo install cargo-fuzz
-   cargo +nightly fuzz run import -- -max_total_time=600
-   ```
+Daha uzun tarama:
 
-   Hedefler: `import` (CSV/JSON/otpauth dosyaları), `otp` (otpauth ve
-   Google Authenticator adresleri), `backup` (`.carlvault` yedeği), `site`
-   (otomatik doldurma ve passkey adres eşleştirmesi; yabancı alana passkey
-   izni verilmediği de denetlenir).
+```powershell
+$env:CARLUI_FUZZ_ROUNDS = "200000"
+cargo test --workspace --release fuzz
+```
 
-   Windows'ta cargo-fuzz, MSVC ve AddressSanitizer ister (Visual Studio
-   "C++ AddressSanitizer" bileşeni). Sorun çıkarsa WSL içinde de çalışır.
+## 2. Bu klasör (`fuzz/`): libFuzzer ile kapsam güdümlü bulanıklaştırma
 
-Bir çökme bulunursa girdiyi küçültüp (`cargo +nightly fuzz tmin <hedef> <dosya>`)
+Daha derin arar, ama nightly ister ve çalışma alanının dışında durur.
+
+```powershell
+rustup toolchain install nightly
+cargo install cargo-fuzz
+cargo +nightly fuzz run import -- -max_total_time=600
+```
+
+Hedefler:
+
+- `import`: CSV/JSON/otpauth dosyaları
+- `otp`: otpauth ve Google Authenticator adresleri
+- `backup`: `.carlvault` yedeği
+- `site`: otomatik doldurma ve passkey adres eşleştirmesi; yabancı alana passkey izni verilmediği de denetlenir
+- `mail`: Gmail yanıtı, HTML gövde ve gönderen adresinden kod okuma
+- `photos`: DDS ve JPEG XL çözücüleri; çıkan resmin boyut sınırına uyduğu da denetlenir
+
+Office bir uygulama (kütüphane değil), bu yüzden onun bozma testi crate'in
+içinde duruyor (yukarıdaki tablo).
+
+Windows'ta cargo-fuzz için MSVC ve AddressSanitizer gerekir (Visual Studio'nun
+"C++ AddressSanitizer" bileşeni). MinGW `g++` ile libfuzzer-sys derlenmez. Sorun
+çıkarsa WSL içinde de çalışır.
+
+Bir çökme bulunursa girdiyi küçült (`cargo +nightly fuzz tmin <hedef> <dosya>`),
 ilgili modüle birim testi olarak ekle, sonra düzelt.
 
-Bulunanlar:
+## Bulunanlar
 
-- `Totp::parse`, 10. baytı çok baytlı bir karakterin ortasına düşen
-  girdide panikliyordu (kasa çöküyordu). Düzeltildi, birim testi eklendi.
+- `Totp::parse`, 10. baytı çok baytlı bir karakterin ortasına düşen girdide
+  panikliyordu (kasa çöküyordu). Düzeltildi, birim testi eklendi.
+- Office sayı biçimi: kapanmayan köşeli ayraçlı bir biçim (ör. `#,##0 [$TL`)
+  Excel dosyasını açarken uygulamayı düşürüyordu. Tarih biçiminde de aynı
+  hata vardı. Ayrıca eksi tarihte gün adı dizinin dışına taşıyordu. Düzeltildi,
+  birim testi eklendi.
+- Tepsi: başka bir süreçten gelen kısa ikon mesajı, gelen baytın dışından
+  (~1 KB) okunuyordu. Artık yalnızca gelen kadarı okunuyor.

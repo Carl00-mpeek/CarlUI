@@ -295,7 +295,7 @@ pub fn add_text(bytes: &[u8], i: usize, u: f32, v: f32, text: &str, size: f32, r
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// `n` sayfalı, her sayfasında "Sayfa i" yazan küçük PDF; sayfalar iki

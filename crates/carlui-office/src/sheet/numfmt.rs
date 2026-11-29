@@ -162,7 +162,7 @@ fn date_fmt(v: f64, code: &str, date1904: bool) -> String {
             }
             '[' => {
                 // [h] geçen süre, [Red] renk: içini atla ama [h] saatini yaz.
-                let end = c[i..].iter().position(|x| *x == ']').map(|p| i + p).unwrap_or(c.len() - 1);
+                let end = c[i..].iter().position(|x| *x == ']').map(|p| i + p).unwrap_or(c.len());
                 let inner: String = c[i + 1..end].iter().collect::<String>().to_lowercase();
                 if inner.starts_with('h') {
                     out.push_str(&format!("{}", (v * 24.0).floor() as i64));
@@ -176,7 +176,7 @@ fn date_fmt(v: f64, code: &str, date1904: bool) -> String {
                 1 => out.push_str(&d.to_string()),
                 2 => out.push_str(&format!("{d:02}")),
                 _ => {
-                    let wd = ((v.floor() as i64 + 6) % 7) as usize;
+                    let wd = (v.floor() as i64 + 6).rem_euclid(7) as usize;
                     let names = if tr { ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"] } else { ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] };
                     let n = names[wd];
                     out.push_str(if run == 3 { &n[..n.char_indices().nth(3).map(|x| x.0).unwrap_or(n.len())] } else { n });
@@ -281,7 +281,8 @@ fn number_fmt(v: f64, code: &str) -> String {
             }
             '[' => {
                 // [$₺-41F] para birimi
-                let end = c[i..].iter().position(|x| *x == ']').map(|p| i + p).unwrap_or(c.len() - 1);
+                // Kapanmayan köşeli ayraç (bozuk dosya): kalan her şey içerik sayılır.
+                let end = c[i..].iter().position(|x| *x == ']').map(|p| i + p).unwrap_or(c.len());
                 let inner: String = c[i + 1..end].iter().collect();
                 if let Some(cur) = inner.strip_prefix('$') {
                     out.push_str(cur.split('-').next().unwrap_or(""));
@@ -343,6 +344,15 @@ fn number_or_date(v: f64, sec: &str, date1904: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_codes_do_not_panic() {
+        for code in ["#,##0 [$TL", "[", "dd.mm [h", "dddd", "[Red", "0.0E+"] {
+            for v in [0.0, -1.5, -400.0, 45000.25, f64::NAN, 1e300] {
+                let _ = format(v, code, false);
+            }
+        }
+    }
 
     #[test]
     fn dates() {

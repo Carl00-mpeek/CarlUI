@@ -25,6 +25,9 @@ mod ui;
 mod xml;
 mod zip;
 
+#[cfg(test)]
+mod fuzz_smoke;
+
 use app::{Act, App, Keys, Mouse, View};
 use carlui_core::{config, info, log, t};
 use carlui_ui::{

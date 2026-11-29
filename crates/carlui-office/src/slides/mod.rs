@@ -15,7 +15,7 @@ mod mouse;
 mod present;
 mod edit;
 #[cfg(test)]
-mod roundtrip;
+pub(crate) mod roundtrip;
 
 use crate::{
     rich::{Fmt, PAlign, Para},
