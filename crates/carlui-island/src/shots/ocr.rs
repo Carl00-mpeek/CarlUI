@@ -108,7 +108,9 @@ mod tests {
             v
         };
         match recognize(&px, w, h, (0, 0, w, h)) {
-            Ok(t) => assert!(t.contains("CarlUI") && t.contains("2026"), "okunan: {t:?}"),
+            // "UI" harfleri bazı OCR sürümlerinde "I-JI" gibi okunabiliyor (CI); ayırt
+            // edici kelimeler yeterli.
+            Ok(t) => assert!(t.contains("Hello") && t.contains("Carl") && t.contains("2026"), "okunan: {t:?}"),
             // OCR dili olmayan makinede (ör. CI) atlanır.
             Err(e) => eprintln!("OCR yok, atlandı: {e}"),
         }
