@@ -116,7 +116,7 @@ impl Job {
     /// Model (ve motor) eksikse indirir; ilerleme bu işin durumunda görünür.
     /// Onay önceden (pencerede) alınmış olmalı.
     pub fn prepare(&self, m: &'static Model) -> Result<(), String> {
-        if ai::missing_bytes(m) == 0 {
+        if ai::missing_bytes(m) == 0 && carlui_ai::runtime::complete() {
             return Ok(());
         }
         let before = self.work();

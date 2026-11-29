@@ -91,11 +91,7 @@ fn scale(m: &Model) -> u32 {
 
 /// İndirilmesi gereken boyut (motor + model); kuruluysa 0.
 pub fn missing_bytes(m: &Model) -> u64 {
-    let mut n = 0;
-    if !runtime::installed() {
-        n += 12_400_000;
-    }
-    n + store::missing(m)
+    runtime::missing_bytes() + store::missing(m)
 }
 
 pub fn mb(n: u64) -> String {
@@ -166,10 +162,11 @@ pub fn fail(w: &Shared, e: String) {
 /// hata ile kapatır ve false döner.
 pub fn ensure(w: &Shared, m: &Model) -> bool {
     let cancel = w.cancel.clone();
-    if !runtime::installed() {
+    // Eski kurulumlarda motor var ama ekran kartı için DirectML eksik olabilir.
+    if !runtime::complete() {
         w.update(|s| {
             s.title = t!("Yapay zekâ motoru indiriliyor", "Downloading the AI engine").into();
-            s.file = format!("ONNX Runtime {} · nuget.org", runtime::ORT_VERSION);
+            s.file = if runtime::installed() { "DirectML · nuget.org".into() } else { format!("ONNX Runtime {} · nuget.org", runtime::ORT_VERSION) };
         });
         if let Err(e) = runtime::install(&cancel, &|f| w.update(|s| s.frac = f)) {
             fail(w, e);

@@ -49,6 +49,12 @@ pub fn system32(name: &str) -> PathBuf {
 
 /// `url`'yi indirir; boyut ve SHA-256 tutarsa `dst`'ye koyar. `tick(bayt)` sık çağrılır.
 pub fn fetch(url: &str, dst: &Path, size: u64, sha256: &str, cancel: &AtomicBool, tick: &dyn Fn(u64)) -> Result<(), String> {
+    fetch_range(url, None, dst, size, sha256, cancel, tick)
+}
+
+/// `fetch` gibi, ama yalnızca `[başlangıç, başlangıç + size)` bayt aralığını indirir
+/// (büyük bir paketin içinden tek dosya almak için).
+pub fn fetch_range(url: &str, from: Option<u64>, dst: &Path, size: u64, sha256: &str, cancel: &AtomicBool, tick: &dyn Fn(u64)) -> Result<(), String> {
     if !allowed(url) || !valid_sha(sha256) || size == 0 {
         carlui_core::warn!("izinsiz indirme reddedildi: {url}");
         return Err(t!("Bu indirme adresine izin verilmiyor.", "This download address isn't allowed.").into());
@@ -66,6 +72,7 @@ pub fn fetch(url: &str, dst: &Path, size: u64, sha256: &str, cancel: &AtomicBool
         // 30 sn boyunca 1 KB/sn altı kesilir (ve --retry ile yeniden denenir).
         .args(["--speed-limit", "1024", "--speed-time", "30", "--max-filesize"])
         .arg(size.to_string())
+        .args(from.map(|a| ["--range".to_string(), format!("{a}-{}", a + size - 1)]).into_iter().flatten())
         .arg("--output")
         .arg(&part)
         .arg("--url")
@@ -168,10 +175,11 @@ mod tests {
     fn links_unchanged() {
         let mut all: Vec<(&str, u64, &str)> = crate::catalog::MODELS.iter().flat_map(|m| m.files.iter().map(|f| (f.url, f.size, f.sha256))).collect();
         all.push((crate::runtime::ORT_URL, crate::runtime::ORT_SIZE, crate::runtime::ORT_SHA256));
+        all.push((crate::runtime::DML_URL, 202_292_617, ""));
         let mut bad = Vec::new();
         for (url, size, sha) in all {
             let (got, remote_sha) = probe(url);
-            let ok = got == Some(size) && remote_sha.as_deref().is_none_or(|s| s == sha);
+            let ok = got == Some(size) && (sha.is_empty() || remote_sha.as_deref().is_none_or(|s| s == sha));
             println!("{} {url} ({got:?})", if ok { "tamam" } else { "DEĞİŞMİŞ" });
             if !ok {
                 bad.push(url);
