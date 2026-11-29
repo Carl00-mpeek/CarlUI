@@ -80,7 +80,7 @@ impl Fx {
                     (self.rng.range(-4.0, 4.0), self.rng.range(2.0, 6.0) * side, self.rng.range(7.0, 10.0), self.rng.range(1.4, 1.9), 0.0)
                 }
             };
-            self.list.push(P { kind, x, y: 0.0, vx, vy, age: -delay, life, phase: self.rng.range(0.0, 6.28) });
+            self.list.push(P { kind, x, y: 0.0, vx, vy, age: -delay, life, phase: self.rng.range(0.0, std::f32::consts::TAU) });
         }
     }
 

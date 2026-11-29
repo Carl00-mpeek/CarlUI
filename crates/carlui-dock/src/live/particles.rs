@@ -282,7 +282,7 @@ impl Sim {
                 p.r = r.range(0.6, 1.2) * s;
                 p.goal = r.range(2.2, 3.6) * s;
                 p.a = 0.0;
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
             }
             Sprite::Streak => {
                 p.x = r.range(0.0, w);
@@ -304,7 +304,7 @@ impl Sim {
                 p.vy = (6.0 + z * 16.0) * s * r.range(0.85, 1.15);
                 p.goal = (3.0 + z * 8.0) * s;
                 p.vx = r.range(0.8, 1.8);
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.a = flake_alpha(z, 0.0);
             }
             Sprite::Moon => {
@@ -320,7 +320,7 @@ impl Sim {
                 p.y = r.range(0.0, h);
                 p.r = r.range(1.0, 2.0) * s;
                 p.goal = r.range(0.6, 1.0);
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.vx = r.range(0.6, 2.0); // pırıltı hızı
                 p.a = p.goal;
             }
@@ -330,7 +330,7 @@ impl Sim {
                 p.r = r.range(1.2, 2.0) * s;
                 p.vx = r.range(-6.0, 6.0) * s;
                 p.vy = r.range(-3.0, 3.0) * s;
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.a = 0.0;
             }
             Sprite::Cloud => {

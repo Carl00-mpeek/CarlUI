@@ -307,7 +307,7 @@ impl Ledges {
                 }
                 // Boyu değişti ya da yeni: kar sıfırdan birikir.
                 _ => {
-                    let seed = self.rng.range(0.0, 6.28);
+                    let seed = self.rng.range(0.0, std::f32::consts::TAU);
                     Ledge::new(e, self.s, seed)
                 }
             };

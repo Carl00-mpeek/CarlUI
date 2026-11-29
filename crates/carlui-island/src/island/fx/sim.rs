@@ -166,7 +166,7 @@ impl Sim {
                 p.r = r.range(0.6, 1.2) * s;
                 p.goal = r.range(2.2, 3.6) * s;
                 p.a = 0.0;
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
             }
             Sprite::Streak => {
                 p.x = r.range(0.0, w);
@@ -183,7 +183,7 @@ impl Sim {
                 p.y = if first { r.range(0.0, h) } else { -p.r - r.range(0.0, h * 0.5) };
                 p.vy = (8.0 + p.r / s * 6.0) * s;
                 p.goal = r.range(4.0, 10.0) * s;
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.a = r.range(0.7, 1.0);
             }
             Sprite::Moon => {
@@ -198,7 +198,7 @@ impl Sim {
                 p.y = r.range(0.0, h);
                 p.r = r.range(1.0, 2.0) * s;
                 p.goal = r.range(0.6, 1.0);
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.vx = r.range(0.6, 2.0);
                 p.a = p.goal;
             }
@@ -208,7 +208,7 @@ impl Sim {
                 p.r = r.range(1.2, 2.0) * s;
                 p.vx = r.range(-6.0, 6.0) * s;
                 p.vy = r.range(-3.0, 3.0) * s;
-                p.phase = r.range(0.0, 6.28);
+                p.phase = r.range(0.0, std::f32::consts::TAU);
                 p.a = 0.0;
             }
             Sprite::Cloud => {

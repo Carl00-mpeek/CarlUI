@@ -1,6 +1,7 @@
 # Sürüm etiketi (v0.2.0 gibi) gönderilince kurucuyu derler ve GitHub
 # sürümüne ekler. CarlUI'deki güncelleme denetimi bu dosyayı indirir ve
 # SHA-256'sını (GitHub'ın verdiği özet ya da notlardaki satır) doğrular.
+# Önce ci.yml çalışır; testler ya da clippy hatası varsa kurucu derlenmez.
 #
 # Elle denemek için: Actions → Release → Run workflow (sürüm oluşturmaz,
 # yalnızca kurucuyu derleyip çıktı olarak bırakır).
@@ -16,7 +17,11 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
