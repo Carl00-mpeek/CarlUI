@@ -98,3 +98,16 @@ fn source_label(s: carlui_sys::temp::Source) -> &'static str {
         Source::Acpi => t!("ACPI ısı bölgesi · yaklaşık", "ACPI thermal zone · approx."),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temperature_colors() {
+        assert_eq!(temp_color(40.0), GREEN);
+        assert_eq!(temp_color(75.0), ORANGE);
+        assert_eq!(temp_color(89.9), ORANGE);
+        assert_eq!(temp_color(90.0), RED);
+    }
+}

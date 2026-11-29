@@ -44,3 +44,24 @@ pub fn bytes(b: f64) -> String {
         format!("{} KB", tr(b / K, 0))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::bytes;
+
+    /// Ondalık işareti dile göre değişir; karşılaştırmada ikisi de nokta sayılır.
+    fn b(v: f64) -> String {
+        bytes(v).replace(',', ".")
+    }
+
+    #[test]
+    fn byte_units() {
+        const K: f64 = 1024.0;
+        assert_eq!(b(700.0), "1 KB");
+        assert_eq!(b(10.0 * K), "10 KB");
+        assert_eq!(b(340.0 * K * K), "340 MB");
+        assert_eq!(b(1.25 * K * K * K), "1.2 GB");
+        assert_eq!(b(2.0 * K * K * K * K), "2.0 TB");
+        assert_eq!(b(0.0), "0 KB");
+    }
+}

@@ -119,3 +119,18 @@ pub fn scan(out: &mut Vec<Item>) {
         }
     }
 }
+
+#[cfg(test)]
+mod unit {
+    use super::{family, is_on};
+
+    #[test]
+    fn package_family_and_state() {
+        assert_eq!(family("Foo.Bar_1.2.3.4_x64__8wekyb3d8bbwe").as_deref(), Some("Foo.Bar_8wekyb3d8bbwe"));
+        assert_eq!(family("Foo_1.0"), None);
+        // 2: kullanıcı açtı, 4: ilke açtı; 0/1/3: kapalı.
+        assert!(is_on(Some(2), false) && is_on(Some(4), false));
+        assert!(!is_on(Some(1), true) && !is_on(Some(0), true) && !is_on(Some(3), true));
+        assert!(is_on(None, true) && !is_on(None, false));
+    }
+}

@@ -26,8 +26,16 @@ pub fn start(dir: PathBuf, purge: bool, dry: bool, rep: Reporter) {
     });
 }
 
+/// Komut ya da yol `dir` klasörünün içini gösteriyor mu? `C:\Tools\CarlUI`,
+/// `C:\Tools\CarlUI2\carlui.exe` ile eşleşmez (başka bir kopyanın kaydı silinmesin).
 fn points_into(s: &str, dir: &Path) -> bool {
-    s.to_lowercase().contains(&dir.display().to_string().to_lowercase())
+    let s = s.to_lowercase().replace('/', "\\");
+    let d = dir.display().to_string().to_lowercase();
+    let d = d.trim_end_matches('\\');
+    if d.is_empty() {
+        return false;
+    }
+    s.match_indices(d).any(|(i, _)| matches!(s[i + d.len()..].chars().next(), None | Some('\\' | '"' | ' ' | '<')))
 }
 
 /// Kurulumun bu klasöre koyduğu dosyalar.
@@ -116,4 +124,40 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
     }
     notes.insert(0, t!("Kaldırılan dosyalar Geri Dönüşüm Kutusu'nda", "Removed files are in the Recycle Bin").into());
     Outcome { ok: true, notes }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_only_into_this_folder() {
+        let d = Path::new(r"C:\Tools\CarlUI");
+        assert!(points_into(r#""C:\Tools\CarlUI\carlui.exe" --tray"#, d));
+        assert!(points_into(r"c:/tools/carlui/carlui.exe", d));
+        assert!(points_into(r"<Command>C:\Tools\CarlUI\carlui.exe</Command>", d));
+        assert!(points_into(r"<WorkingDirectory>C:\Tools\CarlUI</WorkingDirectory>", d));
+        assert!(points_into(r"C:\Tools\CarlUI", d));
+        assert!(!points_into(r"C:\Tools\CarlUI2\carlui.exe", d));
+        assert!(!points_into(r"C:\Tools\CarlUI-old\carlui.exe", d));
+        assert!(!points_into(r"D:\Other\carlui.exe", d));
+        assert!(!points_into(r"C:\x.exe", Path::new("")));
+    }
+
+    #[test]
+    fn lists_only_existing_installed_files() {
+        let dir = std::env::temp_dir().join(format!("carlui-setup-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = payload::FILES[0].name;
+        std::fs::write(dir.join(first), b"x").unwrap();
+        std::fs::write(dir.join("carlui.exe.old"), b"x").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"user file").unwrap();
+        let v = installed_files(&dir);
+        let names: Vec<String> = v.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(names.iter().any(|n| n == first), "{names:?}");
+        assert!(names.iter().any(|n| n == "carlui.exe.old"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "notes.txt"), "kullanıcının dosyasına dokunulmaz: {names:?}");
+        assert_eq!(names.len(), 2, "{names:?}");
+    }
 }

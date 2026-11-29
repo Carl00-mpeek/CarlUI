@@ -38,3 +38,14 @@ pub fn read() -> Ram {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Ram;
+
+    #[test]
+    fn percent_of_total() {
+        assert_eq!(Ram { total: 16.0, used: 4.0, ..Default::default() }.percent(), 25.0);
+        assert_eq!(Ram::default().percent(), 0.0);
+    }
+}

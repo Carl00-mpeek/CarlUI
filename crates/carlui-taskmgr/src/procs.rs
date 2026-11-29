@@ -87,3 +87,22 @@ fn net_rate(prev: &HashMap<u32, u64>, now: &HashMap<u32, u64>, pid: u32, seen: b
         _ => 0.0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::net_rate;
+    use std::collections::HashMap;
+
+    #[test]
+    fn network_rate_between_samples() {
+        let prev: HashMap<u32, u64> = [(1, 1000), (2, 500)].into();
+        let now: HashMap<u32, u64> = [(1, 3000), (2, 100), (3, 800)].into();
+        assert_eq!(net_rate(&prev, &now, 1, true, 2.0), 1000.0);
+        // Sayaç geri gittiyse (süreç yeniden başladı) negatif hız çıkmaz.
+        assert_eq!(net_rate(&prev, &now, 2, true, 1.0), 0.0);
+        // Önceden görülen süreç: önceki değer 0; yeni süreç: 0.
+        assert_eq!(net_rate(&prev, &now, 3, true, 1.0), 800.0);
+        assert_eq!(net_rate(&prev, &now, 3, false, 1.0), 0.0);
+        assert_eq!(net_rate(&prev, &now, 9, true, 1.0), 0.0);
+    }
+}

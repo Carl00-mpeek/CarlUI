@@ -329,3 +329,60 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
     }
     Outcome { ok: true, notes }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    fn temp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("carlui-place-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn place_writes_and_skips_identical() {
+        let d = temp("same");
+        let f = d.join("a.exe");
+        place(&f, b"one", Instant::now()).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"one");
+        // Aynı içerik: dosya yeniden yazılmaz (salt okunur olsa bile hata yok).
+        let mut p = std::fs::metadata(&f).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(&f, p.clone()).unwrap();
+        place(&f, b"one", Instant::now()).unwrap();
+        #[allow(clippy::permissions_set_readonly_false)]
+        p.set_readonly(false);
+        std::fs::set_permissions(&f, p).unwrap();
+        place(&f, b"two", Instant::now()).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"two");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn locked_file_is_moved_aside() {
+        let d = temp("locked");
+        let f = d.join("b.exe");
+        std::fs::write(&f, b"old").unwrap();
+        // Çalışan exe gibi: yazılamaz ama yeniden adlandırılabilir (FILE_SHARE_READ | FILE_SHARE_DELETE).
+        let hold = std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x4).open(&f).unwrap();
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(10)).unwrap_or_else(Instant::now);
+        place(&f, b"new", long_ago).unwrap();
+        drop(hold);
+        assert_eq!(std::fs::read(&f).unwrap(), b"new");
+        assert_eq!(std::fs::read(d.join("b.exe.old")).unwrap(), b"old");
+        clean_old(&d);
+        assert!(!d.join("b.exe.old").exists());
+        assert!(f.exists(), "clean_old yalnızca .exe.old siler");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn extension_paths_live_under_install_dir() {
+        let d = Path::new(r"C:\CarlUI");
+        assert!(ext_dir(d).starts_with(d) && xpi_path(d).starts_with(d));
+        assert_eq!(xpi_path(d).extension().unwrap(), "xpi");
+    }
+}

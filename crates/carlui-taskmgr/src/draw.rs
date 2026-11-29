@@ -14,3 +14,13 @@ pub fn bytes(b: f64) -> String {
 pub fn speed(b: f64) -> String {
     if b < 1024.0 { "0".into() } else { format!("{}{}", carlui_sys::bytes(b), t!("/sn", "/s")) }
 }
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn speed_hides_tiny_rates() {
+        assert_eq!(super::speed(0.0), "0");
+        assert_eq!(super::speed(1000.0), "0");
+        let s = super::speed(2.0 * 1024.0 * 1024.0);
+        assert!(s.starts_with("2 MB/"), "{s}");
+    }
+}

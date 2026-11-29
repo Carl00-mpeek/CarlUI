@@ -75,7 +75,7 @@ fn prop(id: i32) -> [u8; 12] {
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_ne_bytes(b[o..o + 4].try_into().unwrap())
+    b.get(o..o + 4).and_then(|s| s.try_into().ok()).map_or(0, u32::from_ne_bytes)
 }
 
 fn cstr(b: &[u8], o: usize) -> String {
@@ -91,10 +91,22 @@ fn describe(h: HANDLE) -> (String, String, bool) {
     if !query(h, &prop(0), &mut out) {
         return ("Disk".into(), String::new(), false);
     }
-    // STORAGE_DEVICE_DESCRIPTOR: … VendorIdOffset@12, ProductIdOffset@16, BusType@28
-    let vendor = cstr(&out, u32_at(&out, 12) as usize);
-    let product = cstr(&out, u32_at(&out, 16) as usize);
-    let bus = match u32_at(&out, 28) {
+    let (model, bus) = parse_descriptor(&out);
+    // Dönme gecikmesi yoksa SSD'dir (StorageDeviceSeekPenaltyProperty).
+    let mut sp = [0u8; 16];
+    let ssd = bus == "NVMe" || (query(h, &prop(7), &mut sp) && sp[8] == 0);
+    (model, bus.into(), ssd)
+}
+
+/// STORAGE_DEVICE_DESCRIPTOR: … VendorIdOffset@12, ProductIdOffset@16, BusType@28.
+/// Kısa ya da bozuk tampon boş ad verir, paniklemez.
+fn parse_descriptor(out: &[u8]) -> (String, &'static str) {
+    if out.len() < 32 {
+        return (String::new(), "");
+    }
+    let vendor = cstr(out, u32_at(out, 12) as usize);
+    let product = cstr(out, u32_at(out, 16) as usize);
+    let bus = match u32_at(out, 28) {
         7 => "USB",
         11 => "SATA",
         17 => "NVMe",
@@ -104,10 +116,7 @@ fn describe(h: HANDLE) -> (String, String, bool) {
         _ => "",
     };
     let model = if vendor.is_empty() || product.starts_with(&vendor) { product } else { format!("{vendor} {product}") };
-    // Dönme gecikmesi yoksa SSD'dir (StorageDeviceSeekPenaltyProperty).
-    let mut sp = [0u8; 16];
-    let ssd = bus == "NVMe" || (query(h, &prop(7), &mut sp) && sp[8] == 0);
-    (model, bus.into(), ssd)
+    (model, bus)
 }
 
 fn temperature(h: HANDLE) -> Option<f32> {
@@ -134,15 +143,23 @@ fn nvme_health(h: HANDLE) -> Option<(Health, f32)> {
     if !query(h, &q, &mut out) {
         return None;
     }
-    let b = &out[48..];
-    let kelvin = u16::from_ne_bytes([b[1], b[2]]) as f32;
-    let units = u64::from_ne_bytes(b[48..56].try_into().unwrap());
+    parse_health(&out[48..])
+}
+
+/// NVMe "SMART / Health Information" kaydı (512 bayt) → sağlık + °C.
+fn parse_health(b: &[u8]) -> Option<(Health, f32)> {
+    if b.len() < 136 {
+        return None;
+    }
+    let kelvin = u16::from_le_bytes([b[1], b[2]]) as f32;
+    let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap_or([0; 8]));
     let health = Health {
         critical: b[0],
         spare_pct: b[3],
         used_pct: b[5],
-        written_bytes: units as f64 * 512_000.0,
-        hours: u64::from_ne_bytes(b[128..136].try_into().unwrap()),
+        // "Data Units Written": 1000 × 512 bayt birimleri.
+        written_bytes: u64_at(48) as f64 * 512_000.0,
+        hours: u64_at(128),
     };
     Some((health, kelvin - 273.15))
 }
@@ -284,5 +301,95 @@ impl Drop for Meter {
         unsafe {
             let _ = PdhCloseQuery(self.query);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk(total: f64, free: f64, health: Option<Health>) -> Disk {
+        Disk { total, free, health, ..Default::default() }
+    }
+
+    #[test]
+    fn used_percent() {
+        assert_eq!(disk(100.0, 25.0, None).used_pct(), 75.0);
+        assert_eq!(disk(0.0, 0.0, None).used_pct(), 0.0);
+    }
+
+    #[test]
+    fn verdict_levels() {
+        let h = |used_pct, spare_pct, critical| Some(Health { used_pct, spare_pct, critical, ..Default::default() });
+        assert_eq!(disk(1.0, 1.0, None).verdict().0, "İyi");
+        assert_eq!(disk(1.0, 1.0, h(5, 100, 0)).verdict().0, "İyi");
+        assert_eq!(disk(1.0, 1.0, h(90, 100, 0)).verdict().0, "Dikkat");
+        assert_eq!(disk(1.0, 1.0, h(5, 9, 0)).verdict().0, "Dikkat");
+        assert_eq!(disk(1.0, 1.0, h(5, 100, 1)).verdict().0, "Kötü");
+        // %100'ü aşan "kullanılan ömür" (NVMe 255'e kadar izin verir) taşmaz.
+        assert!(!disk(1.0, 1.0, h(250, 100, 0)).verdict().1.is_empty());
+    }
+
+    #[test]
+    fn c_strings() {
+        let b = b"xxxxSamsung SSD  \0rest";
+        assert_eq!(cstr(b, 4), "Samsung SSD");
+        assert_eq!(cstr(b, 0), "");
+        assert_eq!(cstr(b, 999), "");
+        assert_eq!(cstr(b"ab\0", 1), "b");
+        assert_eq!(cstr(b"abc", 1), "bc");
+    }
+
+    #[test]
+    fn short_buffers_read_zero() {
+        assert_eq!(u32_at(&[1, 0, 0, 0], 0), 1);
+        assert_eq!(u32_at(&[1, 0, 0], 0), 0);
+        assert_eq!(u32_at(&[0; 8], 6), 0);
+    }
+
+    fn descriptor(vendor: &str, product: &str, bus: u32) -> Vec<u8> {
+        let mut b = vec![0u8; 64];
+        b[28..32].copy_from_slice(&bus.to_ne_bytes());
+        let mut put = |at: usize, s: &str, o: usize| {
+            if !s.is_empty() {
+                b[at..at + 4].copy_from_slice(&(o as u32).to_ne_bytes());
+                b.extend_from_slice(s.as_bytes());
+                b.push(0);
+            }
+        };
+        let v = 64;
+        put(12, vendor, v);
+        put(16, product, v + if vendor.is_empty() { 0 } else { vendor.len() + 1 });
+        b
+    }
+
+    #[test]
+    fn device_descriptor() {
+        assert_eq!(parse_descriptor(&descriptor("", "Samsung SSD 980", 17)), ("Samsung SSD 980".into(), "NVMe"));
+        assert_eq!(parse_descriptor(&descriptor("WDC", "Blue", 11)), ("WDC Blue".into(), "SATA"));
+        // Ürün adı zaten üreticiyle başlıyorsa tekrar edilmez.
+        assert_eq!(parse_descriptor(&descriptor("WDC", "WDC Blue", 7)), ("WDC Blue".into(), "USB"));
+        assert_eq!(parse_descriptor(&descriptor("", "X", 99)).1, "");
+        assert_eq!(parse_descriptor(&[0u8; 10]), (String::new(), ""));
+        // Tampon dışını gösteren göreli konumlar boş ad verir.
+        let mut bad = descriptor("", "X", 17);
+        bad[16..20].copy_from_slice(&5000u32.to_ne_bytes());
+        assert_eq!(parse_descriptor(&bad), (String::new(), "NVMe"));
+    }
+
+    #[test]
+    fn nvme_health_log() {
+        let mut b = vec![0u8; 512];
+        b[0] = 0;
+        b[1..3].copy_from_slice(&(273u16 + 40).to_le_bytes());
+        b[3] = 100;
+        b[5] = 7;
+        b[48..56].copy_from_slice(&2u64.to_le_bytes());
+        b[128..136].copy_from_slice(&1234u64.to_le_bytes());
+        let (h, c) = parse_health(&b).unwrap();
+        assert!((c - 39.85).abs() < 0.01);
+        assert_eq!((h.spare_pct, h.used_pct, h.hours, h.critical), (100, 7, 1234, 0));
+        assert_eq!(h.written_bytes, 1_024_000.0);
+        assert!(parse_health(&b[..100]).is_none());
     }
 }

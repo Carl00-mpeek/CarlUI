@@ -75,3 +75,17 @@ pub fn users(capability: &str) -> Vec<String> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::app_name;
+
+    #[test]
+    fn names_from_consent_keys() {
+        assert_eq!(app_name("C:#Program Files#Discord#Discord.exe"), "Discord");
+        assert_eq!(app_name("C:#Tools#OBS.EXE"), "OBS");
+        assert_eq!(app_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera");
+        assert_eq!(app_name("Zoom"), "Zoom");
+        assert_eq!(app_name(""), "");
+    }
+}

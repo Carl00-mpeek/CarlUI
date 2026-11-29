@@ -159,3 +159,15 @@ impl Checker {
         Sign::Pending
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Sign;
+
+    #[test]
+    fn unsigned_sorts_first() {
+        let mut v = [Sign::Catalog, Sign::Signed, Sign::Pending, Sign::Unknown, Sign::Unsigned];
+        v.sort_by_key(|s| s.rank());
+        assert_eq!(v.map(|s| s.label()), [Sign::Unsigned, Sign::Unknown, Sign::Pending, Sign::Signed, Sign::Catalog].map(|s| s.label()));
+    }
+}

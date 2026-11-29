@@ -181,3 +181,18 @@ pub fn move_value(root: HKEY, from: &str, to: &str, name: &str, overwrite: bool)
     }
     delete_value(root, from, name)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{dword, reg_string};
+
+    #[test]
+    fn registry_data_decoding() {
+        let w: Vec<u8> = "Foo".encode_utf16().chain([0, 0x41]).flat_map(u16::to_le_bytes).collect();
+        assert_eq!(reg_string(&w), "Foo", "ilk boş karakterde biter");
+        assert_eq!(reg_string(&[0x41, 0, 0x42]), "A", "tek kalan bayt atılır");
+        assert_eq!(reg_string(&[]), "");
+        assert_eq!(dword(&[1, 2, 0, 0, 9]), Some(0x0201));
+        assert_eq!(dword(&[1, 2, 3]), None);
+    }
+}

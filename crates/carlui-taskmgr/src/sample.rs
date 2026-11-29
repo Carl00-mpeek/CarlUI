@@ -118,3 +118,24 @@ pub fn span_label() -> String {
         t!(format!("{n} saniye"), format!("{n} seconds"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_keeps_last_n() {
+        set_len(5);
+        assert_eq!(len(), 30, "en az 30 saniye");
+        set_len(10_000);
+        assert_eq!(len(), 600, "en çok 10 dakika");
+        set_len(60);
+        let mut h = History::default();
+        for i in 0..100 {
+            h.push(i as f32);
+        }
+        assert_eq!(h.0.len(), 60);
+        assert_eq!(h.0.front(), Some(&40.0));
+        assert_eq!(h.0.back(), Some(&99.0));
+    }
+}
