@@ -341,7 +341,6 @@ impl App {
             Act::StartRefresh => self.start_scan(),
             Act::PerfDisk(i) => {
                 self.tab = Tab::Disk;
-                self.perf_last = Tab::Disk;
                 self.perf_disk = i;
             }
             Act::CpuDetail(on) => self.cpu_detail = on,
@@ -488,11 +487,13 @@ impl App {
         p.text(t!("Görev Yöneticisi", "Task Manager"), R::new(20.0, 14.0, SIDEBAR - 30.0, 30.0), 15.0, true, TEXT, 0.95, Align::Left);
         let sm = &self.sampler;
         let cpu_t = sm.temps.as_ref().map(|t| format!(" · {:.0}°", t.package)).unwrap_or_default();
-        // CPU, bellek, disk, ağ ve GPU tek "Performans" sekmesinde (bkz. pages::perf).
-        let tabs: [(Tab, char, &str, String); 4] = [
+        // CPU, bellek, ağ ve GPU tek "Performans" sekmesinde, diskler ayrı (bkz. pages::perf).
+        let disk_busy = sm.disks.iter().map(|d| d.active).fold(0.0_f32, f32::max);
+        let tabs: [(Tab, char, &str, String); 5] = [
             (Tab::Processes, '\u{E9F5}', t!("İşlemler", "Processes"), format!("{}", self.procs.rows.len())),
             (Tab::Startup, '\u{E7E8}', t!("Başlangıç", "Startup"), String::new()),
             (self.perf_last, '\u{E9D9}', t!("Performans", "Performance"), format!("{}{cpu_t}", carlui_core::lang::pct(sm.now.usage))),
+            (Tab::Disk, '\u{EDA2}', t!("Diskler", "Disks"), if sm.disks.is_empty() { String::new() } else { carlui_core::lang::pct(disk_busy) }),
             (Tab::Routing, '\u{E8AB}', t!("CPU yönlendirme", "CPU routing"), String::new()),
         ];
         for (i, (t, g, label, value)) in tabs.iter().enumerate() {

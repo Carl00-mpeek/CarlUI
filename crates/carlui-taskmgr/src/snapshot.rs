@@ -28,7 +28,7 @@ pub fn run(app: &mut App, dir: &Path) -> Result<()> {
     let _ = std::fs::create_dir_all(dir);
     let mut shots: Vec<(&str, Act)> = vec![("cpu", Act::Tab(Tab::Cpu)), ("ram", Act::Tab(Tab::Ram)), ("net", Act::Tab(Tab::Net)), ("gpu", Act::Tab(Tab::Gpu)), ("processes", Act::Tab(Tab::Processes))];
     if !app.sampler.disks.is_empty() {
-        shots.insert(2, ("disk", Act::PerfDisk(0)));
+        shots.insert(2, ("disk", Act::Tab(Tab::Disk)));
     }
     for (name, act) in shots {
         app.act(act);

@@ -1,7 +1,8 @@
 //! Performans: Windows Görev Yöneticisi'ndeki gibi tek ekranda her şey. Solda
-//! CPU, bellek, her disk, ağ ve GPU küçük canlı grafikleri ve özet değerleriyle
+//! CPU, bellek, ağ ve GPU küçük canlı grafikleri ve özet değerleriyle
 //! alt alta; birine tıklayınca sağda o kaynağın ayrıntılı sayfası açılır
-//! (CPU, RAM, GPU, Disk ve Ağ sayfalarının kendisi).
+//! (CPU, RAM, GPU ve Ağ sayfalarının kendisi). Diskler ayrı "Diskler"
+//! sekmesinde aynı düzende: solda her disk, sağda seçilenin ayrıntısı.
 
 use crate::{
     draw::{bytes, Align, Painter, GREEN, R, TEXT},
@@ -14,7 +15,7 @@ const GAP: f32 = 6.0;
 
 /// Performans sekmesinin alt sayfaları.
 pub fn is_perf(t: Tab) -> bool {
-    matches!(t, Tab::Cpu | Tab::Ram | Tab::Disk | Tab::Net | Tab::Gpu)
+    matches!(t, Tab::Cpu | Tab::Ram | Tab::Net | Tab::Gpu)
 }
 
 /// Soldaki bir kaynak satırı.
@@ -50,6 +51,9 @@ fn size(app: &App, area: R) -> Size {
 fn items(app: &App, accent: u32) -> Vec<Item> {
     let sm = &app.sampler;
     let mut v = Vec::new();
+    if app.tab == Tab::Disk {
+        return disk_items(app);
+    }
     let temp = sm.temps.as_ref().filter(|t| t.package > 0.0).map(|t| format!(" ({:.0} °C)", t.package)).unwrap_or_default();
     v.push(Item {
         act: Act::Tab(Tab::Cpu),
@@ -70,18 +74,6 @@ fn items(app: &App, accent: u32) -> Vec<Item> {
         hist: sm.ram_hist.0.clone(),
         color: 0xB98CFF,
     });
-    for (i, d) in sm.disks.iter().enumerate() {
-        let vols = d.volumes.join(" ");
-        v.push(Item {
-            act: Act::PerfDisk(i),
-            on: app.tab == Tab::Disk && app.perf_disk == i,
-            title: if vols.is_empty() { format!("{} {}", t!("Disk", "Disk"), d.index) } else { format!("Disk {} ({vols})", d.index) },
-            l1: format!("{} · {}", if d.ssd { "SSD" } else { "HDD" }, d.bus),
-            l2: carlui_core::lang::pct(d.active),
-            hist: sm.disk_hist.get(i).map(|h| h.0.clone()).unwrap_or_default(),
-            color: 0x5FD3C6,
-        });
-    }
     let n = &sm.net;
     let (hist, _) = crate::sample::scaled(&sm.rx_hist, network::FLOOR);
     v.push(Item {
@@ -106,6 +98,27 @@ fn items(app: &App, accent: u32) -> Vec<Item> {
         });
     }
     v
+}
+
+/// "Diskler" sekmesinin listesi: her fiziksel disk ayrı satır.
+fn disk_items(app: &App) -> Vec<Item> {
+    let sm = &app.sampler;
+    sm.disks
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let vols = d.volumes.join(" ");
+            Item {
+                act: Act::PerfDisk(i),
+                on: app.perf_disk.min(sm.disks.len().saturating_sub(1)) == i,
+                title: if vols.is_empty() { format!("Disk {}", d.index) } else { format!("Disk {} ({vols})", d.index) },
+                l1: format!("{} · {}", if d.ssd { "SSD" } else { "HDD" }, d.bus),
+                l2: carlui_core::lang::pct(d.active),
+                hist: sm.disk_hist.get(i).map(|h| h.0.clone()).unwrap_or_default(),
+                color: 0x5FD3C6,
+            }
+        })
+        .collect()
 }
 
 pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
