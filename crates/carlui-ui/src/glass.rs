@@ -66,6 +66,53 @@ pub fn backdrop_available() -> bool {
     carlui_core::os::is_win11() || WIN10_BACKDROP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Windows 10 cam yenileme aralığı (ms): ~20 kare/sn, gözle anlık.
+const WIN10_REFRESH_MS: u32 = 50;
+
+thread_local! {
+    /// Bu thread'deki camların bulanıklık katmanları; cam düşünce (`Drop`)
+    /// listeden çıkar. Bileşim nesneleri zayıf başvuru desteklemez.
+    static HOSTS: std::cell::RefCell<Vec<SpriteVisual>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TIMER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ODD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Thread zamanlayıcısı (SetTimer, pencere yok): thread'in ileti döngüsünde
+/// çalışır; her vuruşta bulanıklık katmanları 0,05 px aşağı yukarı kayar.
+unsafe extern "system" fn on_refresh(_: windows::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+    let odd = !ODD.get();
+    ODD.set(odd);
+    let y = if odd { 0.05 } else { 0.0 };
+    HOSTS.with(|h| {
+        for v in h.borrow().iter() {
+            let _ = v.SetOffset(v3(0.0, y));
+        }
+    });
+}
+
+/// Windows 10'da DWM host backdrop'u yalnızca fırçalı katmanın kendisi
+/// değişince yeniden örnekler: arkadaki pencere değişse de cam eski
+/// görüntüyü tutar (üstteki katmanların değişmesi, katmanın boyutunun
+/// değişmesi ve bileşim animasyonları buna sayılmaz; konumunun değişmesi
+/// sayılır). Katman zamanlayıcıyla gözle görülmeyecek kadar (0,05 px) aşağı
+/// yukarı kaydırılır; bulanıklık Windows 11'deki gibi arkadakini izler.
+/// Katman 1 px uzun olduğu için alt kenarda boşluk açılmaz. (Negatif konum
+/// yenilemeyi tetiklemiyor.)
+fn win10_refresh(host: &SpriteVisual) -> Result<()> {
+    host.SetSize(v2(0.0, 1.0))?;
+    HOSTS.with(|h| h.borrow_mut().push(host.clone()));
+    if TIMER.get() {
+        return Ok(());
+    }
+    let id = unsafe { windows::Win32::UI::WindowsAndMessaging::SetTimer(windows::Win32::Foundation::HWND::default(), 0, WIN10_REFRESH_MS, Some(on_refresh)) };
+    if id == 0 {
+        carlui_core::warn!("Windows 10 cam yenileme zamanlayıcısı kurulamadı");
+    } else {
+        TIMER.set(true);
+    }
+    Ok(())
+}
+
 #[repr(C)]
 struct AccentPolicy {
     state: u32,
@@ -104,6 +151,16 @@ pub struct Glass {
     mood_brush: CompositionLinearGradientBrush,
     clip: CompositionRoundedRectangleGeometry,
     rim: CompositionRoundedRectangleGeometry,
+    /// Windows 10'da canlı tutulan bulanıklık katmanı (bkz. `win10_refresh`).
+    live: Option<SpriteVisual>,
+}
+
+impl Drop for Glass {
+    fn drop(&mut self) {
+        if let Some(live) = self.live.take() {
+            HOSTS.with(|h| h.borrow_mut().retain(|v| v != &live));
+        }
+    }
 }
 
 fn gradient(comp: &Compositor, top: Rgba, bottom: Rgba, end: f32) -> Result<CompositionLinearGradientBrush> {
@@ -140,8 +197,16 @@ impl Glass {
         // masaüstünü örnekler; hazırlanamadıysa opak taban rengi konur ki yüzey
         // okunur kalsın.
         let host = if backdrop_available() { comp.CreateHostBackdropBrush().ok() } else { None };
-        if let Some(host) = host {
-            layer(&host.cast()?)?;
+        let mut live = None;
+        if let Some(host) = &host {
+            let v = comp.CreateSpriteVisual()?;
+            v.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
+            v.SetBrush(&host.cast::<CompositionBrush>()?)?;
+            kids.InsertAtTop(&v)?;
+            if !carlui_core::os::is_win11() {
+                win10_refresh(&v)?;
+                live = Some(v);
+            }
         } else {
             let base = if crate::tone::light() { Rgba(0xF3, 0xF3, 0xF3, 0xF5) } else { Rgba(0x20, 0x20, 0x20, 0xF5) };
             layer(&comp.CreateColorBrushWithColor(exact(base))?.cast()?)?;
@@ -180,7 +245,7 @@ impl Glass {
         content.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
         kids.InsertAtTop(&content)?;
 
-        Ok(Self { root, content, tint_brush, mood_brush, clip: clip_geom, rim: rim_geom })
+        Ok(Self { root, content, tint_brush, mood_brush, clip: clip_geom, rim: rim_geom, live })
     }
 
     /// Ruh hali rengini yumuşakça değiştirir; `None` saydama döner.
