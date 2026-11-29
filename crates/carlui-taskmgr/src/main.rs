@@ -2,8 +2,9 @@
 //! Windows Görev Yöneticisi imzasız programları öne çıkarmıyor, başlangıçta
 //! çalışan şeylerin yalnızca bir kısmını gösteriyor, CPU sıcaklığını ve
 //! çekirdeklere dağılımı göstermiyor ve CarlUI'nin cam görünümüne uymuyor.
-//! Çözüm: tek pencere, solda sekmeler (İşlemler, Başlangıç, CPU, CPU
-//! yönlendirme, GPU, RAM, Disk), her biri kendi grafiği, miktarı ve yüzdesiyle.
+//! Çözüm: tek pencere, solda sekmeler (İşlemler, Başlangıç, Performans, CPU
+//! yönlendirme). Performans, Windows'taki gibi CPU, bellek, diskler, ağ ve
+//! GPU'yu küçük canlı grafiklerle tek ekranda gösterir; seçilenin ayrıntısı sağda.
 //! Veriler `carlui-sys`'ten gelir (yönetici gerekmez), arka plan Windows 11
 //! akrilik camıdır. Dock'tan "Görev yöneticisi" ile `--pid N` verilirse o süreç
 //! seçili açılır.
@@ -22,6 +23,7 @@ mod power;
 mod procs;
 mod sample;
 mod sign;
+mod snapshot;
 mod startup;
 mod util;
 
@@ -67,10 +69,11 @@ pub enum Tab {
     Gpu,
     Ram,
     Disk,
+    Net,
 }
 
 /// Kenar çubuğu sırası; `--tab N` bu sıradaki sekmeyle açar.
-const TABS: [Tab; 7] = [Tab::Processes, Tab::Startup, Tab::Cpu, Tab::Routing, Tab::Gpu, Tab::Ram, Tab::Disk];
+const TABS: [Tab; 8] = [Tab::Processes, Tab::Startup, Tab::Cpu, Tab::Routing, Tab::Gpu, Tab::Ram, Tab::Disk, Tab::Net];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SortCol {
@@ -108,6 +111,8 @@ pub enum Act {
     StartReveal,
     StartRefresh,
     CpuDetail(bool),
+    /// Performans listesinde bir disk.
+    PerfDisk(usize),
     Mode(power::Mode),
     Route(power::Route),
     Eco,
@@ -148,6 +153,9 @@ pub struct App {
     pub start_selected: Option<usize>,
     pub start_hide_windows: bool,
     pub cpu_detail: bool,
+    /// Performans sekmesinde seçili disk ve son açık alt sayfa.
+    pub perf_disk: usize,
+    pub perf_last: Tab,
     pub mode: power::Mode,
     pub routes: HashMap<u32, (power::Route, Option<bool>)>,
     message: Option<(String, Instant)>,
@@ -236,6 +244,9 @@ impl App {
         match a {
             Act::Tab(t) => {
                 self.tab = t;
+                if pages::perf::is_perf(t) {
+                    self.perf_last = t;
+                }
                 self.filter.clear();
                 if t == Tab::Startup && self.startup.is_none() {
                     self.start_scan();
@@ -326,6 +337,11 @@ impl App {
                 }
             }
             Act::StartRefresh => self.start_scan(),
+            Act::PerfDisk(i) => {
+                self.tab = Tab::Disk;
+                self.perf_last = Tab::Disk;
+                self.perf_disk = i;
+            }
             Act::CpuDetail(on) => self.cpu_detail = on,
             Act::Mode(m) => {
                 if power::set_mode(m) {
@@ -425,34 +441,8 @@ impl App {
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
         carlui_ui::paint::hover_frame();
-        {
-            let base: ID2D1RenderTarget = rt.cast()?;
-            let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: carlui_ui::tone::accent(self.accent) };
-            // Hafif koyu ton: akrilik çok açık arka planlarda da okunaklı kalsın.
-            p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
-            p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
-            self.sidebar(&mut p, h);
-            let area = R::new(SIDEBAR + 24.0, 18.0, w - SIDEBAR - 48.0, h - 36.0);
-            let max = match self.tab {
-                Tab::Processes => pages::processes::paint(self, &mut p, area),
-                Tab::Startup => pages::startup::paint(self, &mut p, area),
-                Tab::Cpu => pages::cpu::paint(self, &mut p, area),
-                Tab::Routing => pages::routing::paint(self, &mut p, area),
-                Tab::Gpu => pages::gpu::paint(self, &mut p, area),
-                Tab::Ram => pages::ram::paint(self, &mut p, area),
-                Tab::Disk => pages::disk::paint(self, &mut p, area),
-            };
-            self.max_scroll.insert(self.tab, max);
-            if let Some((m, at)) = &self.message {
-                if at.elapsed().as_secs() < 5 {
-                    let tw = p.fonts.width(m, 13.0, false) + 28.0;
-                    let r = R::new(SIDEBAR + (w - SIDEBAR - tw) / 2.0, h - 52.0, tw, 34.0);
-                    p.round(r, 17.0, 0x202024, 0.96);
-                    p.outline(r, 17.0, 0xFFFFFF, 0.12);
-                    p.text(m, r, 13.0, false, TEXT, 0.95, Align::Center);
-                }
-            }
-        }
+        let base: ID2D1RenderTarget = rt.cast()?;
+        self.scene(&base, &mut hits, w, h);
         self.hits = hits;
         unsafe {
             if partial {
@@ -465,31 +455,54 @@ impl App {
         Ok(())
     }
 
+    /// Pencerenin bütün içeriği (`paint` ve `snapshot` ortak kullanır).
+    fn scene(&mut self, base: &ID2D1RenderTarget, hits: &mut Vec<(R, Act)>, w: f32, h: f32) {
+        let mut p = Painter { rt: base, fonts: &self.fonts, mouse: self.mouse, hits, accent: carlui_ui::tone::accent(self.accent) };
+        // Hafif koyu ton: akrilik çok açık arka planlarda da okunaklı kalsın.
+        p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
+        p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
+        self.sidebar(&mut p, h);
+        let area = R::new(SIDEBAR + 24.0, 18.0, w - SIDEBAR - 48.0, h - 36.0);
+        let max = match self.tab {
+            Tab::Processes => pages::processes::paint(self, &mut p, area),
+            Tab::Startup => pages::startup::paint(self, &mut p, area),
+            Tab::Routing => pages::routing::paint(self, &mut p, area),
+            Tab::Cpu | Tab::Gpu | Tab::Ram | Tab::Disk | Tab::Net => pages::perf::paint(self, &mut p, area),
+        };
+        if let Some((m, at)) = &self.message {
+            if at.elapsed().as_secs() < 5 {
+                let tw = p.fonts.width(m, 13.0, false) + 28.0;
+                let r = R::new(SIDEBAR + (w - SIDEBAR - tw) / 2.0, h - 52.0, tw, 34.0);
+                p.round(r, 17.0, 0x202024, 0.96);
+                p.outline(r, 17.0, 0xFFFFFF, 0.12);
+                p.text(m, r, 13.0, false, TEXT, 0.95, Align::Center);
+            }
+        }
+        self.max_scroll.insert(self.tab, max);
+    }
+
     fn sidebar(&self, p: &mut Painter, h: f32) {
         p.text(t!("Görev Yöneticisi", "Task Manager"), R::new(20.0, 14.0, SIDEBAR - 30.0, 30.0), 15.0, true, TEXT, 0.95, Align::Left);
         let sm = &self.sampler;
-        let gpu = sm.gpu.as_ref().map(|g| format!("{} · {:.0}°", carlui_core::lang::pct(g.load), g.temp)).unwrap_or_default();
-        let disk = sm.disks.iter().map(|d| d.active).fold(0.0f32, f32::max);
         let cpu_t = sm.temps.as_ref().map(|t| format!(" · {:.0}°", t.package)).unwrap_or_default();
-        let tabs: [(Tab, char, &str, String); TABS.len()] = [
+        // CPU, bellek, disk, ağ ve GPU tek "Performans" sekmesinde (bkz. pages::perf).
+        let tabs: [(Tab, char, &str, String); 4] = [
             (Tab::Processes, '\u{E9F5}', t!("İşlemler", "Processes"), format!("{}", self.procs.rows.len())),
             (Tab::Startup, '\u{E7E8}', t!("Başlangıç", "Startup"), String::new()),
-            (Tab::Cpu, '\u{E950}', "CPU", format!("{}{cpu_t}", carlui_core::lang::pct(sm.now.usage))),
+            (self.perf_last, '\u{E9D9}', t!("Performans", "Performance"), format!("{}{cpu_t}", carlui_core::lang::pct(sm.now.usage))),
             (Tab::Routing, '\u{E8AB}', t!("CPU yönlendirme", "CPU routing"), String::new()),
-            (Tab::Gpu, '\u{E7F4}', "GPU", gpu),
-            (Tab::Ram, '\u{EEA0}', "RAM", carlui_core::lang::pct(sm.ram.percent())),
-            (Tab::Disk, '\u{EDA2}', "Disk", carlui_core::lang::pct(disk)),
         ];
         for (i, (t, g, label, value)) in tabs.iter().enumerate() {
             let r = R::new(10.0, 56.0 + i as f32 * 42.0, SIDEBAR - 20.0, 38.0);
-            if self.tab == *t {
+            let on = self.tab == *t || (pages::perf::is_perf(*t) && pages::perf::is_perf(self.tab));
+            if on {
                 p.round(r, 7.0, 0xFFFFFF, 0.10);
                 p.round(R::new(r.x, r.y + 10.0, 3.0, r.h - 20.0), 1.5, carlui_ui::tone::accent(self.accent), 1.0);
             } else if p.hover(r) {
                 p.round(r, 7.0, 0xFFFFFF, 0.06);
             }
             p.glyph(*g, R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, TEXT, 0.9);
-            p.text(label, R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.5, self.tab == *t, TEXT, 0.92, Align::Left);
+            p.text(label, R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.5, on, TEXT, 0.92, Align::Left);
             p.text(value, R::new(r.x + 42.0, r.y, r.w - 52.0, r.h), 12.0, false, TEXT, 0.5, Align::Right);
             p.hit(r, Act::Tab(*t));
         }
@@ -716,7 +729,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp.0 as *mut MINMAXINFO);
-            mm.ptMinTrackSize = POINT { x: 900, y: 560 };
+            mm.ptMinTrackSize = POINT { x: 1000, y: 560 };
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -829,6 +842,8 @@ fn main() -> Result<()> {
             start_selected: None,
             start_hide_windows: true,
             cpu_detail: false,
+            perf_disk: 0,
+            perf_last: Tab::Cpu,
             mode: power::mode(),
             routes: HashMap::new(),
             message: None,
@@ -842,6 +857,11 @@ fn main() -> Result<()> {
             if let Some(r) = app.procs.rows.iter().find(|r| r.pid == pid) {
                 app.filter = r.name.clone();
             }
+        }
+        if let Some(dir) = std::env::var_os("CARLUI_SNAPSHOT") {
+            let r = snapshot::run(&mut app, std::path::Path::new(&dir));
+            let _ = DestroyWindow(hwnd);
+            return r;
         }
         APP.with(|a| *a.borrow_mut() = Some(app));
         SetTimer(hwnd, TIMER_TICK, 1000, None);

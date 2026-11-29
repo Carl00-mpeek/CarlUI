@@ -2,7 +2,7 @@
 //! listesi (model, sıcaklık, sağlık) cihazları açtığı için 10 saniyede bir
 //! yenilenir; etkinlik ve hızlar her saniye.
 
-use carlui_sys::{cpu, disk, gpu, ram, temp};
+use carlui_sys::{cpu, disk, gpu, net, ram, temp};
 use std::collections::VecDeque;
 
 /// Grafik geçmişi uzunluğu (örnek sayısı = saniye); ayardan gelir.
@@ -45,6 +45,14 @@ pub struct Sampler {
     pub ram_hist: History,
     pub disks: Vec<disk::Disk>,
     pub disk_hist: Vec<History>,
+    /// Ağ: son ölçüm, alma/gönderme hızı (bayt/sn) ve geçmişleri (bayt/sn;
+    /// grafikte en yüksek değere göre ölçeklenir).
+    pub net: net::Link,
+    net_prev: Option<(u64, u64, std::time::Instant)>,
+    pub rx_bps: f64,
+    pub tx_bps: f64,
+    pub rx_hist: History,
+    pub tx_hist: History,
 }
 
 impl Sampler {
@@ -67,6 +75,12 @@ impl Sampler {
             ram_hist: History::default(),
             disks: disk::list(),
             disk_hist: Vec::new(),
+            net: Default::default(),
+            net_prev: None,
+            rx_bps: 0.0,
+            tx_bps: 0.0,
+            rx_hist: History::default(),
+            tx_hist: History::default(),
         };
         s.tick();
         s
@@ -96,6 +110,17 @@ impl Sampler {
         for (h, d) in self.disk_hist.iter_mut().zip(&self.disks) {
             h.push(d.active);
         }
+        self.net = net::link();
+        let now = std::time::Instant::now();
+        if let Some((rx, tx, at)) = self.net_prev {
+            let dt = now.duration_since(at).as_secs_f64().max(0.2);
+            // Sayaç geri giderse (bağdaştırıcı değişti) 0.
+            self.rx_bps = self.net.rx.saturating_sub(rx) as f64 / dt;
+            self.tx_bps = self.net.tx.saturating_sub(tx) as f64 / dt;
+            self.rx_hist.push(self.rx_bps as f32);
+            self.tx_hist.push(self.tx_bps as f32);
+        }
+        self.net_prev = Some((self.net.rx, self.net.tx, now));
     }
 
     /// Fiziksel çekirdeğin sıcaklığı (sürücü kuruluysa).
@@ -107,6 +132,13 @@ impl Sampler {
         let pos = ids.iter().position(|&c| c == core)?;
         self.temps.as_ref().and_then(|t| t.cores.get(pos).copied()).filter(|t| *t > 0.0)
     }
+}
+
+/// Mutlak değerli geçmişi (ör. bayt/sn) grafiğin 0..100 ölçeğine çevirir; tavan
+/// en yüksek değer ama en az `floor` (boşta çizgi tavana yapışmasın).
+pub fn scaled(h: &History, floor: f32) -> (VecDeque<f32>, f32) {
+    let top = h.0.iter().copied().fold(floor, f32::max);
+    (h.0.iter().map(|v| v / top * 100.0).collect(), top)
 }
 
 /// Grafiğin üstündeki süre yazısı ("60 saniye", "5 dakika").

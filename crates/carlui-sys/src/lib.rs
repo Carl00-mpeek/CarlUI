@@ -6,7 +6,7 @@
 //! - `gpu`: NVIDIA sürücüsünün kendi kütüphanesi (nvml.dll): sıcaklık, yük, VRAM.
 //! - `ram`: fiziksel bellek ve kayıt (commit) kullanımı.
 //! - `disk`: disk başına etkinlik, okuma/yazma hızı, NVMe sağlık kaydı ve sıcaklık.
-//! - `net`: fiziksel ağ bağdaştırıcılarından alınan toplam bayt.
+//! - `net`: fiziksel ağ bağdaştırıcılarından alınan/gönderilen toplam bayt.
 //! - `process`: süreç listesi, durdur/sürdür/sonlandır.
 //! - `temp`: CPU sıcaklığı: PawnIO okuyucusu, yoksa HWiNFO ya da ACPI ısı bölgesi.
 

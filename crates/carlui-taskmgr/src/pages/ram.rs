@@ -32,7 +32,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     stat(p, cards[1], t!("Boş", "Free"), &bytes((r.total - r.used).max(0.0)), "", None);
     stat(p, cards[2], t!("Önbellek", "Cached"), &bytes(r.cached), t!("gerektiğinde boşaltılır", "freed when needed"), None);
     let cp = if r.commit_limit > 0.0 { r.commit / r.commit_limit * 100.0 } else { 0.0 };
-    stat(p, cards[3], t!("Ayrılmış", "Committed"), &format!("{} / {}", bytes(r.commit), bytes(r.commit_limit)), &format!("{} {}", carlui_core::lang::pct(cp), t!("(sayfa dosyası dahil)", "(incl. page file)")), None);
+    stat(p, cards[3], t!("Ayrılmış", "Committed"), &bytes(r.commit), &format!("/ {} · {}", bytes(r.commit_limit), carlui_core::lang::pct(cp)), None);
     let cards = stat_row(area, br.bottom() + 106.0, 2, 82.0);
     let mut top: Vec<&crate::procs::Row> = app.procs.rows.iter().collect();
     top.sort_by_key(|a| std::cmp::Reverse(a.mem));
