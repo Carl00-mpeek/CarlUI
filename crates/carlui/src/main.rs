@@ -367,10 +367,15 @@ fn check_fullscreen(h: &mut Host) {
     follow_foreground(h);
 }
 
-/// Ham fare girdisi sallama ya da tıklama canlandırması için dinlenir; tam
-/// ekranda (oyun) hiç dinlenmez.
+/// Ham fare girdisi sallama ya da tıklama canlandırması için dinlenir. Tam
+/// ekranda (oyun) yalnızca tıklama için: sallama oyunun hızlı fare
+/// hareketlerini sallama sanabilir; tıklama ise imleç gizliyse ya da oyunun
+/// kendi imleciyse zaten hiçbir şey yapmaz.
 fn listen_mouse(hwnd: HWND, c: &carlui_core::config::CursorConfig, fullscreen: bool) {
-    let on = (c.shake || c.click) && !fullscreen;
+    let on = c.click || (c.shake && !fullscreen);
+    if fullscreen {
+        shake::stop();
+    }
     if !on {
         click::stop();
     }
@@ -453,7 +458,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_INPUT => {
                 with_host(|h| {
                     click::input(hwnd, lp, &h.cfg.cursor);
-                    shake::input(hwnd, &h.cfg.cursor);
+                    if !h.fullscreen.active {
+                        shake::input(hwnd, &h.cfg.cursor);
+                    }
                 });
                 DefWindowProcW(hwnd, msg, wp, lp)
             }

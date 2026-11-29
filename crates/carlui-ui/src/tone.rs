@@ -84,6 +84,63 @@ fn win10_tint(hwnd: windows::Win32::Foundation::HWND) -> bool {
     unsafe { crate::glass::set_accent_tint(hwnd, 3, 2, tint) }
 }
 
+const RIM_ID: usize = 0xCA71;
+
+/// Windows 10 cam penceresinin sol, sağ ve alt kenarlığı (~8 px) yalnız
+/// bulanıklıkla boyanır, içerikse içeride kalır: cam çerçeve gibi görünür.
+/// Bu kenarlıklar istemci alanına katılır, içerik kenara kadar uzanır; tutma
+/// payı `WM_NCHITTEST`'te kenarın içinden verilir. Ekranı kaplayınca kenarlık
+/// ekran dışında kaldığı için dokunulmaz.
+unsafe extern "system" fn rim_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::{LRESULT, RECT};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    match msg {
+        WM_NCCALCSIZE if wp.0 != 0 && !IsZoomed(hwnd).as_bool() => {
+            let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
+            let w = p.rgrc[0];
+            let r = DefSubclassProc(hwnd, msg, wp, lp);
+            let c = &mut p.rgrc[0];
+            *c = RECT { left: w.left, top: c.top, right: w.right, bottom: w.bottom };
+            r
+        }
+        WM_NCHITTEST => {
+            let r = DefSubclassProc(hwnd, msg, wp, lp);
+            if r.0 != HTCLIENT as isize || IsZoomed(hwnd).as_bool() {
+                return r;
+            }
+            let mut f = RECT::default();
+            if GetWindowRect(hwnd, &mut f).is_err() {
+                return r;
+            }
+            let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
+            let b = (8 * windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) / 96) as i32;
+            let (l, rt, bt) = (x < f.left + b, x >= f.right - b, y >= f.bottom - b);
+            let hit = match (l, rt, bt) {
+                (true, _, true) => HTBOTTOMLEFT,
+                (_, true, true) => HTBOTTOMRIGHT,
+                (true, _, _) => HTLEFT,
+                (_, true, _) => HTRIGHT,
+                (_, _, true) => HTBOTTOM,
+                _ => return r,
+            };
+            LRESULT(hit as isize)
+        }
+        WM_NCDESTROY => {
+            let _ = RemoveWindowSubclass(hwnd, Some(rim_proc), RIM_ID);
+            DefSubclassProc(hwnd, msg, wp, lp)
+        }
+        _ => DefSubclassProc(hwnd, msg, wp, lp),
+    }
+}
+
 /// Pencereye sistem cam arka planını verir.
 ///
 /// Windows 11'de DWM akriliği kullanılır. Windows 10'da (1803+) akrilik yok;
@@ -109,6 +166,10 @@ pub fn glass_frame(hwnd: windows::Win32::Foundation::HWND) {
                 let _ = SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, &opts as *const _ as _, std::mem::size_of::<WTA_OPTIONS>() as u32);
             }
             WIN10_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);
+            unsafe {
+                let _ = windows::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(rim_proc), RIM_ID, 0);
+                let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(hwnd, None, 0, 0, 0, 0, windows::Win32::UI::WindowsAndMessaging::SWP_FRAMECHANGED | windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE);
+            }
         }
         return;
     }
