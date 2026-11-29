@@ -188,12 +188,18 @@ struct CompositionData {
 /// user32!SetWindowCompositionAttribute(WCA_ACCENT_POLICY). Belgelenmemiş
 /// olduğu için dinamik bulunur; yoksa ya da başarısızsa `false`.
 pub(crate) unsafe fn set_accent(hwnd: windows::Win32::Foundation::HWND, state: u32) -> bool {
+    set_accent_tint(hwnd, state, 0, 0)
+}
+
+/// `set_accent` + renk: `flags` 2 iken `color` (0xAABBGGRR) bulanıklığın üstüne
+/// DWM tarafından, başlık çubuğu dahil tüm pencereye sürülür.
+pub(crate) unsafe fn set_accent_tint(hwnd: windows::Win32::Foundation::HWND, state: u32, flags: u32, color: u32) -> bool {
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     type Swca = unsafe extern "system" fn(windows::Win32::Foundation::HWND, *mut CompositionData) -> i32;
     let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
     let Some(f) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return false };
     let f: Swca = std::mem::transmute(f);
-    let mut accent = AccentPolicy { state, flags: 0, color: 0, animation: 0 };
+    let mut accent = AccentPolicy { state, flags, color, animation: 0 };
     let mut data = CompositionData { attribute: 19, data: &mut accent as *mut _ as *mut _, size: std::mem::size_of::<AccentPolicy>() };
     f(hwnd, &mut data) != 0
 }
