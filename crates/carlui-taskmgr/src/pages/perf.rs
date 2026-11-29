@@ -1,5 +1,5 @@
 //! Performans: Windows Görev Yöneticisi'ndeki gibi tek ekranda her şey. Solda
-//! CPU, bellek, ağ ve GPU küçük canlı grafikleri ve özet değerleriyle
+//! CPU, GPU, bellek ve ağ küçük canlı grafikleri ve özet değerleriyle
 //! alt alta; birine tıklayınca sağda o kaynağın ayrıntılı sayfası açılır
 //! (CPU, RAM, GPU ve Ağ sayfalarının kendisi). Diskler ayrı "Diskler"
 //! sekmesinde aynı düzende: solda her disk, sağda seçilenin ayrıntısı.
@@ -64,6 +64,18 @@ fn items(app: &App, accent: u32) -> Vec<Item> {
         hist: sm.cpu_hist.0.clone(),
         color: accent,
     });
+    if let Some(g) = &sm.gpu {
+        let temp = if g.temp > 0.0 { format!(" ({:.0} °C)", g.temp) } else { String::new() };
+        v.push(Item {
+            act: Act::Tab(Tab::Gpu),
+            on: app.tab == Tab::Gpu,
+            title: "GPU".into(),
+            l1: g.name.clone(),
+            l2: format!("{}{temp}", carlui_core::lang::pct(g.load)),
+            hist: sm.gpu_hist.0.clone(),
+            color: GREEN,
+        });
+    }
     let r = &sm.ram;
     v.push(Item {
         act: Act::Tab(Tab::Ram),
@@ -85,18 +97,6 @@ fn items(app: &App, accent: u32) -> Vec<Item> {
         hist,
         color: 0xE8A33D,
     });
-    if let Some(g) = &sm.gpu {
-        let temp = if g.temp > 0.0 { format!(" ({:.0} °C)", g.temp) } else { String::new() };
-        v.push(Item {
-            act: Act::Tab(Tab::Gpu),
-            on: app.tab == Tab::Gpu,
-            title: "GPU".into(),
-            l1: g.name.clone(),
-            l2: format!("{}{temp}", carlui_core::lang::pct(g.load)),
-            hist: sm.gpu_hist.0.clone(),
-            color: GREEN,
-        });
-    }
     v
 }
 
