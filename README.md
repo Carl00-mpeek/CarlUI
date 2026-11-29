@@ -145,9 +145,13 @@
   zones appear on that screen; let go and the window fills the highlighted
   one. Ctrl+Shift merges zones. Layouts: auto, halves, thirds, focus, grid
   or your own list in `config.toml`.
-- **Task Manager:** Processes grouped by app with CPU, GPU, memory, I/O and,
-  when opened as administrator, per-app network speed (from the Windows
-  kernel's network events; nothing leaves the PC). Unsigned programs first.
+- **Task Manager:** Processes grouped by app (unsigned programs first) with
+  CPU, GPU, memory, I/O and, when opened as administrator, per-app network
+  speed (from the Windows kernel's network events; nothing leaves the PC).
+  Every startup item. A **Performance** page shows CPU, memory, each disk,
+  network and GPU with small live graphs on one screen, like Windows; click
+  one for its details (per-core CPU, temperatures, disk health, receive/send
+  speed). A **Run as administrator** button for processes that need it.
 - **Screenshot (Alt+X):** All monitors freeze; select an area, draw, type,
   erase, undo, copy or save. **Ctrl+T** reads the text in the selection and
   copies it (OCR); QR codes in the selection are read, and a 2FA QR goes to
@@ -155,9 +159,6 @@
   notification with **Open / Edit / Delete** appears on the island.
 - **File converter (Win+Alt):** Converts the selected images, videos and audio
   files to other formats; turns video into GIF or extracts its audio.
-- **Task manager:** Processes (unsigned programs first), every startup item,
-  CPU (per core and temperature), GPU, RAM and disk graphs. A **Run as
-  administrator** button for processes that need it.
 - **Small tools:**
   - **Text expander:** Type an abbreviation like `;addr` and it's replaced
     with longer text; it stays off in apps you choose (games, terminals).

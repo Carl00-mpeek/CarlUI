@@ -1,7 +1,7 @@
 // Kurucunun derlemesi: (1) target\release'teki CarlUI exe'lerini ve tarayıcı
 // eklentisini tek bir zstd akışı olarak sıkıştırıp kurucuya gömen payload.rs'i
 // üretir (`uninstaller` özelliğinde yalnızca dosya adları); (2) simgeyi ve
-// "yönetici isteme" bildirimini (manifest) exe'ye ekler. Önce diğer exe'ler
+// "yönetici isteme" (asInvoker) bildirimini ve sürüm bilgisini exe'ye ekler. Önce diğer exe'ler
 // derlenmelidir: tools\build-setup.ps1 bu sırayı izler.
 
 include!("../../tools/winres.rs");
@@ -122,24 +122,41 @@ fn notes(root: &Path) -> String {
 }
 
 fn resources(root: &Path, manifest_dir: &Path, out: &Path) {
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
-        return;
-    }
-    let ico = root.join(r"assets\icons\carlui.ico");
-    let man = manifest_dir.join("setup.manifest");
-    println!("cargo:rerun-if-changed={}", plain(&man));
-    let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe bulunamadı; kurucu simgesiz ve bildirimsiz derleniyor");
-        return;
+    let gnu = match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+        Ok("msvc") => false,
+        Ok("gnu") => true,
+        _ => return,
     };
+    let ico = root.join(r"assets\icons\carlui.ico");
+    let man = manifest_dir.join("setup.manifest.xml");
+    println!("cargo:rerun-if-changed={}", plain(&man));
+    // Dosya adı değişince kaynaklar sessizce düşmesin (1.3.7–1.3.9'da oldu).
+    assert!(man.exists(), "kurucu bildirimi yok: {}", plain(&man));
     let esc = |p: &Path| plain(p).replace('\\', "\\\\");
     let script = out.join("setup.rc");
     std::fs::write(&script, format!("1 ICON \"{}\"\n1 24 \"{}\"\n{}", esc(&ico), esc(&man), version_rc())).unwrap();
+    if gnu {
+        // Yerel MinGW derlemesi de CI'daki MSVC derlemesiyle aynı kaynakları alsın.
+        embed_gnu("CarlUI-Setup", &script, &out.join("setup.o"));
+        return;
+    }
+    let Some(rc) = find_rc() else {
+        if std::env::var_os("CI").is_some() {
+            panic!("rc.exe bulunamadı");
+        }
+        println!("cargo:warning=rc.exe bulunamadı; kurucu simgesiz ve bildirimsiz derleniyor");
+        return;
+    };
     let res = out.join("setup.res");
     let ok = std::process::Command::new(rc).arg("/nologo").arg("/fo").arg(&res).arg(&script).status().map(|s| s.success()).unwrap_or(false);
     if ok {
         println!("cargo:rustc-link-arg-bins={}", res.display());
     } else {
+        // CI'da kaynaksız kurucu yayımlanmasın: adında "Setup" geçen bildirimsiz
+        // exe'yi Windows yönetici izniyle açmaya zorlar, simge ve sürüm bilgisi de olmaz.
+        if std::env::var_os("CI").is_some() {
+            panic!("rc.exe kurucu kaynaklarını derleyemedi");
+        }
         println!("cargo:warning=rc.exe kurucu kaynaklarını derleyemedi");
     }
 }

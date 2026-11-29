@@ -143,10 +143,14 @@
   Shift'e basılı tutunca o ekranda bölgeler belirir; bırakınca pencere
   vurgulanan bölgeye oturur. Ctrl+Shift bölgeleri birleştirir. Düzenler:
   otomatik, yarım, üçte bir, odak, ızgara ya da `config.toml`'da kendi listen.
-- **Görev Yöneticisi:** Süreçler uygulamaya göre gruplu; CPU, GPU, bellek,
-  G/Ç ve yönetici olarak açılınca uygulama başına ağ hızı (Windows
-  çekirdeğinin ağ olaylarından; hiçbir veri dışarı çıkmaz). İmzasız
-  programlar önce.
+- **Görev Yöneticisi:** Süreçler uygulamaya göre gruplu (imzasız programlar
+  önce); CPU, GPU, bellek, G/Ç ve yönetici olarak açılınca uygulama başına ağ
+  hızı (Windows çekirdeğinin ağ olaylarından; hiçbir veri dışarı çıkmaz).
+  Tüm başlangıç öğeleri. **Performans** sayfası Windows'taki gibi CPU, bellek,
+  her disk, ağ ve GPU'yu küçük canlı grafiklerle tek ekranda gösterir;
+  birine tıklayınca ayrıntısı açılır (çekirdek başına CPU, sıcaklıklar, disk
+  sağlığı, alma/gönderme hızı). Yetki isteyen süreçler için **Yönetici olarak
+  çalıştır** düğmesi var.
 - **Ekran görüntüsü (Alt+X):** Tüm monitörler donar; alan seç, çiz, yaz, sil,
   geri al, kopyala ya da kaydet. **Ctrl+T** seçimdeki yazıyı okuyup panoya
   koyar (OCR); seçimdeki QR kodu okunur, 2FA QR'ı tek düğmeyle Carl Vault'a
@@ -154,9 +158,6 @@
   düğmeli bildirim çıkar.
 - **Dosya dönüştürücü (Win+Alt):** Seçili resim, video ve ses dosyalarını
   başka biçime çevirir; videodan GIF ya da ses çıkarır.
-- **Görev yöneticisi:** İşlemler (imzasız programlar öne), tüm başlangıç
-  öğeleri, CPU (çekirdek başına ve sıcaklık), GPU, RAM ve disk grafikleri.
-  Yetki isteyen süreçler için **Yönetici olarak çalıştır** düğmesi var.
 - **Küçük araçlar:**
   - **Metin genişletici:** `;adres` gibi bir kısaltma yazınca yerine uzun
     metin gelir; seçtiğin uygulamalarda (oyun, terminal) çalışmaz.
