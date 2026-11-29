@@ -58,11 +58,25 @@ struct NotifyIconData32 {
     balloon_icon: u32,
 }
 
-#[repr(C)]
-struct ShellTrayData {
-    signature: u32,
-    message: u32,
-    nid: NotifyIconData32,
+/// Shell'in tepsi mesajı: imza, NIM_* komutu, ardından `NotifyIconData32`.
+/// Eski uygulamalar yapının yalnızca başını gönderir; eksik kısım sıfır kalır.
+/// Dönüş: (komut, yapı, toplam bayt sayısı). İmza tutmazsa ya da yapı ikon
+/// kimliğine (hicon'a) kadar bile yoksa `None`.
+fn parse_tray(bytes: &[u8]) -> Option<(u32, NotifyIconData32, usize)> {
+    const HEAD: usize = 8;
+    if bytes.len() < HEAD + 24 {
+        return None;
+    }
+    let word = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    if word(0) != TRAY_SIGNATURE {
+        return None;
+    }
+    let body = &bytes[HEAD..];
+    let n = body.len().min(std::mem::size_of::<NotifyIconData32>());
+    // Yalnızca tam sayı alanları var: sıfır geçerli bir değer.
+    let mut nid: NotifyIconData32 = unsafe { std::mem::zeroed() };
+    unsafe { std::ptr::copy_nonoverlapping(body.as_ptr(), &mut nid as *mut _ as *mut u8, n) };
+    Some((word(4), nid, bytes.len()))
 }
 
 /// Shell_NotifyIconGetRect'in gönderdiği yapı.
@@ -224,8 +238,8 @@ impl Host {
         }
     }
 
-    fn find(&self, n: &NotifyIconData32) -> Option<usize> {
-        if n.flags & NIF_GUID != 0 {
+    fn find(&self, n: &NotifyIconData32, guid_ok: bool) -> Option<usize> {
+        if guid_ok {
             if let Some(i) = self.icons.iter().position(|i| i.guid == Some(n.guid)) {
                 return Some(i);
             }
@@ -246,19 +260,25 @@ impl Host {
     /// kaybolurdu. Dönüş: (kendi sonucumuz, değişiklik, explorer'a da iletilsin mi).
     pub fn copydata(&mut self, lp: LPARAM) -> (Option<LRESULT>, Change, bool) {
         let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
-        match cds.dwData {
-            1 if cds.cbData as usize >= std::mem::size_of::<u32>() * 2 + 24 => {
-                let data = unsafe { &*(cds.lpData as *const ShellTrayData) };
-                if data.signature == TRAY_SIGNATURE {
-                    let (ok, c) = self.notify(data.message, &data.nid, cds.cbData as usize);
-                    return (Some(LRESULT(ok as isize)), c, true);
+        let bytes = if cds.lpData.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize) } };
+        self.handle(cds.dwData, bytes)
+    }
+
+    /// Ham ikon mesajını işler. Baytlar herhangi bir süreçten gelebilir: yalnızca
+    /// gelen kadarı okunur, hizalama varsayılmaz (bkz. `parse_tray`).
+    fn handle(&mut self, kind: usize, bytes: &[u8]) -> (Option<LRESULT>, Change, bool) {
+        match kind {
+            1 => match parse_tray(bytes) {
+                Some((msg, nid, size)) => {
+                    let (ok, c) = self.notify(msg, &nid, size);
+                    (Some(LRESULT(ok as isize)), c, true)
                 }
-                (None, Change::None, true)
-            }
-            3 if cds.cbData as usize >= std::mem::size_of::<IconIdentifier32>() => {
+                None => (None, Change::None, true),
+            },
+            3 if bytes.len() >= std::mem::size_of::<IconIdentifier32>() => {
                 // Shell_NotifyIconGetRect: uygulama ikonunun yerini soruyor (açılır pencereyi
                 // konumlandırmak için). Dock'taki tray düğmesini gösteriyoruz.
-                let id = unsafe { &*(cds.lpData as *const IconIdentifier32) };
+                let id = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const IconIdentifier32) };
                 let r = self.anchor;
                 let v = if id.message == 1 { (r.left & 0xFFFF) | (r.top << 16) } else { (r.right & 0xFFFF) | (r.bottom << 16) };
                 (Some(LRESULT(v as isize)), Change::None, false)
@@ -276,8 +296,7 @@ impl Host {
 
     /// `copy_of` ile saklanan mesajı işler.
     pub fn copydata_saved(&mut self, data: &(usize, Vec<u8>)) -> Change {
-        let cds = COPYDATASTRUCT { dwData: data.0, cbData: data.1.len() as u32, lpData: data.1.as_ptr() as *mut _ };
-        self.copydata(LPARAM(&cds as *const _ as isize)).1
+        self.handle(data.0, &data.1).1
     }
 
     /// İkon mesajını explorer'ın tepsisine iletir (uygulama kilidi dışında çağrılır).
@@ -311,7 +330,7 @@ impl Host {
             NIM_ADD | NIM_MODIFY => {
                 // Bilinmeyen bir ikon için gelen MODIFY de eklenir: bazı uygulamalar
                 // "TaskbarCreated" sonrasında doğrudan MODIFY gönderir.
-                let idx = match self.find(n) {
+                let idx = match self.find(n, guid_ok) {
                     Some(i) => i,
                     None => {
                         let mut pid = 0;
@@ -359,7 +378,7 @@ impl Host {
                     .filter(|b| !b.text.is_empty());
                 (true, balloon.map(Change::Balloon).unwrap_or(Change::Icons))
             }
-            NIM_DELETE => match self.find(n) {
+            NIM_DELETE => match self.find(n, guid_ok) {
                 Some(i) => {
                     self.icons.remove(i);
                     (true, Change::Icons)
@@ -367,7 +386,7 @@ impl Host {
                 None => (false, Change::None),
             },
             NIM_SETVERSION => {
-                if let Some(i) = self.find(n) {
+                if let Some(i) = self.find(n, guid_ok) {
                     self.icons[i].version = n.version_or_timeout;
                 }
                 (true, Change::None)
@@ -414,5 +433,136 @@ impl Host {
     pub fn log_summary(&self) {
         let names: Vec<&str> = self.icons.iter().filter(|i| !i.hidden).map(|i| i.name.as_str()).collect();
         info!("tepsi ikonları ({}): {}", names.len(), names.join(", "));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NID: usize = std::mem::size_of::<NotifyIconData32>();
+
+    /// Shell'in göndereceği ham mesaj: imza + komut + yapının ilk `len` baytı.
+    fn msg(cmd: u32, nid: &NotifyIconData32, len: usize) -> Vec<u8> {
+        let mut v = TRAY_SIGNATURE.to_le_bytes().to_vec();
+        v.extend_from_slice(&cmd.to_le_bytes());
+        let raw = unsafe { std::slice::from_raw_parts(nid as *const _ as *const u8, NID) };
+        v.extend_from_slice(&raw[..len.min(NID)]);
+        v
+    }
+
+    fn nid(uid: u32, flags: u32) -> NotifyIconData32 {
+        let mut n: NotifyIconData32 = unsafe { std::mem::zeroed() };
+        n.cb_size = NID as u32;
+        n.hwnd = 0x1234;
+        n.uid = uid;
+        n.flags = flags;
+        n
+    }
+
+    fn host() -> Host {
+        Host::new(HWND::default())
+    }
+
+    #[test]
+    fn rejects_short_and_unsigned() {
+        assert!(parse_tray(&[]).is_none());
+        assert!(parse_tray(&[0u8; 31]).is_none());
+        let mut v = msg(NIM_ADD, &nid(1, 0), NID);
+        v[0] ^= 1;
+        assert!(parse_tray(&v).is_none());
+        let mut h = host();
+        assert!(h.handle(1, &v).0.is_none());
+        assert!(h.icons.is_empty());
+    }
+
+    #[test]
+    fn add_tip_hide_delete() {
+        let mut h = host();
+        let mut n = nid(7, NIF_MESSAGE | NIF_TIP);
+        n.callback = 0x8001;
+        for (i, c) in "Merhaba".encode_utf16().enumerate() {
+            n.tip[i] = c;
+        }
+        h.handle(1, &msg(NIM_ADD, &n, NID));
+        assert_eq!(h.icons.len(), 1);
+        assert_eq!(h.icons[0].tip, "Merhaba");
+        assert_eq!(h.icons[0].callback, 0x8001);
+        assert_eq!(h.icons[0].name, "Merhaba");
+
+        let mut m = nid(7, NIF_STATE);
+        m.state = NIS_HIDDEN;
+        m.state_mask = NIS_HIDDEN;
+        h.handle(1, &msg(NIM_MODIFY, &m, NID));
+        assert_eq!(h.icons.len(), 1);
+        assert!(h.icons[0].hidden);
+
+        let (ok, _, fwd) = h.handle(1, &msg(NIM_DELETE, &nid(7, 0), NID));
+        assert_eq!(ok, Some(LRESULT(1)));
+        assert!(fwd);
+        assert!(h.icons.is_empty());
+    }
+
+    #[test]
+    fn short_struct_ignores_missing_fields() {
+        // Yalnızca ilk 24 bayt (hicon'a kadar): ipucu, durum ve GUID okunmamalı.
+        let mut h = host();
+        let n = nid(3, NIF_TIP | NIF_STATE | NIF_GUID | NIF_INFO);
+        h.handle(1, &msg(NIM_ADD, &n, 24));
+        assert_eq!(h.icons.len(), 1);
+        assert_eq!(h.icons[0].guid, None);
+        assert_eq!(h.icons[0].tip, "");
+        assert!(!h.icons[0].hidden);
+    }
+
+    #[test]
+    fn balloon_and_version() {
+        let mut h = host();
+        let mut n = nid(9, NIF_INFO);
+        for (i, c) in "Bitti".encode_utf16().enumerate() {
+            n.info[i] = c;
+        }
+        assert!(matches!(h.handle(1, &msg(NIM_ADD, &n, NID)).1, Change::Balloon(b) if b.text == "Bitti"));
+        let mut v = nid(9, 0);
+        v.version_or_timeout = 4;
+        h.handle(1, &msg(NIM_SETVERSION, &v, NID));
+        assert_eq!(h.icons[0].version, 4);
+    }
+
+    #[test]
+    fn get_rect_answers_anchor_and_is_not_forwarded() {
+        let mut h = host();
+        h.anchor = RECT { left: 10, top: 20, right: 30, bottom: 40 };
+        let mut b = TRAY_SIGNATURE.to_le_bytes().to_vec();
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.resize(std::mem::size_of::<IconIdentifier32>(), 0);
+        let (r, _, fwd) = h.handle(3, &b);
+        assert_eq!(r, Some(LRESULT((10 | (20 << 16)) as isize)));
+        assert!(!fwd);
+        // Kısa sorgu: yanıt yok, explorer'a gider.
+        assert!(h.handle(3, &b[..8]).0.is_none());
+    }
+
+    /// Rastgele baytlar (her uzunlukta, imzalı ya da değil) asla çökertmemeli.
+    #[test]
+    fn random_bytes_never_panic() {
+        let mut s = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let mut h = host();
+        for _ in 0..2000 {
+            let len = (next() % (NID as u64 + 64)) as usize;
+            let mut v: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+            if len >= 8 && next() % 2 == 0 {
+                v[..4].copy_from_slice(&TRAY_SIGNATURE.to_le_bytes());
+                v[4..8].copy_from_slice(&((next() % 6) as u32).to_le_bytes());
+            }
+            let kind = (next() % 4) as usize;
+            let _ = h.handle(kind, &v);
+        }
     }
 }

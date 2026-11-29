@@ -12,7 +12,7 @@
 extern crate carlui_core;
 
 mod decode;
-mod fallback;
+
 mod video;
 mod viewer;
 

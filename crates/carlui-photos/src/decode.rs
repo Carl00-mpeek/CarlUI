@@ -93,8 +93,8 @@ pub fn decode(f: &IWICImagingFactory, path: &Path, thumb: bool) -> Result<Pixels
     }
     match wic_source(f, path) {
         Ok((src, o)) => finish(f, src, o, thumb),
-        Err(e) if crate::fallback::handles(path) => {
-            let img = crate::fallback::decode(path).map_err(|e2| format!("{e} / {e2}"))?;
+        Err(e) if carlui_photos::fallback::handles(path) => {
+            let img = carlui_photos::fallback::decode(path).map_err(|e2| format!("{e} / {e2}"))?;
             let src: IWICBitmapSource = unsafe { f.CreateBitmapFromMemory(img.w, img.h, &GUID_WICPixelFormat32bppRGBA, img.w * 4, &img.px) }.map_err(|e| format!("{e}"))?.into();
             finish(f, src, 1, thumb)
         }
@@ -341,5 +341,21 @@ fn gif(f: &IWICImagingFactory, path: &Path) -> Option<Pixels> {
         delays.truncate(frames.len());
         let data = frames.remove(0);
         Some(Pixels { w: cw, h: ch, ow: cw, oh: ch, data, more: frames, delays })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exif_orientation_maps_to_wic() {
+        assert_eq!(flip_for(1), WICBitmapTransformRotate0);
+        assert_eq!(flip_for(0), WICBitmapTransformRotate0);
+        assert_eq!(flip_for(99), WICBitmapTransformRotate0);
+        assert_eq!(flip_for(3), WICBitmapTransformRotate180);
+        assert_eq!(flip_for(6), WICBitmapTransformRotate90);
+        assert_eq!(flip_for(8), WICBitmapTransformRotate270);
+        assert_eq!(flip_for(5).0, WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0);
     }
 }

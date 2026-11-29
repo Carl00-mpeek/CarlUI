@@ -264,3 +264,123 @@ mod tests {
         assert!(matches!(&s.items[..], [Item::App(t)] if t.path.ends_with("carlui-remover.exe")));
     }
 }
+
+#[cfg(test)]
+mod ops {
+    use super::*;
+
+    fn app(n: &str) -> Item {
+        Item::App(tile(n, &format!("C:/{n}.exe")))
+    }
+
+    fn names(s: &Store) -> Vec<String> {
+        s.items
+            .iter()
+            .map(|i| match i {
+                Item::App(t) => t.name.clone(),
+                Item::Folder { apps, .. } => format!("[{}]", apps.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(",")),
+            })
+            .collect()
+    }
+
+    fn store(n: &[&str]) -> Store {
+        Store { items: n.iter().map(|n| app(n)).collect(), remover: true }
+    }
+
+    #[test]
+    fn same_matches_path_or_name_ignoring_case() {
+        assert!(tile("A", "C:/X.exe").same(&tile("b", "c:/x.EXE")));
+        assert!(tile("Steam", "C:/a.lnk").same(&tile("steam", "D:/b.exe")));
+        assert!(!tile("A", "C:/a.exe").same(&tile("B", "C:/b.exe")));
+    }
+
+    #[test]
+    fn toggle_and_contains() {
+        let mut s = store(&["a"]);
+        assert!(s.contains(None, &tile("A", "elsewhere")));
+        s.toggle(None, tile("b", "C:/b.exe"));
+        assert_eq!(names(&s), ["a", "b"]);
+        s.toggle(None, tile("x", "c:/A.EXE"));
+        assert_eq!(names(&s), ["b"]);
+        let f = s.new_folder();
+        s.toggle(Some(f), tile("c", "C:/c.exe"));
+        assert!(s.contains(Some(f), &tile("c", "")));
+        assert!(!s.contains(None, &tile("c", "")));
+        s.toggle(Some(f), tile("c", "C:/c.exe"));
+        assert!(!s.contains(Some(f), &tile("c", "")));
+    }
+
+    #[test]
+    fn merge_makes_folder_then_fills_it() {
+        let mut s = store(&["a", "b", "c"]);
+        assert_eq!(s.merge(0, 2), Some(1));
+        assert_eq!(names(&s), ["b", "[c,a]"]);
+        assert_eq!(s.merge(0, 1), None); // klasöre girdi, yeni klasör yok
+        assert_eq!(names(&s), ["[c,a,b]"]);
+        assert_eq!(s.merge(0, 0), None);
+        assert_eq!(s.merge(5, 0), None);
+        assert_eq!(s.merge(0, 9), None);
+    }
+
+    #[test]
+    fn folder_cannot_be_merged_onto_something() {
+        let mut s = store(&["a"]);
+        s.new_folder();
+        assert_eq!(s.merge(1, 0), None);
+        assert_eq!(s.items.len(), 2);
+    }
+
+    #[test]
+    fn dissolve_and_move_out() {
+        let mut s = store(&["a", "b", "c", "d"]);
+        s.merge(1, 2); // a [c,b] d
+        assert_eq!(names(&s), ["a", "[c,b]", "d"]);
+        s.move_out(1, 0);
+        assert_eq!(names(&s), ["a", "[b]", "c", "d"]);
+        s.move_out(1, 7); // geçersiz: değişmez
+        s.move_out(0, 0); // klasör değil: değişmez
+        assert_eq!(names(&s), ["a", "[b]", "c", "d"]);
+        s.dissolve(1);
+        assert_eq!(names(&s), ["a", "b", "c", "d"]);
+        s.dissolve(0);
+        s.dissolve(99);
+        assert_eq!(s.items.len(), 4);
+    }
+
+    #[test]
+    fn reorder_and_remove_clamp() {
+        let mut s = store(&["a", "b", "c"]);
+        s.reorder(None, 0, 99);
+        assert_eq!(names(&s), ["b", "c", "a"]);
+        s.reorder(None, 2, 0);
+        assert_eq!(names(&s), ["a", "b", "c"]);
+        s.reorder(None, 9, 0);
+        s.remove(None, 9);
+        s.remove(Some(9), 0);
+        assert_eq!(names(&s), ["a", "b", "c"]);
+        s.merge(0, 1); // [b,a] c
+        s.reorder(Some(0), 1, 0);
+        assert_eq!(names(&s), ["[a,b]", "c"]);
+        s.remove(Some(0), 0);
+        s.remove(None, 1);
+        assert_eq!(names(&s), ["[b]"]);
+    }
+
+    #[test]
+    fn new_folder_names_count_up() {
+        let mut s = store(&[]);
+        s.new_folder();
+        s.new_folder();
+        let n: Vec<&str> = s.items.iter().map(Item::name).collect();
+        assert_ne!(n[0], n[1]);
+        assert!(n[1].ends_with(" 2"));
+    }
+
+    #[test]
+    fn json_roundtrip() {
+        let mut s = store(&["a", "b"]);
+        s.merge(0, 1);
+        let back: Store = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+}

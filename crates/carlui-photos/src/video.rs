@@ -274,3 +274,14 @@ pub fn clock(t: f64) -> String {
         format!("{}:{:02}", s / 60, s % 60)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clock_formats() {
+        assert_eq!(super::clock(-3.0), "0:00");
+        assert_eq!(super::clock(65.9), "1:05");
+        assert_eq!(super::clock(3723.0), "1:02:03");
+        assert_eq!(super::clock(f64::NAN), "0:00");
+    }
+}

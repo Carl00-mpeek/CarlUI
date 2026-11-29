@@ -345,3 +345,49 @@ pub fn tile_of(app: &App, folder: Option<usize>, i: usize) -> Option<Tile> {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn center(i: usize) -> (f32, f32) {
+        let c = cell(i, 0.0);
+        (c.x + c.w / 2.0, c.y + 34.0)
+    }
+
+    #[test]
+    fn cells_wrap_into_rows() {
+        let a = cell(0, 0.0);
+        assert_eq!((a.x, a.y), (GX, GY));
+        let b = cell(COLS, 0.0);
+        assert_eq!((b.x, b.y), (GX, GY + CH));
+        assert_eq!(cell(COLS, 10.0).y, GY + CH - 10.0);
+    }
+
+    #[test]
+    fn drop_on_center_targets_item() {
+        assert_eq!(drop_at(center(2), 0.0, 5), (2, Some(2)));
+        // Boş hücrenin ortası: üstüne bırakılacak öğe yok, sona eklenir.
+        assert_eq!(drop_at(center(7), 0.0, 5), (5, None));
+    }
+
+    #[test]
+    fn drop_on_edges_inserts_between() {
+        let c = cell(1, 0.0);
+        assert_eq!(drop_at((c.x + 2.0, c.y + 34.0), 0.0, 5), (1, None));
+        assert_eq!(drop_at((c.x + c.w - 2.0, c.y + 34.0), 0.0, 5), (2, None));
+    }
+
+    #[test]
+    fn drop_outside_grid_is_clamped() {
+        assert_eq!(drop_at((-500.0, -500.0), 0.0, 3).0, 0);
+        assert_eq!(drop_at((9999.0, 9999.0), 0.0, 3), (3, None));
+        assert_eq!(drop_at((f32::NAN, f32::NAN), 0.0, 3).0, 0);
+    }
+
+    #[test]
+    fn drop_follows_scroll() {
+        let (x, y) = center(COLS);
+        assert_eq!(drop_at((x, y - CH), CH, 10), (COLS, Some(COLS)));
+    }
+}

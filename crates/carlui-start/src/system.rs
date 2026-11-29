@@ -93,3 +93,21 @@ pub fn power(p: Power) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::expand;
+
+    #[test]
+    fn expands_known_and_keeps_unknown() {
+        std::env::set_var("CARLUI_START_TEST", "D:/x");
+        assert_eq!(expand("%CARLUI_START_TEST%/a.exe"), "D:/x/a.exe");
+        assert_eq!(expand("%NO_SUCH_VAR_CARLUI%/a"), "%NO_SUCH_VAR_CARLUI%/a");
+        assert_eq!(expand("100%"), "100%");
+        assert_eq!(expand("%%"), "%%");
+        assert_eq!(expand("a%b"), "a%b");
+        assert_eq!(expand("plain"), "plain");
+        assert_eq!(expand("%CARLUI_START_TEST%%CARLUI_START_TEST%"), "D:/xD:/x");
+        assert_eq!(expand("ç%ğ%ü"), "ç%ğ%ü");
+    }
+}
