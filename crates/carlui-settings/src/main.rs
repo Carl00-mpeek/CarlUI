@@ -12,6 +12,7 @@
 #[macro_use]
 extern crate carlui_core;
 
+mod find;
 mod info;
 mod input;
 mod pages;
@@ -95,6 +96,11 @@ pub enum Act {
     Welcome,
     /// Güncelleme sayfası (denetle, kur, sürüm sayfası).
     Update(pages::update::UpdateAct),
+    /// Arama sonucu: sayfaya git, satıra (sayfa başından uzaklık, yükseklik) kaydır.
+    Jump(Page, f32, f32),
+    /// Arama kutusuna odaklan / kutuyu temizle.
+    SearchFocus,
+    SearchClear,
 }
 
 pub struct App {
@@ -126,6 +132,10 @@ pub struct App {
     pub ai_error: Option<String>,
     /// Görünümler bölümü: kullanıcı görünümleri, geri alma, silme onayı.
     pub looks: pages::looks::State,
+    /// Kenar çubuğundaki ayar araması.
+    pub search: find::Search,
+    /// Aramadan gidilen satır kısa süre vurgulanır: (sayfa, y, yükseklik, ne zaman).
+    flash: Option<(Page, f32, f32, Instant)>,
 }
 
 thread_local! {
@@ -180,7 +190,31 @@ impl App {
         if !matches!(a, Act::Look(pages::looks::LookAct::Delete(_))) {
             self.looks.confirm = None;
         }
+        // Başka bir yere tıklamak arama kutusundan çıkar (sorgu ve sonuçlar kalır).
+        if !matches!(a, Act::SearchFocus | Act::SearchClear) {
+            self.search.focus = false;
+        }
         match a {
+            Act::SearchFocus => {
+                self.search.focus = true;
+                self.search.since = Instant::now();
+                self.input = None;
+                unsafe {
+                    SetTimer(self.hwnd, TIMER_ANIM, 16, None);
+                }
+            }
+            Act::SearchClear => {
+                self.search.clear();
+                self.search.focus = true;
+            }
+            Act::Jump(pg, y, h) => {
+                self.search.clear();
+                self.act(Act::Page(pg));
+                // Satır başlığın biraz altında dursun; sayfa sonunu aşarsa
+                // çizimde sınıra çekilir.
+                self.scroll.insert(pg, (y - 24.0).max(0.0));
+                self.flash = (h > 0.0).then(|| (pg, y, h, Instant::now()));
+            }
             Act::Look(l) => pages::looks::act(self, l),
             Act::PetPhoto(x) => pages::dock_live_photo::act(self, x),
             Act::Weather(x) => pages::dock_live_weather::act(self, x),
@@ -188,6 +222,7 @@ impl App {
             Act::Info(Some(id)) => info::toggle(id),
             Act::Info(None) => info::keep(),
             Act::Page(pg) => {
+                self.search.clear();
                 if self.page != pg {
                     // Yeni sayfa biraz aşağıdan süzülerek gelsin.
                     tween::set(tween::key("page"), 18.0);
@@ -339,6 +374,31 @@ impl App {
         true
     }
 
+    /// Form açık değilken yazılanlar aramaya gider: kutu odaktaysa her tuş,
+    /// değilse yazı karakterleri (yazmaya başlamak aramayı açar) ve Ctrl+F.
+    fn search_char(&mut self, c: u32) -> bool {
+        if self.recording.is_some() {
+            return false;
+        }
+        let printable = c >= 0x20 && c != 0x7F;
+        if c == 0x06 {
+            self.act(Act::SearchFocus);
+            return true;
+        }
+        if !self.search.focus && !printable && !(c == 0x1B && self.search.active()) {
+            return false;
+        }
+        if let Some(e) = self.search.char(self.hwnd, c) {
+            self.act(Act::Jump(e.page, e.y, e.h));
+            return true;
+        }
+        unsafe {
+            SetTimer(self.hwnd, TIMER_ANIM, 16, None);
+        }
+        self.invalidate();
+        true
+    }
+
     /// Kaydediciden gelen tuşlar.
     fn key(&mut self, bits: usize, vk: u32) {
         let Some(k) = self.recording else { return };
@@ -391,6 +451,26 @@ impl App {
         let (w, h) = (pw as f32 / s, ph as f32 / s);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
+        let cw = (w - SIDEBAR - 64.0).min(ui::W_MAX);
+        let x = SIDEBAR + 32.0 + ((w - SIDEBAR - 64.0 - cw) / 2.0).max(0.0);
+        // Arama başlayınca bütün sayfalar bir kez, görünmeden çizilip satırları
+        // toplanır. Karenin vurgu/baloncuk listeleri sıfırlanmadan önce
+        // yapılır ki görünmeyen satırlar onlara karışmasın.
+        if self.search.active() && self.search.index.is_none() {
+            let base: ID2D1RenderTarget = rt.cast()?;
+            let mut scratch = Vec::new();
+            let mut p = P { rt: &base, fonts: &self.fonts, mouse: (-1.0e6, -1.0e6), hits: &mut scratch, accent: carlui_ui::tone::accent(self.accent) };
+            unsafe {
+                rt.BeginDraw();
+                base.PushAxisAlignedClip(&R::new(0.0, 0.0, 0.0, 0.0).d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
+            }
+            let index = find::build(self, &mut p, x, cw);
+            unsafe {
+                base.PopAxisAlignedClip();
+                let _ = rt.EndDraw(None, None);
+            }
+            self.search.index = Some(index);
+        }
         tween::frame();
         carlui_ui::paint::hover_frame();
         info::begin();
@@ -408,24 +488,43 @@ impl App {
             self.sidebar(&mut p, h);
 
             // Başlık sabit, satırlar kaydırılır ve başlığın altında kırpılır.
-            let cw = (w - SIDEBAR - 64.0).min(ui::W_MAX);
-            let x = SIDEBAR + 32.0 + ((w - SIDEBAR - 64.0 - cw) / 2.0).max(0.0);
-            p.text(self.page.title(), R::new(x, 20.0, cw, 36.0), 24.0, true, TEXT, 0.95, Align::Left);
+            let searching = self.search.active();
+            let title = if searching { carlui_core::t!("Arama sonuçları", "Search results") } else { self.page.title() };
+            p.text(title, R::new(x, 20.0, cw, 36.0), 24.0, true, TEXT, 0.95, Align::Left);
             let clip = R::new(SIDEBAR, 66.0, w - SIDEBAR, h - 66.0);
             p.hit(clip, Act::Scroll);
             let start = p.hits.len();
-            let scroll = self.scroll.get(&self.page).copied().unwrap_or(0.0);
+            let scroll = if searching { self.search.scroll } else { self.scroll.get(&self.page).copied().unwrap_or(0.0) };
             let slide = tween::to(tween::key("page"), 0.0, 13.0);
-            let mut f = Flow::new(x, clip.y + 4.0 - scroll + slide, cw);
+            let top = clip.y + 4.0 - scroll + slide;
+            let mut f = Flow::new(x, top, cw);
             // Anahtarlar sayfaya ve içeriğe göre anahtarlanır: sayfa değişince ya da
             // kaydırınca önceki öğenin durumundan "açılıp kapanma" oynamaz.
-            tween::place(Page::ALL.iter().position(|pg| *pg == self.page).unwrap_or(0) as u64 + 1, x, f.y);
+            let place = if searching { 100 } else { Page::ALL.iter().position(|pg| *pg == self.page).unwrap_or(0) as u64 + 1 };
+            tween::place(place, x, f.y);
             unsafe {
                 base.PushAxisAlignedClip(&clip.d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
                 let lp = D2D1_LAYER_PARAMETERS { contentBounds: clip.d2d(), opacity: (1.0 - slide / 18.0).clamp(0.0, 1.0), maskTransform: Default::default(), ..Default::default() };
                 base.PushLayer(&lp, None);
             }
-            pages::paint(self, &mut p, &mut f);
+            if searching {
+                find::paint(self, &mut p, &mut f);
+                f.flush(&mut p);
+            } else {
+                pages::paint(self, &mut p, &mut f);
+                // Aramadan gelinen satır kısa süre vurgulanır.
+                if let Some((pg, y, rh, at)) = self.flash {
+                    let t = at.elapsed().as_secs_f32();
+                    if pg != self.page || t > 1.8 {
+                        self.flash = None;
+                    } else {
+                        let a = if t < 1.2 { 1.0 } else { 1.0 - (t - 1.2) / 0.6 };
+                        let r = R::new(x, top + y, cw, rh);
+                        p.round(r, 8.0, p.accent, 0.10 * a);
+                        p.outline(r, 8.0, p.accent, 0.8 * a);
+                    }
+                }
+            }
             tween::place(0, 0.0, 0.0);
             unsafe {
                 base.PopLayer();
@@ -441,7 +540,17 @@ impl App {
                 }
             }
             let content = f.y + scroll - clip.y + 24.0;
-            self.max_scroll.insert(self.page, (content - clip.h).max(0.0));
+            let max = (content - clip.h).max(0.0);
+            if searching {
+                self.search.max_scroll = max;
+            } else {
+                self.max_scroll.insert(self.page, max);
+                // Aramadan atlanan satır sayfa sonuna yakınsa kaydırma sınıra çekilir.
+                if scroll > max + 0.5 && slide < 0.5 {
+                    self.scroll.insert(self.page, max);
+                    self.invalidate();
+                }
+            }
 
             // "Kaydedildi": alttan kayarak gelir, süresi dolunca kayarak gider.
             let shown = self.saved.is_some_and(|at| at.elapsed().as_millis() < 1500);
@@ -464,12 +573,12 @@ impl App {
                 self.rt = None;
             }
             // Oturmamış animasyon varsa bir sonraki kare (~60 fps); yoksa boşta.
-            if tween::busy() {
+            if tween::busy() || self.flash.is_some() {
                 SetTimer(self.hwnd, TIMER_ANIM, 16, None);
             } else if let Some(d) = info_wake {
                 // Üstüne gelinen "i" düğmesinin baloncuğu bekleme bitince açılsın.
                 SetTimer(self.hwnd, TIMER_ANIM, (d.as_millis() as u32).max(10), None);
-            } else if self.input.is_some() {
+            } else if self.input.is_some() || self.search.focus {
                 // Form açık: imleç yanıp sönsün.
                 SetTimer(self.hwnd, TIMER_ANIM, 530, None);
             }
@@ -479,18 +588,22 @@ impl App {
 
     fn sidebar(&self, p: &mut P, h: f32) {
         p.text(carlui_core::t!("Ayarlar", "Settings"), R::new(20.0, 14.0, SIDEBAR - 30.0, 30.0), 15.0, true, TEXT, 0.95, Align::Left);
-        // Seçili sayfanın zemini ve vurgu çizgisi sayfalar arasında kayar.
+        find::field(self, p, R::new(10.0, 48.0, SIDEBAR - 20.0, 32.0));
+        const TOP: f32 = 90.0;
+        // Seçili sayfanın zemini ve vurgu çizgisi sayfalar arasında kayar; arama
+        // sürerken seçili sayfa yok (sonuçlar gösteriliyor).
         let sel = Page::ALL.iter().position(|pg| *pg == self.page).unwrap_or(0) as f32;
         let at = tween::to(tween::key("side"), sel, 16.0);
+        let shown = tween::to(tween::key("side-sel"), if self.search.active() { 0.0 } else { 1.0 }, 16.0);
         // Alçak pencerede (ör. 1366×768) öğeler sıklaşır; alttaki düğmeyle çakışmaz.
-        let step = ((h - 56.0 - 58.0) / Page::ALL.len() as f32).clamp(30.0, 42.0);
+        let step = ((h - TOP - 58.0) / Page::ALL.len() as f32).clamp(28.0, 42.0);
         let ih = step - 4.0;
-        let sr = R::new(10.0, 56.0 + at * step, SIDEBAR - 20.0, ih);
-        p.round(sr, 7.0, 0xFFFFFF, 0.10);
+        let sr = R::new(10.0, TOP + at * step, SIDEBAR - 20.0, ih);
+        p.round(sr, 7.0, 0xFFFFFF, 0.10 * shown);
         let stretch = ((at - sel).abs() * 10.0).min(8.0);
-        p.round(R::new(sr.x, sr.y + ih * 0.26 - stretch, 3.0, sr.h - ih * 0.52 + 2.0 * stretch), 1.5, carlui_ui::tone::accent(self.accent), 1.0);
+        p.round(R::new(sr.x, sr.y + ih * 0.26 - stretch, 3.0, sr.h - ih * 0.52 + 2.0 * stretch), 1.5, carlui_ui::tone::accent(self.accent), shown);
         for (i, pg) in Page::ALL.iter().enumerate() {
-            let r = R::new(10.0, 56.0 + i as f32 * step, SIDEBAR - 20.0, ih);
+            let r = R::new(10.0, TOP + i as f32 * step, SIDEBAR - 20.0, ih);
             let hv = tween::to(tween::key(("side-h", i)), if self.page != *pg && p.hover(r) { 1.0 } else { 0.0 }, 18.0);
             if hv > 0.0 {
                 p.round(r, 7.0, 0xFFFFFF, 0.06 * hv);
@@ -561,6 +674,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     // Kayıt sırasında boş yere tıklamak kaydı iptal eder (fare atanamaz).
                     None => {
                         a.stop_recording();
+                        a.search.focus = false;
                         info::dismiss();
                         a.invalidate();
                     }
@@ -599,9 +713,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_MOUSEWHEEL => {
             with_app(|a| {
                 let d = (wp.0 >> 16) as i16 as f32 / 120.0;
-                let max = a.max_scroll.get(&a.page).copied().unwrap_or(0.0);
-                let s = a.scroll.entry(a.page).or_insert(0.0);
-                *s = (*s - d * 80.0).clamp(0.0, max);
+                if a.search.active() {
+                    a.search.scroll = (a.search.scroll - d * 80.0).clamp(0.0, a.search.max_scroll);
+                } else {
+                    let max = a.max_scroll.get(&a.page).copied().unwrap_or(0.0);
+                    let s = a.scroll.entry(a.page).or_insert(0.0);
+                    *s = (*s - d * 80.0).clamp(0.0, max);
+                }
                 a.invalidate();
             });
             LRESULT(0)
@@ -612,7 +730,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 with_app(|a| a.invalidate());
                 return LRESULT(0);
             }
-            if with_app(|a| a.input_char(wp.0 as u32)) == Some(true) {
+            if with_app(|a| a.input_char(wp.0 as u32) || a.search_char(wp.0 as u32)) == Some(true) {
                 LRESULT(0)
             } else {
                 DefWindowProcW(hwnd, msg, wp, lp)
@@ -769,6 +887,8 @@ fn main() -> Result<()> {
             fetching: Arc::default(),
             ai_error: None,
             looks: pages::looks::State::load(),
+            search: find::Search::new(),
+            flash: None,
         };
         tween::enable();
         APP.with(|a| *a.borrow_mut() = Some(app));

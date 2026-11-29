@@ -164,7 +164,7 @@ impl Input {
     }
 }
 
-fn clipboard(hwnd: HWND) -> Option<String> {
+pub(crate) fn clipboard(hwnd: HWND) -> Option<String> {
     unsafe {
         OpenClipboard(hwnd).ok()?;
         let out = (|| {

@@ -109,7 +109,12 @@ impl Page {
 }
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
-    match app.page {
+    paint_page(app, app.page, p, f);
+}
+
+/// `page` sayfasını çizer (arama dizini görünmeyen sayfaları da çizer).
+pub fn paint_page(app: &App, page: Page, p: &mut P, f: &mut Flow) {
+    match page {
         Page::General => general::paint(app, p, f),
         Page::Look => look::paint(app, p, f),
         Page::Dock => dock::paint(app, p, f),

@@ -44,6 +44,47 @@ pub fn edit(f: impl Fn(&mut Config) + 'static) -> Act {
 
 thread_local! {
     static WRAPS: RefCell<HashMap<(String, u32, u32, bool), Vec<String>>> = RefCell::default();
+    /// Arama dizini çıkarılırken çizilen satırlar: (geçerli bölüm, satırlar).
+    static RECORD: RefCell<Option<(String, Vec<Recorded>)>> = const { RefCell::new(None) };
+}
+
+/// Arama dizini için not edilen bir satır (bkz. `find.rs`).
+pub struct Recorded {
+    pub section: String,
+    pub label: String,
+    pub info: String,
+    pub y: f32,
+    pub h: f32,
+}
+
+/// Bundan sonra çizilen satırları not etmeye başla.
+pub fn record_start() {
+    RECORD.with(|r| *r.borrow_mut() = Some((String::new(), Vec::new())));
+}
+
+/// Not etmeyi bitir ve not edilenleri ver.
+pub fn record_take() -> Vec<Recorded> {
+    RECORD.with(|r| r.borrow_mut().take().map(|(_, v)| v).unwrap_or_default())
+}
+
+fn record(label: &str, info: &str, y: f32, h: f32) {
+    if label.trim().is_empty() {
+        return;
+    }
+    RECORD.with(|r| {
+        if let Some((section, v)) = r.borrow_mut().as_mut() {
+            v.push(Recorded { section: section.clone(), label: label.trim().to_string(), info: info.to_string(), y, h });
+        }
+    });
+}
+
+fn record_section(title: &str, info: &str, y: f32) {
+    RECORD.with(|r| {
+        if let Some((section, _)) = r.borrow_mut().as_mut() {
+            *section = title.to_string();
+        }
+    });
+    record(title, info, y, 0.0);
 }
 
 /// Metni `max` genişliğe göre satırlara böler; sonuç önbellekte tutulur
@@ -173,6 +214,7 @@ impl Flow {
     fn tile(&mut self, p: &mut P, t: Pending, x: f32, w: f32, h: Option<f32>) {
         let h = h.unwrap_or_else(|| self.tile_h(p, &t, w));
         let r = R::new(x, self.y, w, h);
+        record(&t.label, &t.info, r.y, h);
         p.card(r);
         let hv = tween::to(tween::at("row", r.x, r.y), if p.hover(r) { 1.0 } else { 0.0 }, 18.0);
         if hv > 0.0 {
@@ -206,6 +248,7 @@ impl Flow {
     /// "i" düğmesinde durur.
     pub fn section_info(&mut self, p: &mut P, title: &str, info: &str) {
         self.flush(p);
+        record_section(title, info, self.y);
         self.y += 14.0;
         p.text(title, R::new(self.x + 2.0, self.y, self.w, 22.0), 13.0, true, TEXT, 0.7, Align::Left);
         let tw = p.fonts.width(title, 13.0, true).min(self.w - 30.0);
@@ -245,6 +288,7 @@ impl Flow {
         let band = 44.0;
         let h = if stacked { text_h - 6.0 + band + 6.0 } else { text_h };
         let r = R::new(self.x, self.y, self.w, h);
+        record(label, info, r.y, h);
         p.card(r);
         if one {
             label_lines(p, &lv, r.x + 16.0, r.y, tw, if stacked { 50.0 } else { h }, info);
@@ -323,6 +367,7 @@ impl Flow {
         let beside = lw + widest + 32.0 + 24.0 <= self.w;
         let h = if beside { (grid + 18.0).max(50.0) } else { 12.0 + LABEL_LINE + 6.0 + grid + 12.0 };
         let r = R::new(self.x, self.y, self.w, h);
+        record(label, info, r.y, h);
         p.card(r);
         let top = if beside { r.y + (h - grid) / 2.0 } else { r.y + 12.0 + LABEL_LINE + 6.0 };
         if !label.is_empty() {
