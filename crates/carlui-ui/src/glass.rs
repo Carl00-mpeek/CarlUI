@@ -187,7 +187,7 @@ struct CompositionData {
 
 /// user32!SetWindowCompositionAttribute(WCA_ACCENT_POLICY). Belgelenmemiş
 /// olduğu için dinamik bulunur; yoksa ya da başarısızsa `false`.
-unsafe fn set_accent(hwnd: windows::Win32::Foundation::HWND, state: u32) -> bool {
+pub(crate) unsafe fn set_accent(hwnd: windows::Win32::Foundation::HWND, state: u32) -> bool {
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     type Swca = unsafe extern "system" fn(windows::Win32::Foundation::HWND, *mut CompositionData) -> i32;
     let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };

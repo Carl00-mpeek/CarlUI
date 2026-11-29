@@ -71,22 +71,41 @@ pub fn caption(hwnd: windows::Win32::Foundation::HWND) {
     }
 }
 
-/// Pencereye sistem akrilik arka planını verir (yalnızca Windows 11).
+/// Windows 10'da pencere bulanıklığı açıldı mı? (`glass_frame` yazar.)
+static WIN10_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Pencereye sistem cam arka planını verir.
 ///
-/// Windows 10'da Mica/akrilik yok ve `backdrop()` zaten opak çizer; çerçeveyi
-/// bütün pencereye genişletmek orada yalnızca DWM'yi her karede tüm pencereyi
-/// saydamlıkla birleştirmeye zorlar, sürüklerken pencere takılarak ilerler.
-/// Bu yüzden Windows 10'da pencere sıradan (opak) bırakılır.
+/// Windows 11'de DWM akriliği kullanılır. Windows 10'da (1803+) akrilik yok;
+/// belgelenmemiş `ACCENT_ENABLE_BLURBEHIND` (3) açılır ve `backdrop()` üstüne
+/// yarı saydam bir perde çizer. Akrilik türü (4) değil düz bulanıklık
+/// seçilir: akrilik türünde pencere sürüklenirken takılarak ilerler.
 pub fn glass_frame(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE};
     use windows::Win32::UI::Controls::MARGINS;
+    let all = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
     if !carlui_core::os::is_win11() {
+        if carlui_core::os::build() < 17134 || std::env::var_os("CARLUI_NO_WIN10_BLUR").is_some() {
+            return;
+        }
+        if unsafe { crate::glass::set_accent(hwnd, 3) } {
+            use windows::Win32::UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON};
+            // Windows 10 başlık yazısını camın üstüne siyah kutuyla çizer;
+            // yazı ve simge gizlenir (düğmeler kalır, başlık görev çubuğunda durur).
+            let nc = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON;
+            let opts = WTA_OPTIONS { dwFlags: nc, dwMask: nc };
+            unsafe {
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &all);
+                let _ = SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, &opts as *const _ as _, std::mem::size_of::<WTA_OPTIONS>() as u32);
+            }
+            WIN10_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         return;
     }
     let backdrop = DWMSBT_TRANSIENTWINDOW;
     unsafe {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop as *const _ as _, 4);
-        let _ = DwmExtendFrameIntoClientArea(hwnd, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &all);
     }
 }
 
@@ -94,14 +113,16 @@ pub fn glass_frame(hwnd: windows::Win32::Foundation::HWND) {
 /// odağı kaybedince DWM akriliği düz griye çevirir; açık temada bu beyaz perde
 /// camı süt beyazında tutar. Koyu temada zemin saydamdır.
 pub fn backdrop() -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-    // Windows 10'da Mica/Acrylic sistem arka planı olmadığından saydam taban
-    // siyah/boş görünür; orada opak bir zemin çizeriz.
-    let win10 = !carlui_core::os::is_win11();
-    let (v, a) = match (light(), win10) {
-        (true, false) => (1.0, 0.88),
-        (false, false) => (0.0, 0.0),
-        (true, true) => (0.95, 1.0),
-        (false, true) => (0.125, 1.0),
+    // Windows 10'da akrilik yok: bulanıklık açıldıysa onun üstüne akriliğin
+    // tint'ine yakın yarı saydam bir perde, açılamadıysa opak bir zemin çizilir.
+    let (v, a) = if carlui_core::os::is_win11() {
+        if light() { (1.0, 0.88) } else { (0.0, 0.0) }
+    } else if WIN10_GLASS.load(std::sync::atomic::Ordering::Relaxed) {
+        if light() { (0.96, 0.78) } else { (0.09, 0.66) }
+    } else if light() {
+        (0.95, 1.0)
+    } else {
+        (0.125, 1.0)
     };
     windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F { r: v, g: v, b: v, a }
 }
