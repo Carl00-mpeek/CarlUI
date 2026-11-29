@@ -125,9 +125,27 @@ pub fn key_exists(hive: HKEY, path: &str) -> bool {
     }
 }
 
-/// CPU sıcaklığı için gereken PawnIO çekirdek sürücüsü kurulu mu?
+/// CPU sıcaklığı için gereken PawnIO çekirdek sürücüsü kurulu mu? (Sürücü
+/// hizmeti ya da kitaplığı; `carlui_sys::temp::driver_installed` ile aynı ölçüt.)
 pub fn pawnio_installed() -> bool {
-    key_exists(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\PawnIO")
+    let pf = std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles")).filter(|s| !s.is_empty()).unwrap_or_else(|| r"C:\Program Files".into());
+    key_exists(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\PawnIO") || Path::new(&pf).join(r"PawnIO\PawnIOLib.dll").exists()
+}
+
+/// CPU sıcaklık okuyucusu bu işlemciyi biliyor mu: Intel ya da AMD Zen
+/// (aile 17h–1Ah). `carlui_sys::temp::supported` ile aynı.
+pub fn cpu_supported() -> bool {
+    #[allow(unused_unsafe)]
+    let (id, sig) = unsafe { (std::arch::x86_64::__cpuid(0), std::arch::x86_64::__cpuid(1).eax) };
+    match (id.ebx, id.edx, id.ecx) {
+        (0x756E_6547, 0x4965_6E69, 0x6C65_746E) => true,
+        (0x6874_7541, 0x6974_6E65, 0x444D_4163) => {
+            let base = (sig >> 8) & 0xF;
+            let family = if base == 0xF { base + ((sig >> 20) & 0xFF) } else { base };
+            (0x17..=0x1A).contains(&family)
+        }
+        _ => false,
+    }
 }
 
 /// Kayıtlı bir tarayıcının exe yolu (App Paths).
@@ -254,13 +272,19 @@ pub fn run_hidden(exe: &str, args: &[&str]) -> Option<String> {
 }
 
 pub enum Elevated {
-    Done,
+    /// Süreç bitti (ya da beklenen süre doldu: 259); çıkış kodu.
+    Done(u32),
     Declined,
     Failed(String),
 }
 
-/// Yönetici olarak çalıştırır (UAC penceresi) ve bitmesini bekler.
+/// Yönetici olarak çalıştırır (UAC penceresi) ve en çok 60 sn bitmesini bekler.
 pub fn run_elevated(owner: HWND, exe: &Path, args: &str) -> Elevated {
+    run_elevated_wait(owner, exe, args, 60_000)
+}
+
+/// `run_elevated` gibi, ama en çok `wait_ms` bekler.
+pub fn run_elevated_wait(owner: HWND, exe: &Path, args: &str, wait_ms: u32) -> Elevated {
     let file = HSTRING::from(exe.as_os_str());
     let params = HSTRING::from(args);
     let mut info = SHELLEXECUTEINFOW {
@@ -277,11 +301,13 @@ pub fn run_elevated(owner: HWND, exe: &Path, args: &str) -> Elevated {
         if let Err(e) = ShellExecuteExW(&mut info) {
             return if e.code() == ERROR_CANCELLED.to_hresult() { Elevated::Declined } else { Elevated::Failed(e.message().to_string()) };
         }
+        let mut code = 0u32;
         if !info.hProcess.is_invalid() {
-            WaitForSingleObject(info.hProcess, 60_000);
+            WaitForSingleObject(info.hProcess, wait_ms);
+            let _ = GetExitCodeProcess(info.hProcess, &mut code);
             let _ = CloseHandle(info.hProcess);
         }
-        Elevated::Done
+        Elevated::Done(code)
     }
 }
 

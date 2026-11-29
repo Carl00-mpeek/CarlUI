@@ -41,6 +41,7 @@ mod netwatch;
 mod notify;
 mod pet_signal;
 mod searching;
+mod sensorwatch;
 mod shots;
 mod steam;
 mod timing;
@@ -673,6 +674,7 @@ fn main() -> Result<()> {
         update::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
         netwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
         alerts::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+        sensorwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
 
         let icons_in: Arc<Mutex<Vec<IconPx>>> = Arc::default();
         let spot = Launcher::new(

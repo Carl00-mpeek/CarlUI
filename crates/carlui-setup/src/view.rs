@@ -112,11 +112,25 @@ impl App {
         let card = R::new(PAD, y + 24.0, cw, ROW * 7.0);
         p.card(card);
         let pawn = self.pawnio;
+        let cpu_ok = crate::shell::cpu_supported();
         let xpi = payload::XPI.is_some();
         let rows = [
             Row(t!("Masaüstü kısayolu", "Desktop shortcut"), t!("Başlat menüsüne her durumda eklenir", "Always added to the Start menu"), self.opts.desktop, true, Opt::Desktop, None),
             Row(t!("Kurulunca CarlUI'yi başlat", "Start CarlUI after install"), t!("Açılışta başlama kaydı bu konuma taşınır", "The startup entry points to this location"), self.opts.launch, true, Opt::Launch, None),
-            Row(t!("CPU sıcaklığı", "CPU temperature"), if pawn { t!("Yönetici izni ister · açılışta çalışan küçük bir görev kurar", "Needs admin · sets up a small task that runs at sign-in") } else { t!("PawnIO sürücüsü kurulu değil", "PawnIO driver not installed") }, self.opts.sensors, pawn, Opt::Sensors, None),
+            Row(
+                t!("CPU sıcaklığı (PawnIO)", "CPU temperature (PawnIO)"),
+                if !cpu_ok {
+                    t!("Bu işlemci desteklenmiyor", "This CPU isn't supported")
+                } else if pawn {
+                    t!("Yönetici izni ister · açılışta çalışan küçük bir görev kurar", "Needs admin · sets up a small task that runs at sign-in")
+                } else {
+                    t!("İsteğe bağlı · PawnIO sürücüsü indirilip kurulur (Intel ve AMD)", "Optional · downloads and installs the PawnIO driver (Intel and AMD)")
+                },
+                self.opts.sensors && cpu_ok,
+                cpu_ok,
+                Opt::Sensors,
+                None,
+            ),
             Row(t!("Firefox eklentisi", "Firefox extension"), if xpi { t!("İmzalı eklenti Firefox'a otomatik tanıtılır", "The signed extension is registered with Firefox") } else { t!("İmzalı paket yok · kurulumdan sonra elle yüklenir", "No signed package · load it manually after install") }, self.opts.firefox, xpi, Opt::Firefox, None),
             Row(t!("Carl Office", "Carl Office"), t!("Excel, Word, PowerPoint ve PDF açar · arka planda çalışmaz", "Opens Excel, Word, PowerPoint and PDF · no background process"), self.opts.office, true, Opt::Office, Some(payload::office_bytes())),
             Row(t!("Sesli asistan", "Voice assistant"), t!("Ctrl+Alt+A basılıyken komut söyleyin · model ilk kullanımda indirilir", "Hold Ctrl+Alt+A and speak a command · model downloads on first use"), self.opts.assistant, true, Opt::Assistant, None),

@@ -66,6 +66,8 @@ pub struct Note {
     pub file: Option<String>,
     /// Yeni sürüm bildirimi: Güncelle'ye basınca indirilip kurucuda kurulur.
     pub update: Option<crate::update::Release>,
+    /// Tıklanınca açılacak Ayarlar sayfası (`--page` adı).
+    pub settings: Option<String>,
 }
 
 fn build(n: &UserNotification) -> Option<Note> {

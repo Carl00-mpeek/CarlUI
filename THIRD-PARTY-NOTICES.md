@@ -15,13 +15,17 @@ the GNU Lesser General Public License, version 2.1. The full license text is in
 `crates/carlui-sensors/IntelMSR.COPYING.txt` (installed as
 `IntelMSR.COPYING.txt`). Source code: https://github.com/namazso/PawnIO.Modules
 
-The PawnIO kernel driver itself is **not** bundled; users install it separately
-(https://pawnio.eu). Without it, CarlUI runs normally and simply shows no CPU
-temperature.
+The PawnIO kernel driver and the AMD module (`AMDFamily17.bin`, LGPL-2.1+) are
+**not** bundled. Only when the user opts in, `carlui-sensors.exe --setup`
+downloads them from the official GitHub releases (namazso/PawnIO.Setup 2.2.0,
+namazso/PawnIO.Modules 0.2.12; size and SHA-256 pinned) and opens PawnIO's own
+installer. Without them, CarlUI runs normally and simply shows no CPU
+temperature (or reads it from HWiNFO / ACPI).
 
 `carlui-sensors.exe`, Intel CPU sıcaklığını okumak için PawnIO projesinin
 imzalı `IntelMSR.bin` modülünü değiştirilmeden içerir (LGPL-2.1). PawnIO
-sürücüsü kurucuda yoktur; kullanıcı isterse ayrıca kurar.
+sürücüsü ve AMD modülü kurucuda yoktur; kullanıcı isterse resmî GitHub
+sürümlerinden (sabit boyut ve SHA-256) indirilir.
 
 ## Rust crates
 

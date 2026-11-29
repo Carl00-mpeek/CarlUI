@@ -93,7 +93,7 @@ impl Page {
             "general" | "genel" => Page::General,
             "look" | "theme" | "gorunum" | "görünüm" => Page::Look,
             "dock" => Page::Dock,
-            "island" | "ada" => Page::Island,
+            "island" | "ada" | "sensors" | "sicaklik" | "sıcaklık" => Page::Island,
             "search" | "arama" => Page::Search,
             "clipboard" | "pano" => Page::Clipboard,
             "game" | "oyun" => Page::Game,

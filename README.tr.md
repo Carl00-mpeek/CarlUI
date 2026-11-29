@@ -284,10 +284,13 @@ SHA-256 değerini Releases sayfasındakiyle karşılaştırabilirsin.
 
 ### İsteğe bağlı parçalar
 
-- **CPU sıcaklığı:** Intel işlemcilerde en doğru değer isteğe bağlı
-  [PawnIO](https://pawnio.eu) sürücüsüyle okunur. Kuruluysa kurucu "CPU
-  sıcaklığı" seçeneğini açar; bir kez yönetici izni ister. PawnIO'yu sonradan
-  kurarsan **Ayarlar → Ada → Sistem göstergesi** bölümünden kur. Sürücü
+- **CPU sıcaklığı:** Intel ve AMD Ryzen/EPYC (Zen 1–5) işlemcilerde en doğru
+  değer isteğe bağlı [PawnIO](https://pawnio.eu) sürücüsüyle okunur. Kurucuda
+  "CPU sıcaklığı (PawnIO)" işaretlenirse PawnIO'nun resmî kurucusu (sabit
+  sürüm, SHA-256 denetimli) indirilir, kurulum onun penceresinden tamamlanır;
+  AMD'de AMDFamily17 modülü de indirilir. Bir kez yönetici izni ister.
+  PawnIO'yu sonradan kurarsan ada haber verir, tıklayınca **Ayarlar → Ada →
+  CPU sıcaklığı okuyucusu → Kur** açılır. Sürücü
   yoksa CarlUI sıcaklığı, "Shared Memory Support" açıkken çalışan
   [HWiNFO](https://www.hwinfo.com)'dan (Intel ve AMD), o da yoksa Windows'un
   ACPI ısı bölgesinden okur (yaklaşık, daha çok dizüstülerde işe yarar;

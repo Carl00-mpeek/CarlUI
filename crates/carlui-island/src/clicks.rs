@@ -65,7 +65,9 @@ impl App {
                     } else if let Some(r) = &n.update {
                         update::apply(self.island.hwnd.0 as isize, WM_APP_NOTE, self.notes_in.clone(), r.clone());
                     } else {
-                        if let Some(f) = &n.file {
+                        if let Some(p) = &n.settings {
+                            crate::sensorwatch::open_settings(p);
+                        } else if let Some(f) = &n.file {
                             dlman::open(f);
                         } else if !activate::open_app(&n.aumid) && !n.app.is_empty() {
                             activate::open_app(&n.app);

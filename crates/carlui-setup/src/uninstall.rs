@@ -78,7 +78,7 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
     let sensors = dir.join("carlui-sensors.exe");
     if sensors.exists() && shell::run_hidden("schtasks", &["/Query", "/TN", "CarlUI Sensors", "/XML"]).is_some_and(|x| points_into(&x, dir)) {
         match shell::run_elevated(HWND(rep.hwnd as _), &sensors, "--uninstall") {
-            shell::Elevated::Done => {}
+            shell::Elevated::Done(_) => {}
             shell::Elevated::Declined => notes.push(t!("CPU sıcaklığı görevi kaldırılmadı (yönetici izni verilmedi)", "CPU temperature task not removed (admin rights declined)").into()),
             shell::Elevated::Failed(e) => notes.push(t!(format!("CPU sıcaklığı görevi kaldırılamadı: {e}"), format!("Couldn't remove the CPU temperature task: {e}"))),
         }

@@ -227,6 +227,8 @@ impl App {
                         crate::update::apply(self.island.hwnd.0 as isize, crate::WM_APP_NOTE, self.notes_in.clone(), r.clone());
                     } else if let Some(p) = &n.shot {
                         crate::shots::open(p);
+                    } else if let Some(p) = &n.settings {
+                        crate::sensorwatch::open_settings(p);
                     } else if let Some(f) = &n.file {
                         crate::dlman::open(f);
                     } else if !activate::open_app(&n.aumid) && !n.app.is_empty() {

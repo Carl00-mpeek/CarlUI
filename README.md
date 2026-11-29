@@ -285,10 +285,13 @@ compare the SHA-256 of your download with the one on the Releases page.
 
 ### Optional parts
 
-- **CPU temperature:** The most accurate reading on Intel CPUs comes from the
-  optional [PawnIO](https://pawnio.eu) driver. If it's installed, the installer
-  turns on "CPU temperature"; it asks for admin rights once. If you install
-  PawnIO later, set it up from **Settings → Island → System stats**. Without
+- **CPU temperature:** The most accurate reading on Intel and AMD Ryzen/EPYC
+  (Zen 1–5) CPUs comes from the optional [PawnIO](https://pawnio.eu) driver.
+  Tick "CPU temperature (PawnIO)" in the installer to download PawnIO's
+  official installer (pinned version, SHA-256 checked) and finish it in its own
+  window; on AMD the AMDFamily17 module is downloaded too. It asks for admin
+  rights once. If you install PawnIO later, the island tells you and a click
+  opens **Settings → Island → CPU temperature reader → Set up**. Without
   a driver, CarlUI reads the temperature from [HWiNFO](https://www.hwinfo.com)
   when it's running with "Shared Memory Support" on (Intel and AMD), or else
   from Windows' ACPI thermal zone (approximate, mostly useful on laptops;
