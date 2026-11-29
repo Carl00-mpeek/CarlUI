@@ -66,20 +66,43 @@ pub fn backdrop_available() -> bool {
     carlui_core::os::is_win11() || WIN10_BACKDROP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Windows 10 cam yenileme aralığı (ms): ~20 kare/sn, gözle anlık.
-const WIN10_REFRESH_MS: u32 = 50;
+/// Windows 10 cam yenileme aralıkları (ms). Arkada pencere kıpırdamazken
+/// ~20 kare/sn (video vb. için yeterli); bir pencere taşınır, açılır ya da
+/// kapanırken ekran hızında (~60 kare/sn), Windows 11'deki gibi akıcı.
+const WIN10_IDLE_MS: u32 = 50;
+const WIN10_FAST_MS: u32 = 15;
+/// Son pencere olayından sonra hızlı yenilemenin süreceği süre.
+const WIN10_FAST_FOR: std::time::Duration = std::time::Duration::from_millis(400);
 
 thread_local! {
     /// Bu thread'deki camların bulanıklık katmanları; cam düşünce (`Drop`)
     /// listeden çıkar. Bileşim nesneleri zayıf başvuru desteklemez.
     static HOSTS: std::cell::RefCell<Vec<SpriteVisual>> = const { std::cell::RefCell::new(Vec::new()) };
-    static TIMER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Zamanlayıcı kimliği (0: kurulmadı) ve şu anki aralığı.
+    static TIMER: std::cell::Cell<(usize, u32)> = const { std::cell::Cell::new((0, 0)) };
     static ODD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Hızlı yenileme bu ana dek sürer.
+    static FAST_UNTIL: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// Thread zamanlayıcısı (SetTimer, pencere yok): thread'in ileti döngüsünde
-/// çalışır; her vuruşta bulanıklık katmanları 0,05 px aşağı yukarı kayar.
-unsafe extern "system" fn on_refresh(_: windows::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+/// Zamanlayıcıyı `ms` aralığıyla kurar ya da (kuruluysa) aralığını değiştirir.
+fn set_rate(ms: u32) {
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::SetTimer};
+    let (id, cur) = TIMER.get();
+    if id != 0 && cur == ms {
+        return;
+    }
+    // Pencere yokken aynı kimlik verilirse var olan zamanlayıcı değişir.
+    let new = unsafe { SetTimer(HWND::default(), id, ms, Some(on_refresh)) };
+    if new == 0 {
+        carlui_core::warn!("Windows 10 cam yenileme zamanlayıcısı kurulamadı");
+    } else {
+        TIMER.set((new, ms));
+    }
+}
+
+/// Bulanıklık katmanlarını 0,05 px aşağı yukarı kaydırır (bkz. `win10_refresh`).
+fn hop() {
     let odd = !ODD.get();
     ODD.set(odd);
     let y = if odd { 0.05 } else { 0.0 };
@@ -88,6 +111,38 @@ unsafe extern "system" fn on_refresh(_: windows::Win32::Foundation::HWND, _: u32
             let _ = v.SetOffset(v3(0.0, y));
         }
     });
+}
+
+/// Thread zamanlayıcısı (SetTimer, pencere yok): thread'in ileti döngüsünde
+/// çalışır. Hızlı dönem bitince yavaş aralığa döner.
+unsafe extern "system" fn on_refresh(_: windows::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+    hop();
+    if FAST_UNTIL.get().is_some_and(|t| std::time::Instant::now() >= t) {
+        FAST_UNTIL.set(None);
+        set_rate(WIN10_IDLE_MS);
+    }
+}
+
+/// Başka süreçteki bir pencere taşındı, açıldı, kapandı ya da öne geldi:
+/// cam bir süre ekran hızında yenilenir.
+unsafe extern "system" fn on_window_event(
+    _: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    _: u32,
+    _: windows::Win32::Foundation::HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    // Yalnızca pencerenin kendisi (imleç, kaydırma çubuğu vb. değil).
+    if object != windows::Win32::UI::WindowsAndMessaging::OBJID_WINDOW.0 || child != 0 {
+        return;
+    }
+    FAST_UNTIL.set(Some(std::time::Instant::now() + WIN10_FAST_FOR));
+    if TIMER.get().1 != WIN10_FAST_MS {
+        hop();
+        set_rate(WIN10_FAST_MS);
+    }
 }
 
 /// Windows 10'da DWM host backdrop'u yalnızca fırçalı katmanın kendisi
@@ -99,16 +154,18 @@ unsafe extern "system" fn on_refresh(_: windows::Win32::Foundation::HWND, _: u32
 /// Katman 1 px uzun olduğu için alt kenarda boşluk açılmaz. (Negatif konum
 /// yenilemeyi tetiklemiyor.)
 fn win10_refresh(host: &SpriteVisual) -> Result<()> {
+    use windows::Win32::UI::{Accessibility::SetWinEventHook, WindowsAndMessaging::*};
     host.SetSize(v2(0.0, 1.0))?;
     HOSTS.with(|h| h.borrow_mut().push(host.clone()));
-    if TIMER.get() {
+    if TIMER.get().0 != 0 {
         return Ok(());
     }
-    let id = unsafe { windows::Win32::UI::WindowsAndMessaging::SetTimer(windows::Win32::Foundation::HWND::default(), 0, WIN10_REFRESH_MS, Some(on_refresh)) };
-    if id == 0 {
-        carlui_core::warn!("Windows 10 cam yenileme zamanlayıcısı kurulamadı");
-    } else {
-        TIMER.set(true);
+    set_rate(WIN10_IDLE_MS);
+    // Göster/gizle/sıra/konum olayları (EVENT_OBJECT_SHOW..LOCATIONCHANGE);
+    // olaylar bu thread'in ileti döngüsünden gelir. Kanca thread boyunca durur.
+    let hook = unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, None, Some(on_window_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+    if hook.is_invalid() {
+        carlui_core::warn!("Windows 10 cam için pencere olayları dinlenemiyor; yenileme yavaş aralıkta kalır");
     }
     Ok(())
 }
