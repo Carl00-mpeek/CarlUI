@@ -378,8 +378,8 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             }
             let want = DIGIT_MODS.load(Ordering::Relaxed);
-            if !is_win && want != 0 && (0x31..=0x39).contains(&vk) {
-                if now == want {
+            if !is_win && want != 0 && (0x31..=0x39).contains(&vk)
+                && now == want {
                     if down {
                         SWALLOWED.store(true, Ordering::Relaxed);
                         // Değiştirici "kullanıldı" sayılsın: Alt menü çubuğu / Başlat açılmasın.
@@ -390,7 +390,6 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
                         return LRESULT(1);
                     }
                 }
-            }
         }
     }
     CallNextHookEx(None, code, wp, lp)

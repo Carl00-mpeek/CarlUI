@@ -131,7 +131,7 @@ pub fn delete_value(root: HKEY, path: &str, name: &str) -> std::result::Result<(
 }
 
 pub fn reg_string(data: &[u8]) -> String {
-    let w: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let w: Vec<u16> = data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
     String::from_utf16_lossy(&w)
 }
 

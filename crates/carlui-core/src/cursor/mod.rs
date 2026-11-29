@@ -134,7 +134,7 @@ pub fn size(cfg: &CursorConfig) -> u32 {
     ((system_size() as f32 * cfg.scale.clamp(0.5, 2.0)).round() as u32).max(16)
 }
 
-fn set(file: &PathBuf, id: u32, size: i32) -> bool {
+fn set(file: &std::path::Path, id: u32, size: i32) -> bool {
     unsafe {
         let name = HSTRING::from(file.as_os_str());
         let Ok(h) = LoadImageW(None, &name, IMAGE_CURSOR, size, size, LR_LOADFROMFILE) else { return false };
@@ -184,27 +184,6 @@ fn grow_sizes(base: u32) -> Vec<u32> {
     let mut v: Vec<u32> = GROW[..grow_levels(base)].iter().map(|&k| grow_size(base, k)).collect();
     v.dedup();
     v
-}
-
-#[cfg(test)]
-mod grow_tests {
-    use super::*;
-
-    #[test]
-    fn buyume_256_piksele_kadar() {
-        assert_eq!(grow_sizes(32).last(), Some(&256));
-        assert_eq!(grow_sizes(24).last(), Some(&240));
-        assert_eq!(grow_sizes(16).last(), Some(&256));
-        assert!(grow_sizes(48).iter().all(|&s| s <= 256));
-    }
-
-    #[test]
-    fn kademeler_sirali_ve_bir_ile_uc_arasi_sik() {
-        assert!(GROW.windows(2).all(|w| w[0] < w[1]));
-        let low: Vec<u32> = grow_sizes(32).into_iter().filter(|&p| p <= 96).collect();
-        assert!(low.len() >= 32);
-        assert!(low.windows(2).all(|w| w[1] - w[0] <= 2));
-    }
 }
 
 /// CarlUI imlecinin büyüme kareleri, önceden üretilip önbellekte: her rol
@@ -282,7 +261,7 @@ fn largest_frame(file: &PathBuf) -> Option<u32> {
     (0..n).filter_map(|i| b.get(6 + 16 * i).map(|&d| if d == 0 { 256 } else { d as u32 })).max()
 }
 
-fn load(file: &PathBuf, s: u32) -> Option<HCURSOR> {
+fn load(file: &std::path::Path, s: u32) -> Option<HCURSOR> {
     let name = HSTRING::from(file.as_os_str());
     unsafe { LoadImageW(None, &name, IMAGE_CURSOR, s as i32, s as i32, LR_LOADFROMFILE).ok().map(|h| HCURSOR(h.0)) }
 }
@@ -372,5 +351,26 @@ impl Drop for Grower {
                 let _ = DestroyCursor(*f);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod grow_tests {
+    use super::*;
+
+    #[test]
+    fn buyume_256_piksele_kadar() {
+        assert_eq!(grow_sizes(32).last(), Some(&256));
+        assert_eq!(grow_sizes(24).last(), Some(&240));
+        assert_eq!(grow_sizes(16).last(), Some(&256));
+        assert!(grow_sizes(48).iter().all(|&s| s <= 256));
+    }
+
+    #[test]
+    fn kademeler_sirali_ve_bir_ile_uc_arasi_sik() {
+        assert!(GROW.windows(2).all(|w| w[0] < w[1]));
+        let low: Vec<u32> = grow_sizes(32).into_iter().filter(|&p| p <= 96).collect();
+        assert!(low.len() >= 32);
+        assert!(low.windows(2).all(|w| w[1] - w[0] <= 2));
     }
 }

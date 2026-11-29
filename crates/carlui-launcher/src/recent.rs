@@ -41,7 +41,7 @@ fn load() -> Vec<Entry> {
             Some((t, Entry { norm: norm(&name), name, lnk: p }))
         })
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|a| std::cmp::Reverse(a.0));
     v.truncate(200);
     v.into_iter().map(|(_, e)| e).collect()
 }
@@ -51,7 +51,7 @@ fn with<R>(f: impl FnOnce(&[Entry]) -> R) -> R {
     if g.as_ref().map(|(t, _)| t.elapsed() > Duration::from_secs(20)).unwrap_or(true) {
         *g = Some((Instant::now(), load()));
     }
-    f(&g.as_ref().map(|(_, v)| v.as_slice()).unwrap_or(&[]))
+    f(g.as_ref().map(|(_, v)| v.as_slice()).unwrap_or(&[]))
 }
 
 fn item(e: &Entry, n: usize) -> Item {

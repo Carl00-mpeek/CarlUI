@@ -387,43 +387,6 @@ pub fn registered_message(name: &str) -> u32 {
     unsafe { RegisterWindowMessageW(&HSTRING::from(name)) }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn browsers() {
-        assert!(is_browser("chrome.exe"));
-        assert!(is_browser(r"c:\program files\mozilla firefox\firefox.exe"));
-        assert!(is_browser("MSEDGE.EXE"));
-        assert!(!is_browser("powershell.exe"));
-        assert!(!is_browser(r"c:\temp\chrome.exe.evil"));
-    }
-
-    #[test]
-    fn app_keys() {
-        assert_eq!(app_key_of(r"c:\program files (x86)\steam\bin\cef\cef.win7x64\steamwebhelper.exe"), "steam");
-        assert_eq!(app_key_of(r"c:\users\x\appdata\local\discord\app-1.0.9\Discord.exe"), "discord");
-        assert_eq!(app_key_of("helper.exe"), "helper");
-        assert_eq!(app_key_of("Epic Games Launcher.exe"), "epicgameslauncher");
-        assert_eq!(app_display("steam"), "Steam");
-        assert_eq!(app_display(""), "");
-    }
-
-    #[test]
-    fn tcp_peer_is_found() {
-        // Kendi kendimize bağlanırız: karşı ucun sahibi bu süreç olmalı.
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        let _c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let (s, _) = l.accept().unwrap();
-        let std::net::SocketAddr::V4(peer) = s.peer_addr().unwrap() else { panic!("ipv4") };
-        assert_eq!(tcp_client_pid(peer, port), Some(std::process::id()));
-        // Yanlış sunucu portu: eşleşme yok.
-        assert_eq!(tcp_client_pid(peer, port.wrapping_add(1)), None);
-    }
-}
-
 /// Şu an öndeki pencere tam ekran bir oyun/uygulama mı? (Özel tam ekran D3D ya da
 /// monitörü çerçevesiz kaplayan pencere.)
 pub fn game_in_front() -> bool {
@@ -487,4 +450,41 @@ pub unsafe fn global_wide_len(g: windows::Win32::Foundation::HGLOBAL, p: *const 
         n += 1;
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browsers() {
+        assert!(is_browser("chrome.exe"));
+        assert!(is_browser(r"c:\program files\mozilla firefox\firefox.exe"));
+        assert!(is_browser("MSEDGE.EXE"));
+        assert!(!is_browser("powershell.exe"));
+        assert!(!is_browser(r"c:\temp\chrome.exe.evil"));
+    }
+
+    #[test]
+    fn app_keys() {
+        assert_eq!(app_key_of(r"c:\program files (x86)\steam\bin\cef\cef.win7x64\steamwebhelper.exe"), "steam");
+        assert_eq!(app_key_of(r"c:\users\x\appdata\local\discord\app-1.0.9\Discord.exe"), "discord");
+        assert_eq!(app_key_of("helper.exe"), "helper");
+        assert_eq!(app_key_of("Epic Games Launcher.exe"), "epicgameslauncher");
+        assert_eq!(app_display("steam"), "Steam");
+        assert_eq!(app_display(""), "");
+    }
+
+    #[test]
+    fn tcp_peer_is_found() {
+        // Kendi kendimize bağlanırız: karşı ucun sahibi bu süreç olmalı.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let _c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let (s, _) = l.accept().unwrap();
+        let std::net::SocketAddr::V4(peer) = s.peer_addr().unwrap() else { panic!("ipv4") };
+        assert_eq!(tcp_client_pid(peer, port), Some(std::process::id()));
+        // Yanlış sunucu portu: eşleşme yok.
+        assert_eq!(tcp_client_pid(peer, port.wrapping_add(1)), None);
+    }
 }

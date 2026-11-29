@@ -127,7 +127,7 @@ pub fn preview(pet: &Pet, scale: u32) -> Image {
     let mut bgra = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
-            let light = ((x / (4 * scale)) + (y / (4 * scale))) % 2 == 0;
+            let light = ((x / (4 * scale)) + (y / (4 * scale))).is_multiple_of(2);
             let v = if light { 0x3a } else { 0x30 };
             bgra[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[v + 6, v, v, 255]);
         }

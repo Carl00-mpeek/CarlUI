@@ -16,3 +16,6 @@ carlui-sys = { path = "../carlui-sys" }
 serde.workspace = true
 serde_json.workspace = true
 windows = { workspace = true, features = ["Win32_System_RemoteDesktop"] }
+
+[lints]
+workspace = true

@@ -205,6 +205,6 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     }
     f.toggle(p, t!("Disk dolmak üzereyken", "When a drive is almost full"), t!("C:, D: … sürücülerinden biri bu kadar boş alana inince.", "When any drive (C:, D: …) drops to this much free space."), a.space, |c| c.alerts.space ^= true);
     if a.space {
-        f.slider(p, t!("Boş alan sınırı", "Free space limit"), "", a.space_pct as f32, 1.0, 30.0, 1.0, |v| carlui_core::lang::pct(v), |c, v| c.alerts.space_pct = v as u32);
+        f.slider(p, t!("Boş alan sınırı", "Free space limit"), "", a.space_pct as f32, 1.0, 30.0, 1.0, carlui_core::lang::pct, |c, v| c.alerts.space_pct = v as u32);
     }
 }

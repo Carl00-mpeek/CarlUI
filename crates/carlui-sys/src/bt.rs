@@ -44,7 +44,7 @@ fn scan() -> Vec<(String, u8)> {
             let mut nb = [0u8; 512];
             let name = match prop(set, &dev, &DEVPKEY_Device_FriendlyName, &mut nb) {
                 Some((_, n)) => {
-                    let w: Vec<u16> = nb[..n.min(nb.len())].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                    let w: Vec<u16> = nb[..n.min(nb.len())].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                     String::from_utf16_lossy(&w)
                 }
                 None => String::new(),

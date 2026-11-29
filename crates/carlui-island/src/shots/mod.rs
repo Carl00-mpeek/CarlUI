@@ -677,11 +677,10 @@ impl App {
         }
         let out = if copy { Out::Copy } else { Out::Save };
         let mut clip_id = None;
-        if copy {
-            if carlui_clip::write::set(self.island.hwnd, carlui_clip::write::Data::Png(&png)).is_some() {
+        if copy
+            && carlui_clip::write::set(self.island.hwnd, carlui_clip::write::Data::Png(&png)).is_some() {
                 clip_id = Some(format!("t:{}", carlui_clip::store::now_ms()));
             }
-        }
         let p = path.display().to_string();
         info!("ekran görüntüsü {}×{}: {} ({})", w, h, p, if out == Out::Copy { "kopyalandı" } else { "kaydedildi" });
         self.shots.last = Some(p.clone());

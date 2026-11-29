@@ -64,11 +64,8 @@ fn main() {
             Ok(msr) => {
                 info!("sıcaklık okuyucu hazır");
                 reported = false;
-                loop {
-                    match msr.read() {
-                        Some(t) => publisher.publish(&t),
-                        None => break,
-                    }
+                while let Some(t) = msr.read() {
+                    publisher.publish(&t);
                     std::thread::sleep(Duration::from_millis(1000));
                 }
                 warn!("sıcaklık okunamadı, yeniden bağlanılıyor");

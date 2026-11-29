@@ -133,7 +133,7 @@ pub fn sentences(text: &str) -> Vec<String> {
     let mut cur = String::new();
     let cs: Vec<char> = text.chars().collect();
     for (i, &c) in cs.iter().enumerate() {
-        if c == '\n' && cs.get(i + 1).map_or(true, |n| *n == '\n' || n.is_uppercase()) {
+        if c == '\n' && cs.get(i + 1).is_none_or(|n| *n == '\n' || n.is_uppercase()) {
             // Paragraf ya da madde sonu
             push(&mut out, &mut cur);
             continue;

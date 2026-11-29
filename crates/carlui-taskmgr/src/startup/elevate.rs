@@ -60,7 +60,7 @@ pub fn quote(s: &str) -> String {
         match c {
             '\\' => slashes += 1,
             '"' => {
-                out.extend(std::iter::repeat('\\').take(slashes * 2 + 1));
+                out.extend(std::iter::repeat_n('\\', slashes * 2 + 1));
                 out.push('"');
                 slashes = 0;
                 continue;
@@ -68,12 +68,12 @@ pub fn quote(s: &str) -> String {
             _ => {}
         }
         if c != '\\' {
-            out.extend(std::iter::repeat('\\').take(slashes));
+            out.extend(std::iter::repeat_n('\\', slashes));
             slashes = 0;
             out.push(c);
         }
     }
-    out.extend(std::iter::repeat('\\').take(slashes * 2));
+    out.extend(std::iter::repeat_n('\\', slashes * 2));
     out.push('"');
     out
 }

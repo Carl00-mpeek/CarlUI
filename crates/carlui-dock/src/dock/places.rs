@@ -62,7 +62,7 @@ fn recent_files(dir: &std::path::Path, by_created: bool) -> Vec<PathBuf> {
             Some((t.ok()?, p))
         })
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|a| std::cmp::Reverse(a.0));
     v.into_iter().take(MAX).map(|(_, p)| p).collect()
 }
 

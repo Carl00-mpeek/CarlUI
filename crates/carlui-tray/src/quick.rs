@@ -80,6 +80,23 @@ pub fn to_wireless(r: Radios, notify: isize, msg: u32) {
     });
 }
 
+/// Radyoyu açar/kapatır, bitince durumu yeniden okuyup bildirir.
+pub fn set_radio(bluetooth: bool, on: bool, notify: isize, msg: u32) {
+    std::thread::spawn(move || {
+        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        carlui_core::quick::set_radio(bluetooth, on);
+        query_radios(notify, msg);
+    });
+}
+
+/// Parlaklığı arka planda okur; wParam = 0..1000 (yoksa usize::MAX).
+pub fn query_brightness(notify: isize, msg: u32) {
+    std::thread::spawn(move || {
+        let v = carlui_core::quick::brightness_get().map(|b| (b * 1000.0) as usize).unwrap_or(usize::MAX);
+        post(notify, msg, v);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,21 +122,4 @@ mod tests {
         assert!(!Radios { wifi: Some(true), bluetooth: None, wired: true }.ethernet_shown());
         assert!(!Radios { wifi: None, bluetooth: None, wired: false }.ethernet_shown());
     }
-}
-
-/// Radyoyu açar/kapatır, bitince durumu yeniden okuyup bildirir.
-pub fn set_radio(bluetooth: bool, on: bool, notify: isize, msg: u32) {
-    std::thread::spawn(move || {
-        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-        carlui_core::quick::set_radio(bluetooth, on);
-        query_radios(notify, msg);
-    });
-}
-
-/// Parlaklığı arka planda okur; wParam = 0..1000 (yoksa usize::MAX).
-pub fn query_brightness(notify: isize, msg: u32) {
-    std::thread::spawn(move || {
-        let v = carlui_core::quick::brightness_get().map(|b| (b * 1000.0) as usize).unwrap_or(usize::MAX);
-        post(notify, msg, v);
-    });
 }

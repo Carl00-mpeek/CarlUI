@@ -365,11 +365,10 @@ impl Host {
                 if n.flags & NIF_TIP != 0 && has(std::mem::offset_of!(NotifyIconData32, tip) + 2) {
                     icon.tip = wstr(&n.tip);
                 }
-                if n.flags & NIF_STATE != 0 && has(std::mem::offset_of!(NotifyIconData32, state_mask) + 4) {
-                    if n.state_mask & NIS_HIDDEN != 0 {
+                if n.flags & NIF_STATE != 0 && has(std::mem::offset_of!(NotifyIconData32, state_mask) + 4)
+                    && n.state_mask & NIS_HIDDEN != 0 {
                         icon.hidden = n.state & NIS_HIDDEN != 0;
                     }
-                }
                 if icon.name.is_empty() || n.flags & NIF_TIP != 0 {
                     icon.name = short_name(exe_description(icon.pid), &icon.tip);
                 }

@@ -350,7 +350,7 @@ impl Brain {
 
     fn glide(&mut self, dt: f32, lo: f32, hi: f32) {
         // Bakış yalnızca baş helezondan çıkmışken (boyun düz izde kalkar).
-        let free = self.track.wrap.map_or(true, |w| self.head > w.at + w.arc() + path::NECK as f32 * STEP);
+        let free = self.track.wrap.is_none_or(|w| self.head > w.at + w.arc() + path::NECK as f32 * STEP);
         let looking = self.look.is_some() && free;
         let target = if looking { 1.0 } else { 0.0 };
         let rate = 3.0 * dt;

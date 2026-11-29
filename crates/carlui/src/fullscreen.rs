@@ -122,7 +122,7 @@ fn owns_display() -> bool {
         let dev = windows::core::PCWSTR(mi.szDevice.as_ptr());
         let mode = |which| {
             let mut d = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
-            EnumDisplaySettingsW(dev, which, &mut d).as_bool().then(|| (d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency))
+            EnumDisplaySettingsW(dev, which, &mut d).as_bool().then_some((d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency))
         };
         matches!((mode(ENUM_CURRENT_SETTINGS), mode(ENUM_REGISTRY_SETTINGS)), (Some(now), Some(desk)) if now != desk)
     }

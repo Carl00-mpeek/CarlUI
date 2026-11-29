@@ -35,35 +35,6 @@ fn cut_middle(s: &str, keep: usize) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::cut_middle;
-
-    #[test]
-    fn short_and_exact_unchanged() {
-        assert_eq!(cut_middle("abc", 10), "abc");
-        assert_eq!(cut_middle("abcdefghij", 10), "abcdefghij");
-        assert_eq!(cut_middle("", 0), "");
-    }
-
-    #[test]
-    fn long_ascii() {
-        assert_eq!(cut_middle("0123456789ABCDEFGHIJ", 10), "0123…EFGHIJ");
-    }
-
-    #[test]
-    fn turkish_chars_no_panic() {
-        let s = "ğüşıöç".repeat(10);
-        for keep in 0..70 {
-            let r = cut_middle(&s, keep);
-            if keep < 60 {
-                assert_eq!(r.chars().count(), keep + 1);
-            }
-        }
-        assert_eq!(cut_middle("ğüşıöçğüşıöç", 5), "ğü…ıöç");
-    }
-}
-
 fn date(d: &str) -> String {
     match (d.get(..4), d.get(4..6), d.get(6..8)) {
         (Some(y), Some(m), Some(g)) => format!("{g}.{m}.{y}"),
@@ -225,5 +196,34 @@ impl Ui {
         } else {
             p.button(R::new(x, by, cw, 38.0), Some('\u{E74D}'), t!("Kaldır", "Uninstall"), A::Uninstall, true, true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut_middle;
+
+    #[test]
+    fn short_and_exact_unchanged() {
+        assert_eq!(cut_middle("abc", 10), "abc");
+        assert_eq!(cut_middle("abcdefghij", 10), "abcdefghij");
+        assert_eq!(cut_middle("", 0), "");
+    }
+
+    #[test]
+    fn long_ascii() {
+        assert_eq!(cut_middle("0123456789ABCDEFGHIJ", 10), "0123…EFGHIJ");
+    }
+
+    #[test]
+    fn turkish_chars_no_panic() {
+        let s = "ğüşıöç".repeat(10);
+        for keep in 0..70 {
+            let r = cut_middle(&s, keep);
+            if keep < 60 {
+                assert_eq!(r.chars().count(), keep + 1);
+            }
+        }
+        assert_eq!(cut_middle("ğüşıöçğüşıöç", 5), "ğü…ıöç");
     }
 }

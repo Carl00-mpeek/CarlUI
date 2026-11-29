@@ -6,7 +6,7 @@
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// Kendi gönderdiğimiz tuşların işareti; kanca bunları saymaz.
-pub const MARK: usize = 0xC417_E8;
+pub const MARK: usize = 0x00C4_17E8;
 
 fn vk(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT {

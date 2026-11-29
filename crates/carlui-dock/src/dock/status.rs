@@ -81,7 +81,7 @@ static BT_AT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 fn bt_state() -> Option<bool> {
     use std::sync::atomic::Ordering::Relaxed;
     if let Ok(mut at) = BT_AT.lock() {
-        if at.map_or(true, |t| t.elapsed() >= Duration::from_secs(5)) {
+        if at.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             *at = Some(Instant::now());
             std::thread::spawn(|| {
                 let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };

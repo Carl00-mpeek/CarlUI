@@ -12,3 +12,6 @@ carlui-launcher = { path = "../carlui-launcher" }
 serde.workspace = true
 serde_json.workspace = true
 windows.workspace = true
+
+[lints]
+workspace = true

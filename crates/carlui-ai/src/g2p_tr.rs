@@ -107,7 +107,7 @@ pub fn normalize(text: &str) -> String {
                     int.push(cs[j]);
                     j += 1;
                 }
-                if j + 3 < cs.len() + 1 && j < cs.len() && cs[j] == '.' && cs[j + 1..].iter().take(3).filter(|c| c.is_ascii_digit()).count() == 3 && cs.get(j + 4).map_or(true, |c| !c.is_ascii_digit()) {
+                if j + 3 < cs.len() + 1 && j < cs.len() && cs[j] == '.' && cs[j + 1..].iter().take(3).filter(|c| c.is_ascii_digit()).count() == 3 && cs.get(j + 4).is_none_or(|c| !c.is_ascii_digit()) {
                     j += 1;
                     continue;
                 }
@@ -125,7 +125,7 @@ pub fn normalize(text: &str) -> String {
                 words.push_str(&if frac.starts_with('0') { frac.chars().map(|d| number(d.to_digit(10).unwrap() as u64)).collect::<Vec<_>>().join(" ") } else { frac.parse::<u64>().map(number).unwrap_or_default() });
             }
             // Saat: 14:30 → "on dört otuz", 09:05 → "dokuz sıfır beş"
-            if j + 2 < cs.len() && cs[j] == ':' && cs[j + 1].is_ascii_digit() && cs[j + 2].is_ascii_digit() && cs.get(j + 3).map_or(true, |c| !c.is_ascii_digit()) {
+            if j + 2 < cs.len() && cs[j] == ':' && cs[j + 1].is_ascii_digit() && cs[j + 2].is_ascii_digit() && cs.get(j + 3).is_none_or(|c| !c.is_ascii_digit()) {
                 let m = cs[j + 1].to_digit(10).unwrap() * 10 + cs[j + 2].to_digit(10).unwrap();
                 if m > 0 {
                     words.push(' ');
@@ -139,7 +139,7 @@ pub fn normalize(text: &str) -> String {
             out.push(' ');
             out.push_str(&words);
             // 14'te, 2026'da: ek sayıya bitişik okunur.
-            if matches!(cs.get(j), Some('\'') | Some('’')) && cs.get(j + 1).map_or(false, |c| c.is_alphabetic()) {
+            if matches!(cs.get(j), Some('\'') | Some('’')) && cs.get(j + 1).is_some_and(|c| c.is_alphabetic()) {
                 j += 1;
             } else {
                 out.push(' ');
@@ -157,7 +157,7 @@ pub fn normalize(text: &str) -> String {
             let n = core.chars().count();
             let has_vowel = lower(&core).chars().any(|c| VOWELS.contains(c));
             // TBMM, AB, PTT: harf harf okunur (TÜRKİYE gibi başlıklar değil)
-            if n >= 2 && n <= 4 && core.chars().all(|c| c.is_uppercase()) && (!has_vowel || n <= 3) {
+            if (2..=4).contains(&n) && core.chars().all(|c| c.is_uppercase()) && (!has_vowel || n <= 3) {
                 let spelled: Vec<&str> = lower(&core).chars().map(letter_name).collect();
                 out.push_str(&spelled.join(" "));
                 out.push_str(&lower(&w[core.len()..]).replace(['\'', '’'], ""));
@@ -246,10 +246,10 @@ fn word_ipa(w: &str) -> String {
         }
         cs[..i].iter().rev().find(|c| is_v(**c)).copied().or_else(|| cs[i..].iter().find(|c| is_v(**c)).copied())
     };
-    let front = |i: usize| near(i).map_or(false, |v| FRONT.contains(v));
+    let front = |i: usize| near(i).is_some_and(|v| FRONT.contains(v));
     // k/g yalnızca ardından ince ünlü gelince incelir; hece sonunda kalın kalır
     // (yoksa "örnek" "örneş" gibi duyuluyor).
-    let front_next = |i: usize| cs.get(i + 1).map_or(false, |c| FRONT.contains(*c));
+    let front_next = |i: usize| cs.get(i + 1).is_some_and(|c| FRONT.contains(*c));
     let vowel_count = cs.iter().filter(|c| is_v(**c)).count();
     let stressed = if vowel_count == 0 { usize::MAX } else { stress_exception(w).filter(|&k| k < vowel_count).unwrap_or(vowel_count - 1) };
     let mut out = String::new();
@@ -292,7 +292,7 @@ fn word_ipa(w: &str) -> String {
             }
             'ğ' => {
                 let prev_v = i > 0 && is_v(cs[i - 1]);
-                let next_v = cs.get(i + 1).map_or(false, |c| is_v(*c));
+                let next_v = cs.get(i + 1).is_some_and(|c| is_v(*c));
                 if !prev_v {
                     ""
                 } else if !next_v {

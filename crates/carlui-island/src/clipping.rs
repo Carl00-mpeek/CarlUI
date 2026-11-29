@@ -650,7 +650,7 @@ pub(crate) fn window_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
         match msg {
             WM_CLIPBOARDUPDATE => {
                 with_app(|a| a.on_clipboard_update());
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             WM_APP_CLIP => {
                 with_app(|a| {
@@ -659,24 +659,24 @@ pub(crate) fn window_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                         a.refresh_clip();
                     }
                 });
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             WM_CARLUI_SEARCH if wp.0 == 1 => {
                 with_app(|a| a.toggle_clip());
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             WM_HOTKEY if wp.0 as i32 == HOTKEY_CLIP => {
                 with_app(|a| if searching::game_in_front() { a.hotkey_in_game(lp) } else { a.toggle_clip() });
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             editor::WM_APP_EDIT_DONE => {
                 with_app(|a| a.edit_done());
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             WM_TIMER if wp.0 == TIMER_PASTE => {
                 let _ = KillTimer(hwnd, TIMER_PASTE);
                 write::paste();
-                return Some(LRESULT(0));
+                Some(LRESULT(0))
             }
             _ => None,
         }

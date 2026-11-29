@@ -27,7 +27,7 @@ pub fn exe_of(cmd: &str) -> String {
 /// Hizmetin çalıştırdığı dosya. Sürücüler ve okunamayanlar `None`.
 pub fn image(name: &str) -> Option<String> {
     let k = Key::open(&format!(r"{SERVICES}\{name}"))?;
-    if k.dword("Type").map_or(true, |t| t & WIN32_SERVICE == 0) {
+    if k.dword("Type").is_none_or(|t| t & WIN32_SERVICE == 0) {
         return None;
     }
     k.string("ImagePath").map(|p| exe_of(&p))
@@ -75,7 +75,7 @@ fn running(name: &str) -> bool {
 fn blob_text(b: &[u8]) -> String {
     let mut text = String::new();
     for off in [0, 1] {
-        let units: Vec<u16> = b.get(off..).unwrap_or(&[]).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = b.get(off..).unwrap_or(&[]).as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         text.extend(char::decode_utf16(units).map(|c| c.ok().filter(|c| !c.is_control()).unwrap_or('\n')));
         text.push('\n');
     }

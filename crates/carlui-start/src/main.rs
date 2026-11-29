@@ -162,11 +162,7 @@ impl App {
 
     fn go(&mut self, v: View) {
         // İçeri girerken (klasör, ekleme listesi) sağdan, geri dönerken soldan gelir.
-        let deeper = match (self.view, v) {
-            (View::Home, _) => true,
-            (View::Folder(_), View::Add(_)) => true,
-            _ => false,
-        };
+        let deeper = matches!((self.view, v), (View::Home, _) | (View::Folder(_), View::Add(_)));
         if self.view != v {
             self.trans = Some((Instant::now(), if deeper { 1.0 } else { -1.0 }));
             self.kick();

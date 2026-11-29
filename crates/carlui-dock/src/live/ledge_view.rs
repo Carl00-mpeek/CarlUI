@@ -825,7 +825,7 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
             let mut k = (a / step).ceil() as i32;
             while (k as f32) * step < b - 4.0 * s {
                 let hsh = hash(seed, k as u32);
-                if hsh % 3 == 0 {
+                if hsh.is_multiple_of(3) {
                     let x = k as f32 * step + (hsh >> 8) as f32 % step * 0.5;
                     let y = ha + 1.6 * s + ((hsh >> 16) % 3) as f32 * 0.6 * s;
                     let r = (1.0 + ((hsh >> 20) % 3) as f32 * 0.3) * s;
@@ -888,11 +888,11 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
                     let gx = cx - x0 + ((r % 100) as f32 / 100.0 - 0.5) * l.col_w;
                     let gy = ha + 0.5 * s - hi * ((r >> 8) % 100) as f32 / 100.0;
                     let gr = (0.35 + ((r >> 16) % 46) as f32 / 100.0) * s;
-                    let b = if (r >> 24) % 3 == 0 { &grain_dark } else { &grain_lite };
+                    let b = if (r >> 24).is_multiple_of(3) { &grain_dark } else { &grain_lite };
                     dc.FillEllipse(&D2D1_ELLIPSE { point: pt(gx, gy.max(ha + 0.5 * s - hi + gr)), radiusX: gr, radiusY: gr }, b);
                 }
             }
-            if cx < sa + 2.0 * s || cx > sb - 2.0 * s || hi < 2.0 * s || hash(seed, i as u32) % 9 != 0 {
+            if cx < sa + 2.0 * s || cx > sb - 2.0 * s || hi < 2.0 * s || !hash(seed, i as u32).is_multiple_of(9) {
                 continue;
             }
             let y = ha + 0.5 * s - l.h[i] + 1.2 * s;

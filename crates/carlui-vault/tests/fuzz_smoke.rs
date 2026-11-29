@@ -129,7 +129,7 @@ fn import_files() {
 #[test]
 fn deep_json_does_not_overflow_stack() {
     // serde_json'un iç içelik sınırı (128) yığını korur; bu bir gerileme denetimi.
-    for open in [b'[', b'{'] {
+    for open in *b"[{" {
         let mut d = vec![open; 100_000];
         if open == b'{' {
             d = b"{\"a\":".repeat(50_000);

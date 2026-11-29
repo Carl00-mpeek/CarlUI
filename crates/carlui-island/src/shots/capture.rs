@@ -71,7 +71,7 @@ pub fn monitor_at(pt: POINT) -> Option<Frame> {
 
 /// Kare tamamen siyah mı? (seyrek örnekleme yeter)
 fn is_black(f: &Frame) -> bool {
-    f.px.chunks_exact(4).step_by(997).all(|p| p[0] < 6 && p[1] < 6 && p[2] < 6)
+    f.px.as_chunks::<4>().0.iter().step_by(997).all(|p| p[0] < 6 && p[1] < 6 && p[2] < 6)
 }
 
 /// Karenin bir monitöre düşen kısmı tamamen siyah mı?
@@ -154,7 +154,7 @@ fn duplicate(mon: HMONITOR, rect: RECT) -> Option<Frame> {
                     px[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(src);
                 }
                 ctx.Unmap(&staging, 0);
-                for p in px.chunks_exact_mut(4) {
+                for p in px.as_chunks_mut::<4>().0 {
                     p[3] = 255;
                 }
                 // Döndürülmüş ekranlarda GDI'ye bırak (piksel düzeni farklı).
@@ -189,7 +189,7 @@ fn gdi(r: RECT) -> Option<Frame> {
         if n == 0 {
             return None;
         }
-        for p in px.chunks_exact_mut(4) {
+        for p in px.as_chunks_mut::<4>().0 {
             p[3] = 255;
         }
         Some(Frame { w: w as u32, h: h as u32, px, rect: r, monitors: Vec::new() })

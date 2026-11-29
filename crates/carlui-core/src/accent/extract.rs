@@ -46,7 +46,7 @@ pub fn from_pixels(bgra: &[u8], w: u32, h: u32) -> Option<u32> {
     let n = (w as usize * h as usize).min(bgra.len() / 4);
     let mut bins = [Bin::default(); 12];
     let mut total = 0.0f32;
-    for p in bgra[..n * 4].chunks_exact(4) {
+    for p in bgra[..n * 4].as_chunks::<4>().0 {
         // Duvar kâğıdı opaktır; saydam pikseller (bozuk veri) sayılmaz.
         if p[3] < 128 {
             continue;

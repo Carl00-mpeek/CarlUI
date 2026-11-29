@@ -47,7 +47,7 @@ impl Buffer {
             if k[0].is_alphanumeric() && self.chars.len() > n && self.chars[self.chars.len() - n - 1].is_alphanumeric() {
                 continue;
             }
-            if best.map_or(true, |(_, l)| n > l) {
+            if best.is_none_or(|(_, l)| n > l) {
                 best = Some((i, n));
             }
         }

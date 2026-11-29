@@ -88,7 +88,7 @@ impl Sampler {
         self.ram = ram::read();
         self.ram_hist.push(self.ram.percent());
         self.ticks += 1;
-        if self.ticks % 10 == 0 {
+        if self.ticks.is_multiple_of(10) {
             self.disks = disk::list();
         }
         self.meter.update(&mut self.disks);
@@ -112,7 +112,7 @@ impl Sampler {
 /// Grafiğin üstündeki süre yazısı ("60 saniye", "5 dakika").
 pub fn span_label() -> String {
     let n = len();
-    if n % 60 == 0 && n >= 120 {
+    if n.is_multiple_of(60) && n >= 120 {
         t!(format!("{} dakika", n / 60), format!("{} minutes", n / 60))
     } else {
         t!(format!("{n} saniye"), format!("{n} seconds"))

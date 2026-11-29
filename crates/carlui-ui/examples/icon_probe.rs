@@ -21,7 +21,7 @@ fn main() -> Result<()> {
                 }
                 // ilk ve son sütunda opak piksel var mı? (kesik ikon belirtisi)
                 let w = bm.bmWidth as usize;
-                let edge = px.chunks(w.max(1)).filter(|r| r.first().map_or(false, |p| p[3] > 0) || r.last().map_or(false, |p| p[3] > 0)).count();
+                let edge = px.chunks(w.max(1)).filter(|r| r.first().is_some_and(|p| p[3] > 0) || r.last().is_some_and(|p| p[3] > 0)).count();
                 println!("{path} req={req} -> {}x{} bpp={} height_sign={} alpha0/mid/255={:?} premul_ihlal={} kenar_dolu_satir={}",
                     bm.bmWidth, bm.bmHeight, bm.bmBitsPixel, bm.bmHeight.signum(), hist, premul_violations, edge);
                 let _ = DeleteObject(hbmp);

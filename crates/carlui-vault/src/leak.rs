@@ -101,7 +101,7 @@ pub fn check_with(list: Vec<Candidate>, mut get: impl FnMut(&str) -> Option<Stri
             None => r.failed += 1,
         }
     }
-    r.found.sort_by(|a, b| b.count.cmp(&a.count));
+    r.found.sort_by_key(|a| std::cmp::Reverse(a.count));
     r
 }
 

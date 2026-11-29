@@ -50,7 +50,7 @@ fn dominant_color(gfx: &Gfx, bytes: &[u8]) -> Option<(f32, f32, f32)> {
     }
     let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 12]; // ağırlık, ton x, ton y, s
     let mut total = 0.0;
-    for p in px.chunks_exact(4) {
+    for p in px.as_chunks::<4>().0 {
         let a = p[3] as f32 / 255.0;
         if a < 0.5 {
             continue;

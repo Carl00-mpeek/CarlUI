@@ -35,7 +35,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     stat(p, cards[3], t!("Ayrılmış", "Committed"), &format!("{} / {}", bytes(r.commit), bytes(r.commit_limit)), &format!("{} {}", carlui_core::lang::pct(cp), t!("(sayfa dosyası dahil)", "(incl. page file)")), None);
     let cards = stat_row(area, br.bottom() + 106.0, 2, 82.0);
     let mut top: Vec<&crate::procs::Row> = app.procs.rows.iter().collect();
-    top.sort_by(|a, b| b.mem.cmp(&a.mem));
+    top.sort_by_key(|a| std::cmp::Reverse(a.mem));
     let names: Vec<String> = top.iter().take(3).map(|r| format!("{} {}", r.name, bytes(r.mem as f64))).collect();
     stat(p, cards[0], t!("En çok kullanan", "Top user"), top.first().map(|r| r.name.as_str()).unwrap_or("—"), &names.join(" · "), None);
     let all: u64 = app.procs.rows.iter().map(|r| r.mem).sum();

@@ -34,6 +34,15 @@ pub fn wired_up() -> bool {
     }
 }
 
+/// Kablosuz ağ seçimini açar: Wi-Fi kartı varsa Windows'un ağ listesi, yoksa
+/// (seçilecek ağ olmadığından) ağ durumu sayfası.
+pub fn open_networks(wifi_present: bool) {
+    let uri = if wifi_present { "ms-availablenetworks:" } else { "ms-settings:network-status" };
+    unsafe {
+        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(uri), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Elle çalıştırılır: `cargo test -p carlui-core wired -- --ignored --nocapture`.
@@ -41,14 +50,5 @@ mod tests {
     #[ignore]
     fn wired_now() {
         println!("kablolu bağlı: {}", super::wired_up());
-    }
-}
-
-/// Kablosuz ağ seçimini açar: Wi-Fi kartı varsa Windows'un ağ listesi, yoksa
-/// (seçilecek ağ olmadığından) ağ durumu sayfası.
-pub fn open_networks(wifi_present: bool) {
-    let uri = if wifi_present { "ms-availablenetworks:" } else { "ms-settings:network-status" };
-    unsafe {
-        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(uri), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     }
 }

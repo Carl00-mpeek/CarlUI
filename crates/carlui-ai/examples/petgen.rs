@@ -66,7 +66,7 @@ fn main() {
     let never = AtomicBool::new(false);
     let t = std::time::Instant::now();
     let mut img = petgen::wic::load(&photo, petgen::PHOTO_MAX_SIDE).unwrap();
-    let cut = if img.bgra.chunks_exact(4).any(|p| p[3] < 250) {
+    let cut = if img.bgra.as_chunks::<4>().0.iter().any(|p| p[3] < 250) {
         if let Some(cw) = val("--crop") {
             // Şeridin ilk karesi.
             let cw = cw.min(img.w);

@@ -477,7 +477,7 @@ impl Island {
                 kids.InsertAtTop(&l)?;
             }
             if v.confirm_delete {
-                self.delete_confirm(gfx, &kids, px0 + pw - 6.0 * s, by + ph + 2.0 * s)?;
+                self.delete_confirm(gfx, kids, px0 + pw - 6.0 * s, by + ph + 2.0 * s)?;
             }
             self.hits.push((Hit::Preview, RECT { left: vx as i32, top: vy as i32, right: (vx + vw) as i32, bottom: (vy + vh) as i32 }));
         }

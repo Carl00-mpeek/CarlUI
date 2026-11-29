@@ -155,7 +155,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
                 None => (carlui_ai::hw::summary(m), None),
             };
             let about = m.about();
-            let r = f.row_lines(p, &label, &about, &[(&desc, color), (&extra, extra_color)], ctrl);
+            let r = f.row_lines(p, &label, about, &[(&desc, color), (&extra, extra_color)], ctrl);
             let y = r.y + (r.h - 32.0) / 2.0;
             let x = r.right() - 16.0 - 112.0;
             let bx = R::new(x, y, 112.0, 32.0);

@@ -17,7 +17,7 @@ impl RecordConfig {
         if !self.folder.trim().is_empty() {
             return std::path::PathBuf::from(self.folder.trim());
         }
-        crate::win::videos_dir().unwrap_or_else(|| crate::paths::data_dir()).join("CarlUI")
+        crate::win::videos_dir().unwrap_or_else(crate::paths::data_dir).join("CarlUI")
     }
 }
 

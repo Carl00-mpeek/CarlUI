@@ -89,7 +89,7 @@ fn build(l: &Links, prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
     // Tam ad (en uzun eşleşme önce): "wp demhat yılmaz selam".
     let normed: Vec<(String, &String, &String)> = contacts.iter().map(|(n, p)| (norm(n), n, p)).collect();
     for k in (1..=words.len().min(4)).rev() {
-        let cand = norm(&words[..k].join(" ").trim_start_matches('@').to_string());
+        let cand = norm(words[..k].join(" ").trim_start_matches('@'));
         if let Some((_, n, p)) = normed.iter().find(|(nn, ..)| *nn == cand) {
             let mut it = chat_item(l, n, p, &msg_after(k));
             it.complete = format!("{prefix}{n} ");

@@ -24,7 +24,7 @@ pub(super) fn pet(app: &Welcome, p: &mut W, r: R) {
     for (i, id) in ids.iter().enumerate() {
         let c = cell(i);
         let selected = *id == main;
-        card(app, p, c, selected, Go::Pet(*id));
+        card(app, p, c, selected, Go::Pet(id));
         let art = R::new(c.x + 6.0, c.y + 8.0, c.w - 12.0, 48.0);
         if id.is_empty() {
             p.glyph('\u{E711}', art, 18.0, TEXT, 0.4);
@@ -59,7 +59,7 @@ pub(super) fn pet(app: &Welcome, p: &mut W, r: R) {
 
     if let Some(vars) = choices::variants(pet) {
         label(p, y, t!("Renk", "Color"));
-        let items: Vec<(&str, Go)> = vars.iter().map(|(id, name)| (*name, Go::PetColor(*id))).collect();
+        let items: Vec<(&str, Go)> = vars.iter().map(|(id, name)| (*name, Go::PetColor(id))).collect();
         let sel = vars.iter().position(|(id, _)| *id == pet).unwrap_or(usize::MAX);
         p.segments(R::new(r.x + LABEL_W, y, (r.w - LABEL_W).min(440.0), ROW_H), &items, sel);
         y += ROW_H + 12.0;

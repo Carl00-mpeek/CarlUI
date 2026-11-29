@@ -52,6 +52,9 @@ struct Nvml {
 unsafe impl Send for Nvml {}
 unsafe impl Sync for Nvml {}
 
+// Hedef tür her `f!` kullanımında yazılı (değişkenin ya da `Nvml` alanının
+// türü); makronun içine tek bir tür yazılamıyor.
+#[allow(clippy::missing_transmute_annotations)]
 fn load() -> Option<Nvml> {
     unsafe {
         let lib = LoadLibraryW(w!("nvml.dll")).ok()?;

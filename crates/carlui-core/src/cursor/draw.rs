@@ -183,7 +183,7 @@ impl Renderer {
             rt.EndDraw(None, None)?;
             let mut px = vec![0u8; (n * n * 4) as usize];
             target.CopyPixels(std::ptr::null(), n * 4, &mut px)?;
-            Ok(px.chunks_exact(4).map(|p| [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0, p[3] as f32 / 255.0]).collect())
+            Ok(px.as_chunks::<4>().0.iter().map(|p| [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0, p[3] as f32 / 255.0]).collect())
         }
     }
 

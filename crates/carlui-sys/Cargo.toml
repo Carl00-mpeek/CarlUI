@@ -8,3 +8,6 @@ authors.workspace = true
 [dependencies]
 carlui-core.workspace = true
 windows.workspace = true
+
+[lints]
+workspace = true

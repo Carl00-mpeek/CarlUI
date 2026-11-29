@@ -10,7 +10,7 @@ fn main() {
     println!("açıldı {:?}", t.elapsed());
     for s in &a[2..] {
         let t = std::time::Instant::now();
-        let out = m.translate(&s.replace("\n", "\n"), &never, &|_| {}).unwrap();
+        let out = m.translate(&s.replace("\\n", "\n"), &never, &|_| {}).unwrap();
         println!("{:?}\n→ {out}\n", t.elapsed());
     }
 }

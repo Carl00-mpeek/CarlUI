@@ -318,7 +318,7 @@ fn gif(f: &IWICImagingFactory, path: &Path) -> Option<Pixels> {
                 let src = &px[y * w as usize * 4..][..rw * 4];
                 let dst = &mut canvas[((y0 + y) * cwu + x0) * 4..][..rw * 4];
                 // GIF saydamlığı ikili: saydam olmayan pikseli yaz.
-                for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.chunks_exact(4)) {
                     if s[3] != 0 {
                         d.copy_from_slice(s);
                     }

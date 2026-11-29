@@ -117,8 +117,8 @@ impl Viewer {
                     ShellExecuteW(HWND::default(), w!("open"), w!("explorer.exe"), &HSTRING::from(format!("/select,\"{}\"", p.display())), PCWSTR::null(), SW_SHOWNORMAL);
                 }
                 1 => {
-                    let mut info = OPENASINFO { pcszFile: PCWSTR(ps.as_ptr()), oaifInFlags: OAIF_EXEC | OAIF_ALLOW_REGISTRATION, ..Default::default() };
-                    let _ = SHOpenWithDialog(self.hwnd, &mut info);
+                    let info = OPENASINFO { pcszFile: PCWSTR(ps.as_ptr()), oaifInFlags: OAIF_EXEC | OAIF_ALLOW_REGISTRATION, ..Default::default() };
+                    let _ = SHOpenWithDialog(self.hwnd, &info);
                 }
                 2 => {
                     ShellExecuteW(self.hwnd, w!("print"), &ps, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);

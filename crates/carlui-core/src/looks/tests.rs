@@ -96,7 +96,7 @@ fn builtins_are_distinct_and_valid() {
             assert_eq!(matches(y, &c), i == j, "{} / {}", x.name, y.name);
         }
     }
-    assert_eq!(builtin::by_id("taskbar").unwrap().dock.taskbar, true);
+    assert!(builtin::by_id("taskbar").unwrap().dock.taskbar);
     assert!(builtin::by_id("yok").is_none());
 }
 

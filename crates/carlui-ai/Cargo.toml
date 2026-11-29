@@ -12,3 +12,6 @@ miniz_oxide = "0.9.1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml", "api-24"] }
 serde_json.workspace = true
 windows.workspace = true
+
+[lints]
+workspace = true

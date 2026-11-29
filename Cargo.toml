@@ -121,3 +121,23 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# CI clippy'yi `-D warnings` ile çalıştırır. Aşağıdakiler bilinçli tercih ya
+# da bu kod tabanında yanlış alarm veren biçem kuralları.
+[workspace.lints.clippy]
+# Win32 / Direct2D çağrıları doğal olarak çok parametreli ve uzun türlü.
+too_many_arguments = "allow"
+type_complexity = "allow"
+# Türkçe belge yorumlarındaki madde devamları.
+doc_lazy_continuation = "allow"
+# `chunks_exact(4)` piksel döngülerinde daha okunur.
+chunks_exact_to_as_chunks = "allow"
+# Piksel/ızgara döngülerinde indeks bilinçli.
+needless_range_loop = "allow"
+large_enum_variant = "allow"
+field_reassign_with_default = "allow"
+len_without_is_empty = "allow"
+# `!(x > 0.0)` NaN'ı da yakalamak için bilinçli.
+neg_cmp_op_on_partial_ord = "allow"
+# Arka plan iş parçacıklarındaki `for n in 0..` sayaçlı sonsuz döngüler.
+for_unbounded_range = "allow"

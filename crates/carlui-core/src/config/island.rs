@@ -42,7 +42,7 @@ pub enum HourFormat {
 impl HourFormat {
     /// Saat ve dakikayı bu biçimde yazar.
     pub fn time(self, h: u16, m: u16) -> String {
-        let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+        let h12 = if h.is_multiple_of(12) { 12 } else { h % 12 };
         match self {
             Self::H24 => format!("{h:02}:{m:02}"),
             Self::H12 => format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" }),

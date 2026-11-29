@@ -15,3 +15,6 @@ serde_json.workspace = true
 [dependencies.windows]
 workspace = true
 features = ["Management_Deployment"]
+
+[lints]
+workspace = true

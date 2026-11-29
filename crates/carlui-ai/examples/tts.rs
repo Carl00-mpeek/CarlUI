@@ -15,7 +15,7 @@ fn main() {
         let out = v.synth(&s, speed).unwrap();
         println!("  {:.1} sn ses, {:?}", out.len() as f32 / v.rate as f32, t.elapsed());
         pcm.extend(out);
-        pcm.extend(std::iter::repeat(0.0).take(v.rate as usize / 5));
+        pcm.extend(std::iter::repeat_n(0.0, v.rate as usize / 5));
     }
     std::fs::write(&a[3], carlui_ai::tts::wav(&pcm, v.rate)).unwrap();
 }

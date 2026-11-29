@@ -218,7 +218,7 @@ impl Msr {
 
     fn decode(&self, v: u64) -> Option<f32> {
         // Bit 31: okuma geçerli; 22:16 TjMax'a uzaklık.
-        (v & (1 << 31) != 0).then(|| self.tjmax - ((v >> 16) & 0x7F) as f32)
+        (v & (1 << 31) != 0).then_some(self.tjmax - ((v >> 16) & 0x7F) as f32)
     }
 
     pub fn read(&self) -> Option<Temps> {

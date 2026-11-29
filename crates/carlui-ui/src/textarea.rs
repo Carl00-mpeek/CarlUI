@@ -363,7 +363,7 @@ impl TextArea {
         let (s, e) = self.lines[k];
         let (mut lo, mut hi) = (s, e);
         while lo < hi {
-            let mid = (lo + hi + 1) / 2;
+            let mid = (lo + hi).div_ceil(2);
             let w = self.measure(&self.line_str(k, mid), SIZE, false);
             let cw = self.measure(&self.text[mid - 1].to_string(), SIZE, false);
             if w - cw / 2.0 <= x {

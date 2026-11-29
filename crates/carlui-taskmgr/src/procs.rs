@@ -60,8 +60,8 @@ impl Procs {
             let path = match self.paths.get(&key) {
                 Some(s) => s.clone(),
                 None => {
-                    let s = if p.pid <= 4 { String::new() } else { process::exe_path(p.pid) };
-                    s
+                    
+                    if p.pid <= 4 { String::new() } else { process::exe_path(p.pid) }
                 }
             };
             live.insert(key, path.clone());

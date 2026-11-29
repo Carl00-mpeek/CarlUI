@@ -238,7 +238,7 @@ mod tests {
         let d = dir("expand");
         std::fs::write(d.join("a.txt"), "a").unwrap();
         std::fs::write(d.join("alt").join("b.txt"), "b").unwrap();
-        let (files, full) = expand(&[d.clone()], &AtomicBool::new(false));
+        let (files, full) = expand(std::slice::from_ref(&d), &AtomicBool::new(false));
         assert_eq!(files.len(), 2);
         assert!(!full);
         let _ = std::fs::remove_dir_all(&d);
@@ -274,7 +274,7 @@ mod tests {
             .unwrap();
         let mut found = Vec::new();
         for _ in 0..100 {
-            found = find(&[f.clone()]).unwrap();
+            found = find(std::slice::from_ref(&f)).unwrap();
             if !found.is_empty() {
                 break;
             }
@@ -287,7 +287,7 @@ mod tests {
         let _ = child.wait();
         let mut left = found;
         for _ in 0..100 {
-            left = find(&[f.clone()]).unwrap();
+            left = find(std::slice::from_ref(&f)).unwrap();
             if left.is_empty() {
                 break;
             }
@@ -303,7 +303,7 @@ mod tests {
         let f = d.join("k.bin");
         std::fs::write(&f, "x").unwrap();
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
-        assert_eq!(find(&[f.clone()]).unwrap(), Vec::new());
+        assert_eq!(find(std::slice::from_ref(&f)).unwrap(), Vec::new());
         drop(held);
         assert_eq!(find(&[f]).unwrap(), Vec::new());
         let _ = std::fs::remove_dir_all(&d);

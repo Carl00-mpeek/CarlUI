@@ -11,7 +11,7 @@ fn main() {
     let mut pcm = Vec::new();
     for _ in 0..rep {
         pcm.extend_from_slice(&one);
-        pcm.extend(std::iter::repeat(0.0).take(16000));
+        pcm.extend(std::iter::repeat_n(0.0, 16000));
     }
     let lang = a.get(3).filter(|s| !s.starts_with("--")).map(|s| s.as_str());
     let ts = a.iter().any(|s| s == "--ts");

@@ -109,7 +109,7 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
 
     if purge {
         rep.step(t!("Ayarlar ve veriler kaldırılıyor", "Removing settings and data"), 0.9);
-        let data: Vec<PathBuf> = ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var_os(v)).map(|p| PathBuf::from(p).join("CarlUI")).collect();
+        let data: Vec<PathBuf> = ["APPDATA", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(|p| PathBuf::from(p).join("CarlUI")).collect();
         if !shell::recycle(&data) {
             notes.push(t!("Ayar/veri klasörlerinin bir kısmı taşınamadı", "Some settings/data folders couldn't be moved").into());
         }

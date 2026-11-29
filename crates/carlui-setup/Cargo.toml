@@ -21,3 +21,6 @@ zstd = { version = "0.14", default-features = false, features = ["zstdmt"] }
 # Yalnızca kaldırıcıyı (CarlUI-Uninstall.exe) üretir: payload gömülmez.
 [features]
 uninstaller = []
+
+[lints]
+workspace = true

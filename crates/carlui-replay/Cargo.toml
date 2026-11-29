@@ -10,3 +10,6 @@ carlui-core.workspace = true
 carlui-ui.workspace = true
 serde_json.workspace = true
 windows.workspace = true
+
+[lints]
+workspace = true

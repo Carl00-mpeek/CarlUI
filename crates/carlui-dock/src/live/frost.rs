@@ -346,7 +346,7 @@ mod tests {
         let p = square();
         let c = coat(&p, 1.0, 3);
         assert_eq!((c.w, c.h, c.hot), (p.w, p.h, p.hot));
-        for (a, b) in p.px.chunks_exact(4).zip(c.px.chunks_exact(4)) {
+        for (a, b) in p.px.as_chunks::<4>().0.iter().zip(c.px.chunks_exact(4)) {
             assert_eq!(a[3], b[3]);
             if a[3] == 0 {
                 assert_eq!(a, b);

@@ -26,7 +26,7 @@ pub struct Pixels {
 impl Pixels {
     /// Görünür sayılan pikseller.
     pub fn on(&self) -> Vec<bool> {
-        self.px.chunks_exact(4).map(|p| p[3] > 24).collect()
+        self.px.as_chunks::<4>().0.iter().map(|p| p[3] > 24).collect()
     }
 }
 
@@ -73,8 +73,8 @@ unsafe fn dib(bmp: HBITMAP) -> Option<(usize, usize, Vec<u8>)> {
 /// Renkli imleç: alfa kanalı varsa olduğu gibi. Alfa hiç yoksa (eski 24 bit
 /// imleç) maskede siyah olan piksel opak sayılır.
 fn from_color(mut px: Vec<u8>, mask: &[u8]) -> Vec<u8> {
-    if !px.chunks_exact(4).any(|p| p[3] != 0) {
-        for (i, p) in px.chunks_exact_mut(4).enumerate() {
+    if !px.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+        for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             p[3] = if mask.get(i * 4).is_some_and(|m| *m < 128) { 255 } else { 0 };
         }
     }
@@ -114,7 +114,7 @@ pub fn pixels(c: HCURSOR) -> Option<Pixels> {
             Some((w, h, px)) => Pixels { w, h, hot, px: from_color(px, if mh == h { &m } else { &[] }) },
             None => Pixels { w: mw, h: mh / 2, hot, px: from_mono(&m, mw, mh / 2) },
         };
-        p.px.chunks_exact(4).any(|q| q[3] > 24).then_some(p)
+        p.px.as_chunks::<4>().0.iter().any(|q| q[3] > 24).then_some(p)
     }
 }
 
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn olcekleme_boyutu_ve_sicak_noktayi_tasir() {
         let mut px = vec![0u8; 4 * 4 * 4];
-        for p in px.chunks_exact_mut(4).take(8) {
+        for p in px.as_chunks_mut::<4>().0.iter_mut().take(8) {
             p.copy_from_slice(&[40, 80, 120, 255]);
         }
         let p = Pixels { w: 4, h: 4, hot: (1, 2), px };

@@ -36,9 +36,9 @@ impl Force {
             }
             Self::Track => {
                 // Kıvrıkken de, kayarken de başın 30 px önü ve 40 px üstü.
-                let on = (t / TRACK_HALF) as u32 % 2 == 0;
+                let on = ((t / TRACK_HALF) as u32).is_multiple_of(2);
                 let (x, y) = b.look_from();
-                on.then(|| (x + b.dir * 30.0, y - 40.0))
+                on.then_some((x + b.dir * 30.0, y - 40.0))
             }
         }
     }

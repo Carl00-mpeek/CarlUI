@@ -98,8 +98,8 @@ impl DlRow {
         let mut parts = Vec::new();
         if self.paused {
             parts.push(t!("Duraklatıldı", "Paused").to_string());
-        } else if self.total > 0 {
-            parts.push(carlui_core::lang::pct((self.got * 100 / self.total).min(99) as f32));
+        } else if let Some(p) = (self.got * 100).checked_div(self.total) {
+            parts.push(carlui_core::lang::pct(p.min(99) as f32));
         }
         if self.total > 0 {
             parts.push(format!("{} / {}", carlui_sys::bytes(self.got as f64), carlui_sys::bytes(self.total as f64)));
@@ -382,7 +382,7 @@ fn request(url: &str, headers: &str) -> std::result::Result<Conn, String> {
             Err(loc) => {
                 let next = resolve(&url, &loc);
                 let (a, b) = (target(&url)?, target(&next)?);
-                if a.host.to_ascii_lowercase() != b.host.to_ascii_lowercase() || a.port != b.port || (a.secure && !b.secure) {
+                if !a.host.eq_ignore_ascii_case(&b.host) || a.port != b.port || (a.secure && !b.secure) {
                     headers = without_cookie(&headers);
                 }
                 url = next;

@@ -129,7 +129,7 @@ fn check(a: &mut Alerts, c: &AlertsConfig, n: u32, now: Instant) -> Vec<Note> {
             }
         }
     }
-    if c.disk && n % DISK_EVERY == 0 {
+    if c.disk && n.is_multiple_of(DISK_EVERY) {
         for d in disk::list() {
             let Some(t) = d.temp else { continue };
             // Disk ölçümü 30 sn'de bir: tek ölçüm 30 sn sayılır.
@@ -142,7 +142,7 @@ fn check(a: &mut Alerts, c: &AlertsConfig, n: u32, now: Instant) -> Vec<Note> {
             }
         }
     }
-    if c.space && n % SPACE_EVERY == 0 {
+    if c.space && n.is_multiple_of(SPACE_EVERY) {
         for (letter, total, free) in drives() {
             let pct = (free / total * 100.0) as f32;
             if a.low(&letter, pct, c.space_pct, now) {

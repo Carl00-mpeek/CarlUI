@@ -16,6 +16,6 @@ fn main() {
     wic::save(&a[3], &out);
     // Göz kontrolü için pembe zemin üzerine.
     let mut v = out.bgra.clone();
-    for p in v.chunks_exact_mut(4) { let a = p[3] as u32; for (c, bg) in [(0usize, 200u32), (1, 0), (2, 255)] { p[c] = ((p[c] as u32 * a + bg * (255 - a)) / 255) as u8; } p[3] = 255; }
+    for p in v.as_chunks_mut::<4>().0 { let a = p[3] as u32; for (c, bg) in [(0usize, 200u32), (1, 0), (2, 255)] { p[c] = ((p[c] as u32 * a + bg * (255 - a)) / 255) as u8; } p[3] = 255; }
     wic::save(&format!("{}.view.png", a[3]), &carlui_ai::Image { w: out.w, h: out.h, bgra: v });
 }

@@ -342,21 +342,6 @@ impl Drop for Plow {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tane_sayisi_sinirli() {
-        assert!(flake_count(0.15, 1920.0, 1.0) < flake_count(1.0, 1920.0, 1.0));
-        assert_eq!(flake_count(1.0, 100_000.0, 1.0), 480);
-        assert_eq!(flake_count(0.0, 10.0, 2.0), 24);
-        assert!(flake_count(f32::NAN, 1920.0, 1.0) >= 24);
-        // 1920 genişlikte, 0.8 şiddette ekran dolusu kar.
-        assert!(flake_count(0.8, 1920.0, 1.0) >= 200);
-    }
-}
-
 /// Taşınan pencereden dökülen kar: kısa ömürlü, kompozisyonla düşen parçacıklar.
 pub struct Spill {
     parent: ContainerVisual,
@@ -514,5 +499,20 @@ impl Drop for Spill {
                 let _ = k.Remove(r);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tane_sayisi_sinirli() {
+        assert!(flake_count(0.15, 1920.0, 1.0) < flake_count(1.0, 1920.0, 1.0));
+        assert_eq!(flake_count(1.0, 100_000.0, 1.0), 480);
+        assert_eq!(flake_count(0.0, 10.0, 2.0), 24);
+        assert!(flake_count(f32::NAN, 1920.0, 1.0) >= 24);
+        // 1920 genişlikte, 0.8 şiddette ekran dolusu kar.
+        assert!(flake_count(0.8, 1920.0, 1.0) >= 200);
     }
 }

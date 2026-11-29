@@ -92,7 +92,7 @@ fn bitmap(f: &IWICImagingFactory, p: &Pixels) -> Result<IWICBitmap> {
 /// Saydamlığı beyaz zemine oturtur (JPG/BMP saydamlık taşımaz; yoksa siyah olur).
 fn flatten(p: &Pixels) -> Pixels {
     let mut d = p.data.clone();
-    for px in d.chunks_exact_mut(4) {
+    for px in d.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         for c in &mut px[..3] {
             *c = ((*c as u32 * a + 255 * (255 - a)) / 255) as u8;

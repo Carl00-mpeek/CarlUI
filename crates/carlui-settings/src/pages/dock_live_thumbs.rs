@@ -209,7 +209,7 @@ mod tests {
             assert_eq!(t.px.len(), (t.w * t.h * 4) as usize, "{id}");
             assert!(t.px.iter().skip(3).step_by(4).any(|&a| a > 0), "{id}: tamamen saydam");
             let (dw, dh) = fit(&t);
-            assert!(dw >= 1.0 && dw <= MAX_W && dh >= 1.0 && dh <= MAX_H, "{id}: {dw}x{dh}");
+            assert!((1.0..=MAX_W).contains(&dw) && (1.0..=MAX_H).contains(&dh), "{id}: {dw}x{dh}");
         }
         assert!(thumb("benim_paketim").is_none());
         assert_eq!(lead(""), 0.0);

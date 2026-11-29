@@ -307,7 +307,7 @@ impl BatteryTab {
                     let prev = self.last.get(&r.name).copied();
                     let charging = r.charging || (!r.charge_known && seems_charging(prev, p, now));
                     let cur = advance(prev, p, charging, now);
-                    changed |= prev.map_or(true, |l| (l.pct, l.charging, l.run.map(|x| x.0)) != (p, charging, cur.run.map(|x| x.0)));
+                    changed |= prev.is_none_or(|l| (l.pct, l.charging, l.run.map(|x| x.0)) != (p, charging, cur.run.map(|x| x.0)));
                     self.last.insert(r.name.clone(), cur);
                     let note = if charging && p >= 100 {
                         t!("dolu", "full").to_string()

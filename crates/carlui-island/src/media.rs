@@ -286,7 +286,7 @@ pub fn command(app: String, cmd: Cmd) {
         let session = mgr
             .GetSessions()
             .ok()
-            .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i.to_string() == app).unwrap_or(false)))
+            .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i == app).unwrap_or(false)))
             .or_else(|| mgr.GetCurrentSession().ok());
         let Some(s) = session else { return };
         let r = match cmd {

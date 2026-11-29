@@ -80,7 +80,7 @@ unsafe fn bytes_of(f: u32) -> Option<Vec<u8>> {
 
 unsafe fn text() -> Option<String> {
     let b = bytes_of(CF_UNICODETEXT)?;
-    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
     let s = String::from_utf16_lossy(&units);
     (!s.trim().is_empty()).then_some(s)
 }

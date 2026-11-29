@@ -9,3 +9,6 @@ authors.workspace = true
 carlui-core.workspace = true
 carlui-sys = { path = "../carlui-sys" }
 windows.workspace = true
+
+[lints]
+workspace = true

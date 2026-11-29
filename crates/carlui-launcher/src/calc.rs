@@ -34,7 +34,7 @@ fn fmt_tr(v: f64) -> String {
     let digits: Vec<char> = int.trim_start_matches('-').chars().collect();
     let mut grouped = String::new();
     for (i, c) in digits.iter().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             grouped.push('.');
         }
         grouped.push(*c);
@@ -362,7 +362,7 @@ pub fn split_conversion(q: &str) -> Option<(f64, String, String)> {
     let v = parse_num(&q[..num_end])?;
     let rest = q[num_end..].trim();
     let words: Vec<&str> = rest
-        .split(|c: char| c == ' ')
+        .split(' ')
         .filter(|w| !w.is_empty() && !["to", "in", "->", "=", "kaç", "kac", "ne", "eder", "?", "into"].contains(w))
         .collect();
     if words.len() != 2 {

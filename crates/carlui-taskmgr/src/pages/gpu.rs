@@ -33,7 +33,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
         stat(p, cards[2], t!("Sıcaklık", "Temperature"), "—", "", None);
     }
     let fan = g.fan.map(|f| format!(" · fan {}", carlui_core::lang::pct(f as f32))).unwrap_or_default();
-    stat(p, cards[3], t!("Güç", "Power"), &if g.power_w > 0.0 { format!("{:.0} W", g.power_w) } else { "—".into() }, &fan.trim_start_matches(" · ").to_string(), None);
+    stat(p, cards[3], t!("Güç", "Power"), &if g.power_w > 0.0 { format!("{:.0} W", g.power_w) } else { "—".into() }, fan.trim_start_matches(" · "), None);
     let cards = stat_row(area, y + 96.0, 4, 82.0);
     stat(p, cards[0], t!("Çekirdek saati", "Core clock"), &if g.clock_mhz > 0 { format!("{} MHz", g.clock_mhz) } else { "—".into() }, "", None);
     stat(p, cards[1], t!("Bellek saati", "Memory clock"), &if g.mem_clock_mhz > 0 { format!("{} MHz", g.mem_clock_mhz) } else { "—".into() }, "", None);

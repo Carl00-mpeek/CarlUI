@@ -41,7 +41,7 @@ fn main() -> Result<()> {
                 if cb == 0 { q += 2; break; }
                 q += cb;
             }
-            println!("@{pos}: n={n} idlist_len={} sonraki_bayt={:02X?} -> {desc}", q - start, &buf.get(start + n..start + n + 6));
+            println!("@{pos}: n={n} idlist_len={} sonraki_bayt={:02X?} -> {desc}", q - start, buf.get(start + n..start + n + 6));
             pos = start + n + 1;
         }
     }

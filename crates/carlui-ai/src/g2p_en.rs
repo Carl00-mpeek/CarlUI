@@ -60,7 +60,7 @@ impl Lexicon {
         }
         // NASA, FBI: harf harf (sözlükte yoksa)
         let n = w.chars().count();
-        if n >= 2 && n <= 5 && w.chars().all(|c| c.is_ascii_uppercase()) {
+        if (2..=5).contains(&n) && w.chars().all(|c| c.is_ascii_uppercase()) {
             return w.chars().map(|c| self.get(&c.to_string()).unwrap_or_default()).collect::<Vec<_>>().join(" ");
         }
         let l = w.to_lowercase();
@@ -277,7 +277,7 @@ pub fn number(n: u64) -> String {
     fn small(n: u64) -> String {
         if n < 20 {
             ONES[n as usize].into()
-        } else if n % 10 == 0 {
+        } else if n.is_multiple_of(10) {
             TENS[(n / 10) as usize].into()
         } else {
             format!("{}-{}", TENS[(n / 10) as usize], ONES[(n % 10) as usize])
@@ -300,7 +300,7 @@ pub fn number(n: u64) -> String {
             parts.push(format!("{} {name}", three(k)));
         }
     }
-    if n % 1000 > 0 {
+    if !n.is_multiple_of(1000) {
         parts.push(three(n % 1000));
     }
     parts.join(" ")
@@ -308,7 +308,7 @@ pub fn number(n: u64) -> String {
 
 /// 1990 → nineteen ninety, 2025 → twenty twenty-five, 1905 → nineteen oh five.
 fn year(n: u64) -> Option<String> {
-    if !((1100..=1999).contains(&n) || (2010..=2099).contains(&n)) || n % 100 == 0 && n >= 2000 {
+    if !((1100..=1999).contains(&n) || (2010..=2099).contains(&n)) || n.is_multiple_of(100) && n >= 2000 {
         return None;
     }
     let (a, b) = (n / 100, n % 100);
@@ -336,7 +336,7 @@ pub fn normalize(text: &str) -> String {
                     int.push(cs[j]);
                     j += 1;
                 }
-                if j < cs.len() && cs[j] == ',' && cs[j + 1..].iter().take(3).filter(|c| c.is_ascii_digit()).count() == 3 && cs.get(j + 4).map_or(true, |c| !c.is_ascii_digit()) {
+                if j < cs.len() && cs[j] == ',' && cs[j + 1..].iter().take(3).filter(|c| c.is_ascii_digit()).count() == 3 && cs.get(j + 4).is_none_or(|c| !c.is_ascii_digit()) {
                     grouped = true;
                     j += 1;
                     continue;
@@ -359,7 +359,7 @@ pub fn normalize(text: &str) -> String {
                 }
             }
             // Time: 2:30 → "two thirty", 2:05 → "two oh five", 2:00 → "two o'clock"
-            if j + 2 < cs.len() && cs[j] == ':' && cs[j + 1].is_ascii_digit() && cs[j + 2].is_ascii_digit() && cs.get(j + 3).map_or(true, |c| !c.is_ascii_digit()) {
+            if j + 2 < cs.len() && cs[j] == ':' && cs[j + 1].is_ascii_digit() && cs[j + 2].is_ascii_digit() && cs.get(j + 3).is_none_or(|c| !c.is_ascii_digit()) {
                 let m = cs[j + 1].to_digit(10).unwrap() * 10 + cs[j + 2].to_digit(10).unwrap();
                 words.push_str(&match m {
                     0 => " o'clock".to_string(),

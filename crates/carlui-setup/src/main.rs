@@ -381,7 +381,7 @@ fn logo_bitmap(rt: &ID2D1RenderTarget) -> Option<ID2D1Bitmap> {
 }
 
 /// Sayfayı pencere açmadan PNG'ye çizer (kullanıcıyı rahatsız etmeden görsel denetim).
-fn snapshot(page: &str, out: &PathBuf, mode: Mode, dir: PathBuf) -> Result<()> {
+fn snapshot(page: &str, out: &std::path::Path, mode: Mode, dir: PathBuf) -> Result<()> {
     let mut app = App::new(HWND::default(), mode, dir, true)?;
     app.scale = 1.5;
     app.page = match page {

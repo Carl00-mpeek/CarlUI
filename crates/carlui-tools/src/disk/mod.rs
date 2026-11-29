@@ -72,7 +72,7 @@ fn count(n: u64) -> String {
     let sep = if carlui_core::lang::is_tr() { '.' } else { ',' };
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(sep);
         }
         out.push(c);
@@ -312,15 +312,14 @@ impl Disk {
             (2, _) => {
                 carlui_clip::write::set(ctx.hwnd, carlui_clip::write::Data::Text(&path));
             }
-            (3, _) => {
-                if recycle(ctx.hwnd, &path) {
+            (3, _)
+                if recycle(ctx.hwnd, &path) => {
                     let full: Vec<usize> = self.path.iter().chain(&rel).copied().collect();
                     if let Some(t) = self.tree.as_mut() {
                         t.remove(&full);
                     }
                     self.status = t!(format!("Geri Dönüşüm Kutusu'na taşındı: {path}"), format!("Moved to Recycle Bin: {path}"));
                 }
-            }
             _ => {}
         }
     }

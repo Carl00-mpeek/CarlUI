@@ -21,3 +21,6 @@ lopdf = { version = "0.47", default-features = false }
 [dependencies.windows]
 workspace = true
 features = ["Data_Pdf", "Storage_Streams", "Graphics_Imaging"]
+
+[lints]
+workspace = true

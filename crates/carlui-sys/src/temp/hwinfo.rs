@@ -88,7 +88,7 @@ fn parse(b: &[u8], now: i64) -> Option<Temps> {
             continue;
         }
         if let Some(rank) = PACKAGE.iter().position(|p| *p == name) {
-            if package.map_or(true, |(r, _)| rank < r) {
+            if package.is_none_or(|(r, _)| rank < r) {
                 package = Some((rank, value));
             }
         } else if let Some(no) = core_no(name) {

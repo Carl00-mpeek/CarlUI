@@ -9,3 +9,6 @@ authors.workspace = true
 carlui-core.workspace = true
 carlui-clip = { path = "../carlui-clip" }
 windows.workspace = true
+
+[lints]
+workspace = true

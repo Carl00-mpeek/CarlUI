@@ -42,7 +42,7 @@ impl Node {
     }
 
     fn sort(&mut self) {
-        self.children.sort_unstable_by(|a, b| b.size.cmp(&a.size));
+        self.children.sort_unstable_by_key(|a| std::cmp::Reverse(a.size));
     }
 
     /// `path` ile gösterilen alt öğeyi kaldırır, üst düzeylerin boyut ve
@@ -129,7 +129,7 @@ fn build(name: &str, path: &str, prog: &Progress) -> Node {
 }
 
 fn collapse(mut files: Vec<(String, u64)>) -> Vec<Node> {
-    files.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+    files.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
     let mut out: Vec<Node> = Vec::new();
     let rest = if files.len() > KEEP { files.split_off(KEEP) } else { Vec::new() };
     out.extend(files.into_iter().map(|(n, s)| Node { name: n.into(), size: s, kind: Kind::File, count: 1, children: Vec::new() }));

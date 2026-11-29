@@ -522,7 +522,7 @@ pub fn plan(i: &Intent, apps: &[App], run: &[Running], web_search: &str) -> Plan
             How::Media(*m),
         ),
         Intent::Lock => Plan::new(t!("Bilgisayar kilitleniyor", "Locking the PC").into(), How::Act(Act::System(Sys::Lock))),
-        Intent::Rate { amount, from, to } => Plan::new(t!("Kur alınıyor…", "Getting the rate…").into(), How::Rate { amount: *amount, from: *from, to: *to }),
+        Intent::Rate { amount, from, to } => Plan::new(t!("Kur alınıyor…", "Getting the rate…").into(), How::Rate { amount: *amount, from, to }),
         Intent::Unknown(s) if s.split_whitespace().count() >= 2 => web(web_search, s),
         Intent::Unknown(s) => Plan::new(if s.is_empty() { t!("Anlaşılamadı", "Didn't catch that").into() } else { t!(format!("Anlaşılamadı: {s}"), format!("Didn't understand: {s}")) }, How::None),
     }

@@ -158,7 +158,7 @@ pub fn send(app: String, cmd: Cmd, notify: HWND) {
         let session = mgr
             .GetSessions()
             .ok()
-            .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i.to_string() == app).unwrap_or(false)));
+            .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i == app).unwrap_or(false)));
         if let Some(s) = session {
             let r = match cmd {
                 Cmd::PlayPause => s.TryTogglePlayPauseAsync().and_then(|op| op.get()),

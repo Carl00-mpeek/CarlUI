@@ -11,3 +11,6 @@ carlui-ui.workspace = true
 carlui-clip = { path = "../carlui-clip" }
 serde_json.workspace = true
 windows.workspace = true
+
+[lints]
+workspace = true

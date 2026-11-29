@@ -142,7 +142,7 @@ fn verify_pid_in(pid: u32, dir: &str) -> Result<(), String> {
 /// Saf kısma kuralı: aynı neden en son `last` anında loglandıysa `now`'da
 /// yeniden loglanır mı (ilk kez her zaman evet).
 fn due(last: Option<std::time::Instant>, now: std::time::Instant, every: std::time::Duration) -> bool {
-    last.map_or(true, |t| now.saturating_duration_since(t) >= every)
+    last.is_none_or(|t| now.saturating_duration_since(t) >= every)
 }
 
 /// Ret uyarıları döngüde tekrarlanabilir (sahte sunucu, sürekli yeniden
