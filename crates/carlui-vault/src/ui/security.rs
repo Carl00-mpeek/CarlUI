@@ -222,22 +222,23 @@ fn leaks(app: &App, p: &mut P, mut x: f32, mut y: f32, cw: f32) -> f32 {
     y + 14.0
 }
 
-/// "E-posta kodları" bölümü: Gmail'i bağla/kaldır, durum.
+/// "E-posta kodları" bölümü: bağlı Gmail hesapları (ekle/kaldır) ya da
+/// adım adım ilk kurulum.
 fn mail(app: &App, p: &mut P, x: f32, mut y: f32, cw: f32) -> f32 {
     section(p, t!("E-posta kodları (Gmail)", "Email codes (Gmail)"), x, &mut y, cw);
-    let linked = app.mail_linked();
-    let (msg, col) = match (linked, app.mail_account()) {
-        (true, Some(a)) if !a.is_empty() => (t!(format!("Bağlı: {a}"), format!("Connected: {a}")), GREEN),
-        (true, _) => (t!("Gmail bağlı.", "Gmail is connected.").to_string(), GREEN),
-        _ => (t!("Gmail bağlı değil.", "Gmail isn't connected.").to_string(), TEXT),
+    let accounts = app.mail_accounts();
+    let (msg, col) = match accounts.len() {
+        0 => (t!("Gmail bağlı değil.", "Gmail isn't connected.").to_string(), TEXT),
+        1 => (t!("1 hesap bağlı.", "1 account connected.").to_string(), GREEN),
+        n => (t!(format!("{n} hesap bağlı."), format!("{n} accounts connected.")), GREEN),
     };
     p.text(&msg, R::new(x + 2.0, y, cw, 22.0), 13.0, true, col, 0.95, Align::Left);
     y += 28.0;
     y += para(
         p,
         t!(
-            "Siteler girişte e-postana kod yollayınca eklenti kod kutusunun yanında \"Vault: 123456\" gösterir; basınca yazılır. Masaüstü uygulamalarında (Steam Guard…) adanın düğmesi \"Kod 123456\" olur. Kasa yalnızca açıkken, kod istenirken ve yalnızca okuma izniyle son 15 dakikadaki postalara bakar. Posta içeriği kaydedilmez; bağlantı anahtarı kasanın içinde şifreli durur.",
-            "When a site emails you a sign-in code, the extension shows \"Vault: 123456\" next to the code box; press it to fill. In desktop apps (Steam Guard…) the island button turns into \"Code 123456\". The vault looks only while it's unlocked, only while a code is being asked for, and only at the last 15 minutes of mail, with read-only access. Mail content isn't stored; the connection key stays encrypted inside the vault."
+            "Siteler girişte e-postana kod yollayınca eklenti kod kutusunun yanında \"Vault: 123456\" gösterir; basınca yazılır. Masaüstü uygulamalarında (Steam Guard…) adanın düğmesi \"Kod 123456\" olur. Kasa yalnızca açıkken, kod istenirken ve yalnızca okuma izniyle, bağlı tüm hesaplarda son 15 dakikadaki postalara bakar. Posta içeriği kaydedilmez; bağlantı anahtarları kasanın içinde şifreli durur.",
+            "When a site emails you a sign-in code, the extension shows \"Vault: 123456\" next to the code box; press it to fill. In desktop apps (Steam Guard…) the island button turns into \"Code 123456\". The vault looks only while it's unlocked, only while a code is being asked for, and only at the last 15 minutes of mail in every connected account, with read-only access. Mail content isn't stored; the connection keys stay encrypted inside the vault."
         ),
         x,
         y,
@@ -249,16 +250,95 @@ fn mail(app: &App, p: &mut P, x: f32, mut y: f32, cw: f32) -> f32 {
     if let Some(e) = &app.mail.error {
         y += para(p, e, x, y, cw, 12.5, ORANGE, 0.95) + 6.0;
     }
-    if linked {
-        let l = if app.confirm_mail_remove { t!("Emin misin?", "Sure?") } else { t!("Bağlantıyı kaldır", "Disconnect") };
-        p.button(R::new(x, y, 190.0, 34.0), Some('\u{E8BB}'), l, Act::MailRemove, true, true);
-        return y + 50.0;
+    if !accounts.is_empty() {
+        let bw = 150.0;
+        for a in &accounts {
+            p.text(a, R::new(x + 2.0, y + 6.0, (cw - bw - 12.0).max(80.0), 22.0), 13.0, false, TEXT, 0.9, Align::Left);
+            let sure = app.confirm_mail_remove.as_deref() == Some(a.as_str());
+            let l = if sure { t!("Emin misin?", "Sure?") } else { t!("Kaldır", "Remove") };
+            p.button(R::new(x + cw.min(560.0) - bw, y, bw, 32.0), Some('\u{E8BB}'), l, Act::MailRemove(a.clone()), true, true);
+            y += 38.0;
+            if let Some(e) = app.mail.errors.get(a) {
+                y += para(p, e, x + 2.0, y - 2.0, cw, 12.0, ORANGE, 0.9) + 6.0;
+            }
+        }
+        y += 6.0;
+        if app.mail.connecting {
+            y = waiting(p, x, y);
+        } else {
+            p.button(R::new(x, y, 210.0, 34.0), Some('\u{E710}'), t!("Başka hesap ekle", "Add another account"), Act::MailConnect, true, false);
+            y += 42.0;
+        }
+        y += para(
+            p,
+            t!(
+                "Yeni hesap aynı Google istemcisiyle bağlanır; tarayıcıda hangi hesabı seçersen o eklenir. Google \"Erişim engellendi … doğrulama sürecini tamamlamadı\" (403 access_denied) derse uygulaman hâlâ test modundadır: Kitle sayfasında \"Uygulamayı yayınla\"ya bas ya da yeni adresi \"Test kullanıcıları\"na ekle, sonra yeniden dene.",
+                "New accounts use the same Google client; whichever account you pick in the browser is added. If Google says \"Access blocked … has not completed the verification process\" (403 access_denied), your app is still in testing: press \"Publish app\" on the Audience page or add the new address under \"Test users\", then try again."
+            ),
+            x,
+            y,
+            cw,
+            12.0,
+            TEXT,
+            0.55,
+        ) + 8.0;
+        p.button(R::new(x, y, 210.0, 32.0), Some('\u{E8A7}'), t!("Kitle sayfasını aç", "Open the Audience page"), Act::MailAudience, true, false);
+        return y + 46.0;
+    }
+
+    // İlk kurulum: her adımın düğmesi Google Cloud'da doğru sayfayı açar.
+    y += para(
+        p,
+        t!(
+            "Bir kez kurulur (yaklaşık 5 dakika). Gmail'e kendi Google Cloud projen üzerinden bağlanılır; kimse aracı olmaz. Her düğme Google Cloud'da ilgili sayfayı açar:",
+            "Set up once (about 5 minutes). Gmail is reached through your own Google Cloud project; there's no middleman. Each button opens the right page in Google Cloud:"
+        ),
+        x,
+        y,
+        cw,
+        12.5,
+        TEXT,
+        0.75,
+    ) + 10.0;
+    let steps = [
+        t!("Yeni bir proje oluştur (adı önemli değil).", "Create a new project (any name)."),
+        t!("Gmail API'de \"Etkinleştir\"e bas.", "Press \"Enable\" on the Gmail API."),
+        t!(
+            "\"Başlayın\"a bas: uygulama adı ve e-postanı yaz, kitle \"Harici\" olsun. Sonra \"Kitle\" sayfasında \"Uygulamayı yayınla\"ya bas (yoksa bağlantı 7 günde düşer).",
+            "Press \"Get started\": enter an app name and your email, audience \"External\". Then press \"Publish app\" on the \"Audience\" page (otherwise the connection drops after 7 days)."
+        ),
+        t!(
+            "İstemci oluştur: uygulama türü \"Masaüstü uygulaması\". Oluşunca \"JSON'u indir\"e bas.",
+            "Create a client: application type \"Desktop app\". When it's created, press \"Download JSON\"."
+        ),
+    ];
+    let bw = 96.0;
+    for (i, s) in steps.iter().enumerate() {
+        let done = app.mail.steps[i];
+        let (g, l) = if done { ('\u{E73E}', t!("Açıldı", "Opened")) } else { ('\u{E8A7}', t!("Aç", "Open")) };
+        p.button(R::new(x, y, bw, 30.0), Some(g), l, Act::MailStep(i), true, false);
+        let h = para(p, &format!("{}. {s}", i + 1), x + bw + 12.0, y + 6.0, cw - bw - 12.0, 12.5, TEXT, if done { 0.55 } else { 0.85 });
+        y += h.max(24.0) + 16.0;
+    }
+    p.button(R::new(x, y, 220.0, 34.0), Some('\u{E8E5}'), t!("İndirilen JSON'u seç…", "Pick the downloaded JSON…"), Act::MailPickJson, true, false);
+    y += 42.0;
+    y += para(p, t!("ya da kimliği ve sırrı elle yapıştır:", "or paste the ID and secret by hand:"), x, y, cw, 12.0, TEXT, 0.45) + 8.0;
+    let fw = cw.min(420.0);
+    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(4), false, t!("İstemci kimliği (….apps.googleusercontent.com)", "Client ID (….apps.googleusercontent.com)"));
+    y += 46.0;
+    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(5), true, t!("İstemci sırrı", "Client secret"));
+    y += 50.0;
+    if app.mail.connecting {
+        y = waiting(p, x, y);
+    } else {
+        primary(p, R::new(x, y, 180.0, 36.0), t!("Gmail'i bağla", "Connect Gmail"), Act::MailConnect, true);
+        y += 46.0;
     }
     y += para(
         p,
         t!(
-            "Bir kez kurulur: Google Cloud Console'da proje aç, Gmail API'yi etkinleştir, OAuth izin ekranını \"Yayında\" yap (yoksa bağlantı 7 günde düşer) ve \"Masaüstü uygulaması\" türünde OAuth istemcisi oluştur. Kimliği ve sırrı buraya yapıştır. Ayrıntı: KURULUM.md.",
-            "One-time setup: create a project in Google Cloud Console, enable the Gmail API, set the OAuth consent screen to \"In production\" (otherwise the connection drops after 7 days) and create an OAuth client of type \"Desktop app\". Paste its ID and secret here. Details: KURULUM.md."
+            "Google \"Bu uygulama doğrulanmadı\" derse \"Gelişmiş\" → \"devam et\"e bas: uygulama senin kendi projen. Ayrıntı: KURULUM.md.",
+            "If Google says \"This app isn't verified\", press \"Advanced\" → \"continue\": the app is your own project. Details: KURULUM.md."
         ),
         x,
         y,
@@ -266,19 +346,15 @@ fn mail(app: &App, p: &mut P, x: f32, mut y: f32, cw: f32) -> f32 {
         12.0,
         TEXT,
         0.45,
-    ) + 10.0;
-    let fw = cw.min(420.0);
-    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(4), false, t!("İstemci kimliği (….apps.googleusercontent.com)", "Client ID (….apps.googleusercontent.com)"));
-    y += 46.0;
-    input(p, app, R::new(x, y, fw, 38.0), Focus::Form(5), true, t!("İstemci sırrı", "Client secret"));
-    y += 50.0;
-    if app.mail.connecting {
-        p.button(R::new(x, y, 230.0, 34.0), None, t!("Tarayıcıda onay bekleniyor…", "Waiting for approval…"), Act::MailConnect, false, false);
-        p.button(R::new(x + 240.0, y, 110.0, 34.0), None, t!("Vazgeç", "Cancel"), Act::MailCancel, true, false);
-    } else {
-        primary(p, R::new(x, y, 180.0, 36.0), t!("Gmail'i bağla", "Connect Gmail"), Act::MailConnect, true);
-    }
-    y + 50.0
+    );
+    y + 18.0
+}
+
+/// Tarayıcıda onay beklenirken: bekleme ve vazgeç düğmeleri.
+fn waiting(p: &mut P, x: f32, y: f32) -> f32 {
+    p.button(R::new(x, y, 230.0, 34.0), None, t!("Tarayıcıda onay bekleniyor…", "Waiting for approval…"), Act::MailConnect, false, false);
+    p.button(R::new(x + 240.0, y, 110.0, 34.0), None, t!("Vazgeç", "Cancel"), Act::MailCancel, true, false);
+    y + 42.0
 }
 
 /// "Dışa aktar" bölümü: biçim, parola seçimi, ana parola ve düğme.

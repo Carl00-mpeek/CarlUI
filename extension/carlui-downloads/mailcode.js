@@ -31,8 +31,8 @@
 
   const POLL_MS = 4000;
   const GIVE_UP_MS = 4 * 60 * 1000;
-  // Kod kutusu görünmeden biraz önce yollanmış postalar da sayılır.
-  const LOOKBACK_MS = 3 * 60 * 1000;
+  // Kod kutusu görünmeden önce yollanmış postalar da sayılır (kasa da en çok 15 dk geriye bakar).
+  const LOOKBACK_MS = 15 * 60 * 1000;
 
   const visible = (e) => !e.disabled && !e.readOnly && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   const label = (e) => [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), e.getAttribute("data-testid"), e.labels?.[0]?.textContent].join(" ");
@@ -116,6 +116,9 @@
   let started = 0;
   let timer = 0;
   let busy = false;
+  // Kilitliyken düğmeye basıldı: kilit açılınca (bu zamana dek) gelen kod
+  // ikinci bir basış beklemeden yazılır.
+  let armed = 0;
   const used = new Set(); // bu sayfada yazılmış kodlar tekrar önerilmez
   const done = new WeakSet(); // bırakılan kutular yeniden izlenmez
   let off = false; // Gmail bağlı değil / CarlUI yok: bu sayfada artık sorulmaz
@@ -147,7 +150,7 @@
     if (!host.isConnected) document.documentElement.appendChild(host);
     pill.classList.toggle("off", !!o.locked);
     if (o.locked) {
-      text.textContent = L("Carl Vault kilitli", "Carl Vault is locked");
+      text.textContent = armed > Date.now() ? L("Carl Vault'ta kilidi aç…", "Unlock in Carl Vault…") : L("Carl Vault kilitli", "Carl Vault is locked");
       pill.title = L("Kasayı aç; e-postadaki kod burada çıkar", "Unlock the vault; the code from your email shows up here");
     } else {
       text.innerHTML = "";
@@ -184,13 +187,21 @@
       const r = await ask({ op: "vault-mailcode", since });
       busy = false;
       if (!target) return;
-      if (!r || r.closed || r.pair || r.fallback) return stop(true); // CarlUI yok ya da eklenti bağlı değil
-      if (r.locked) show({ locked: true });
-      else if (r.ok && r.code && !used.has(r.code)) show({ code: r.code, from: r.from || "", sameSite: !!r.same_site });
+      // Kasa kapalıysa ya da istek bir an reddedildiyse (tarayıcı önde değil)
+      // sormaya devam edilir; Gmail bağlıysa arka plan bunu "kilitli" yapar.
+      if (r && r.locked) show({ locked: true });
+      else if (!r || r.closed) show(null);
+      else if (r.pair || r.fallback || r.off) return stop(true); // eklenti bağlı değil ya da doldurma kapalı
+      else if (r.ok && r.code && !used.has(r.code) && r.same_site && armed > Date.now()) {
+        armed = 0;
+        used.add(r.code);
+        fill(target.boxes, r.code);
+        return stop();
+      } else if (r.ok && r.code && !used.has(r.code)) show({ code: r.code, from: r.from || "", sameSite: !!r.same_site });
       else if (r.ok) show(null);
       else return stop(true); // Gmail bağlı değil, doldurma kapalı …
     }
-    timer = setTimeout(poll, POLL_MS);
+    timer = setTimeout(poll, armed > Date.now() ? 1000 : POLL_MS);
   }
 
   function scan() {
@@ -211,7 +222,9 @@
     e.preventDefault();
     e.stopPropagation();
     if (offer.locked) {
-      show(null);
+      armed = Date.now() + 2 * 60 * 1000;
+      started = Date.now();
+      show({ locked: true });
       await ask({ op: "vault-open" });
       clearTimeout(timer);
       poll();

@@ -134,8 +134,20 @@
   let checkedFor = ""; // hangi adres için soruldu
   let checkedAt = 0;
 
+  // Kutunun üstünde başka bir şey varsa (ör. "kodu gir" penceresi) düğme
+  // çıkmaz; yoksa basınca bilgiler görünmeyen arkadaki kutuya yazılır.
+  function covered(e) {
+    const r = e.getBoundingClientRect();
+    const x = r.left + Math.min(r.width / 2, 24);
+    const y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || hit === e || e.contains(hit) || hit.contains(e) || /^carl-vault/i.test(hit.tagName)) return false;
+    return !(e.labels && [...e.labels].some((l) => l.contains(hit)));
+  }
+
   function place() {
-    if (!anchor || !anchor.isConnected || !visible(anchor)) {
+    if (!anchor || !anchor.isConnected || !visible(anchor) || covered(anchor)) {
       host.style.display = "none";
       return;
     }

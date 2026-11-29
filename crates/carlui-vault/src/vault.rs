@@ -52,10 +52,19 @@ struct VaultFile {
     mk_recovery: Option<Sealed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mk_hello: Option<HelloWrap>,
-    /// Gmail bağlantısı (`mail::Link`), ana anahtarla mühürlü.
+    /// Gmail hesapları (`Vec<mail::Link>`; 1.3.5 ve öncesinde tek `Link`),
+    /// ana anahtarla mühürlü.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mail: Option<Sealed>,
     entries: Vec<EntryRec>,
+}
+
+/// Mühürlü Gmail bağlantısının içeriği.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredMail {
+    Many(Vec<crate::mail::Link>),
+    One(crate::mail::Link),
 }
 
 /// Listede görünen kayıt.
@@ -296,24 +305,29 @@ impl Vault {
         Ok(())
     }
 
-    /// Gmail bağlı mı (kilitliyken de bilinir; içerik çözülmez).
+    /// En az bir Gmail hesabı bağlı mı (kilitliyken de bilinir; içerik çözülmez).
     pub fn has_mail_link(&self) -> bool {
         self.file.mail.is_some()
     }
 
-    pub fn mail_link(&self) -> Result<Option<crate::mail::Link>> {
+    /// Bağlı Gmail hesapları. Eski kasalardaki tek bağlantı da okunur.
+    pub fn mail_links(&self) -> Result<Vec<crate::mail::Link>> {
         let mk = &self.opened()?.mk;
         match &self.file.mail {
-            None => Ok(None),
-            Some(s) => from_json(&crypto::open(mk, AAD_MAIL, s)?).map(Some),
+            None => Ok(Vec::new()),
+            Some(s) => Ok(match from_json::<StoredMail>(&crypto::open(mk, AAD_MAIL, s)?)? {
+                StoredMail::Many(v) => v,
+                StoredMail::One(l) => vec![l],
+            }),
         }
     }
 
-    /// Gmail bağlantısını yazar ya da (`None`) siler; kaydedilemezse eski hal kalır.
-    pub fn set_mail_link(&mut self, link: Option<&crate::mail::Link>) -> Result<()> {
-        let sealed = match link {
-            Some(l) => Some(crypto::seal(&self.opened()?.mk, AAD_MAIL, &to_json(l)?)?),
-            None => None,
+    /// Gmail hesaplarını yazar; liste boşsa bağlantı tümden silinir.
+    /// Kaydedilemezse eski hal kalır.
+    pub fn set_mail_links(&mut self, links: &[crate::mail::Link]) -> Result<()> {
+        let sealed = match links {
+            [] => None,
+            l => Some(crypto::seal(&self.opened()?.mk, AAD_MAIL, &to_json(&l)?)?),
         };
         let old = std::mem::replace(&mut self.file.mail, sealed);
         if let Err(e) = self.save() {
@@ -484,17 +498,43 @@ mod tests {
         let d = tmp();
         let mut v = Vault::create(&d, "parola-1", KdfParams::fast()).unwrap();
         assert!(!v.has_mail_link());
-        let l = crate::mail::Link { client_id: "id".into(), client_secret: "gizli-sir".into(), refresh_token: "1//yenile".into(), email: "a@b.c".into() };
-        v.set_mail_link(Some(&l)).unwrap();
+        let l = |e: &str| crate::mail::Link { client_id: "id".into(), client_secret: "gizli-sir".into(), refresh_token: format!("1//yenile-{e}"), email: e.into() };
+        let both = vec![l("a@b.c"), l("x@y.z")];
+        v.set_mail_links(&both).unwrap();
         let raw = std::fs::read_to_string(d.join("vault.json")).unwrap();
-        assert!(!raw.contains("gizli-sir") && !raw.contains("yenile"));
+        assert!(!raw.contains("gizli-sir") && !raw.contains("yenile") && !raw.contains("a@b.c"));
         let mut w = Vault::load(&d).unwrap();
         assert!(w.has_mail_link());
-        assert!(w.mail_link().is_err());
+        assert!(w.mail_links().is_err());
         w.unlock("parola-1").unwrap();
-        assert_eq!(w.mail_link().unwrap(), Some(l));
-        w.set_mail_link(None).unwrap();
+        assert_eq!(w.mail_links().unwrap(), both);
+        w.set_mail_links(&both[1..]).unwrap();
+        assert_eq!(w.mail_links().unwrap(), both[1..]);
+        w.set_mail_links(&[]).unwrap();
         assert!(!Vault::load(&d).unwrap().has_mail_link());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn eski_tek_gmail_baglantisi_okunur() {
+        let d = tmp();
+        let mut v = Vault::create(&d, "parola-1", KdfParams::fast()).unwrap();
+        let l = crate::mail::Link { client_id: "id".into(), client_secret: "sir".into(), refresh_token: "1//r".into(), email: "a@b.c".into() };
+        // 1.3.5 biçimi: tek bağlantı mühürlü.
+        v.file.mail = Some(crypto::seal(&v.opened().unwrap().mk, AAD_MAIL, &to_json(&l).unwrap()).unwrap());
+        v.save().unwrap();
+        let mut w = Vault::load(&d).unwrap();
+        w.unlock("parola-1").unwrap();
+        assert_eq!(w.mail_links().unwrap(), vec![l.clone()]);
+        // Yazınca liste biçimine geçer.
+        let mut two = w.mail_links().unwrap();
+        let mut x = l.clone();
+        x.email = "x@y.z".into();
+        two.push(x);
+        w.set_mail_links(&two).unwrap();
+        let mut z = Vault::load(&d).unwrap();
+        z.unlock("parola-1").unwrap();
+        assert_eq!(z.mail_links().unwrap(), two);
         let _ = std::fs::remove_dir_all(&d);
     }
 

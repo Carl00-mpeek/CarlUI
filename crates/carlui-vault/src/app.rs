@@ -132,8 +132,14 @@ pub enum Act {
     MailConnect,
     /// Süren Gmail bağlamasından vazgeç.
     MailCancel,
-    /// Gmail bağlantısını kaldır (iki adımlı).
-    MailRemove,
+    /// Bu Gmail hesabının bağlantısını kaldır (iki adımlı).
+    MailRemove(String),
+    /// Gmail kurulum adımının Google Cloud sayfasını aç.
+    MailStep(usize),
+    /// İndirilen istemci JSON dosyasını seç.
+    MailPickJson,
+    /// Google'da Kitle sayfasını aç (yayınla / test kullanıcısı ekle).
+    MailAudience,
     /// Kaydırılabilir alan (tekerlek hedefi, tıklanmaz).
     Scroll,
 }
@@ -283,8 +289,8 @@ pub struct App {
     /// Art arda yanlış parola: bekleme süresi (diskte, bkz. `throttle`).
     throttle: Throttle,
     pub confirm_remove_recovery: bool,
-    /// Gmail bağlantısını kaldırma onayı bekleniyor.
-    pub confirm_mail_remove: bool,
+    /// Bu Gmail hesabının bağlantısını kaldırma onayı bekleniyor.
+    pub confirm_mail_remove: Option<String>,
     /// Panoya verilen tek kullanımlık belirteçler (Aşama 2).
     pub tokens: Tokens,
     /// Ekran görüntüsü aracından gelen, henüz açılmamış 2FA (otpauth adresi).
@@ -374,7 +380,7 @@ impl App {
             clip_seq: None,
             throttle,
             confirm_remove_recovery: false,
-            confirm_mail_remove: false,
+            confirm_mail_remove: None,
             tokens: Tokens::default(),
             import: None,
             batch: None,
@@ -431,7 +437,7 @@ impl App {
         self.import_error = None;
         self.export_error = None;
         self.confirm_remove_recovery = false;
-        self.confirm_mail_remove = false;
+        self.confirm_mail_remove = None;
         self.focus = match self.view {
             View::Setup | View::Locked | View::Recover | View::NewPassword => Some(Focus::Form(0)),
             View::Security => Some(Focus::Form(2)),
@@ -802,8 +808,8 @@ impl App {
         if !matches!(a, Act::RemoveRecovery) {
             self.confirm_remove_recovery = false;
         }
-        if !matches!(a, Act::MailRemove) {
-            self.confirm_mail_remove = false;
+        if !matches!(a, Act::MailRemove(_)) {
+            self.confirm_mail_remove = None;
         }
         match a {
             Act::Focus(f) => self.focus = Some(f),
@@ -847,12 +853,15 @@ impl App {
             Act::LeakCheck => self.leak_start(),
             Act::MailConnect => self.mail_connect(),
             Act::MailCancel => self.mail_cancel(),
-            Act::MailRemove => {
-                if self.confirm_mail_remove {
-                    self.confirm_mail_remove = false;
-                    self.mail_remove();
+            Act::MailStep(i) => self.mail_open_step(i),
+            Act::MailPickJson => self.mail_pick_json(),
+            Act::MailAudience => self.mail_open_audience(),
+            Act::MailRemove(email) => {
+                if self.confirm_mail_remove.as_deref() == Some(email.as_str()) {
+                    self.confirm_mail_remove = None;
+                    self.mail_remove(&email);
                 } else {
-                    self.confirm_mail_remove = true;
+                    self.confirm_mail_remove = Some(email);
                 }
             }
             Act::GoRecover => {

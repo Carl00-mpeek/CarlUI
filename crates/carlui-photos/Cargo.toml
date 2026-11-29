@@ -1,0 +1,16 @@
+[package]
+name = "carlui-photos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+carlui-core.workspace = true
+carlui-ui.workspace = true
+windows.workspace = true
+# WIC'in açamadığı biçimler (Windows 10'da JXL yok, DDS'te yalnızca BC1-3 var).
+# #[implement] makrosu windows_core adını doğrudan arar.
+windows-core = "0.58"
+jxl-oxide = "0.12"
+image_dds = { version = "0.7", default-features = false, features = ["ddsfile"] }

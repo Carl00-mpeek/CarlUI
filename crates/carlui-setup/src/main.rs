@@ -31,6 +31,7 @@ mod install;
 mod notes;
 mod office;
 mod payload;
+mod photos;
 mod shell;
 mod space;
 mod uninstall;

@@ -275,6 +275,85 @@ fn item_to_pin(item: &IShellItem) -> Option<Pinned> {
     }
 }
 
+/// Başlat menüsündeki (kullanıcı + ortak) tüm kısayollar: (kısayol yolu, hedef exe).
+pub fn start_menu_links() -> Vec<(String, String)> {
+    fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<(String, String)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if depth < 3 {
+                    walk(&p, depth + 1, out);
+                }
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                let s = p.to_string_lossy().to_string();
+                if let Some((t, _)) = resolve_lnk(&s) {
+                    if t.to_lowercase().ends_with(".exe") {
+                        out.push((s, t));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for root in ["%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs", "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs"] {
+        walk(std::path::Path::new(&expand_env(root)), 0, &mut out);
+    }
+    out
+}
+
+/// Yardımcı bir sürecin (ör. Steam\bin\cef\…\steamwebhelper.exe) asıl
+/// başlatıcısı: hedefi exe'nin üst klasörlerinden birinde olan en yakın
+/// Başlat menüsü kısayolu. Windows'un çözücüsü kısayol bulamadığında kullanılır.
+pub fn launcher_for_helper(exe: &str, links: &[(String, String)]) -> Option<Pinned> {
+    let exe_path = std::path::Path::new(exe);
+    let own_dir = exe_path.parent()?;
+    // exe zaten bir kısayolun hedefiyse yardımcı değil, kendisi başlatıcı.
+    if links.iter().any(|(_, t)| t.eq_ignore_ascii_case(exe)) {
+        return None;
+    }
+    let normal = |p: &std::path::Path| p.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count();
+    for anc in own_dir.ancestors().skip(1).take(3) {
+        // "C:\Program Files" gibi genel klasörlere çıkma: en az iki ad (…\Program Files\Steam).
+        if normal(anc) < 2 {
+            break;
+        }
+        let anc_l = anc.to_string_lossy().to_lowercase();
+        let hit = links.iter().find(|(_, t)| {
+            let tp = std::path::Path::new(t);
+            let stem = stem_of(t);
+            tp.parent().is_some_and(|d| d.to_string_lossy().to_lowercase() == anc_l) && !stem.contains("unins") && !stem.contains("uninst")
+        });
+        if let Some((lnk, _)) = hit {
+            let item: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(lnk.as_str()), None).ok()? };
+            return item_to_pin(&item);
+        }
+    }
+    None
+}
+
+/// Eski sürümlerin yardımcı süreç exe'siyle kaydettiği sabitlenmişleri (Steam'in
+/// steamwebhelper.exe'si gibi; tıklanınca hiçbir şey açmaz) asıl kısayola çevirir.
+/// Bir şey değiştiyse `true`.
+pub fn heal_helper_pins(pins: &mut [Pinned]) -> bool {
+    if !pins.iter().any(|p| p.path.to_lowercase().ends_with(".exe")) {
+        return false;
+    }
+    let links = start_menu_links();
+    let mut changed = false;
+    for p in pins.iter_mut().filter(|p| p.path.to_lowercase().ends_with(".exe")) {
+        if let Some(mut fixed) = launcher_for_helper(&expand_env(&p.path), &links) {
+            if fixed.aumid.is_empty() {
+                fixed.aumid = p.aumid.clone();
+            }
+            carlui_core::info!("sabitlenmiş onarıldı: {} → {}", p.name, fixed.path);
+            *p = fixed;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Windows görev çubuğuna sabitlenmiş uygulamaları görev çubuğundaki sırayla okur.
 pub fn import_taskbar_pins() -> Vec<Pinned> {
     let mut out = Vec::new();

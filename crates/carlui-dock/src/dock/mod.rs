@@ -381,6 +381,11 @@ impl Dock {
                 SetTimer(hwnd, TIMER_STATUS, 2000, None);
             }
         }
+        let mut pins = dock.cfg.dock.pinned.clone();
+        if crate::apps::heal_helper_pins(&mut pins) {
+            dock.cfg.dock.pinned = pins.clone();
+            let _ = carlui_core::config::update(|c| c.dock.pinned = pins);
+        }
         dock.sync(gfx, tracker, false)?;
         dock.intro()?;
         Ok(dock)

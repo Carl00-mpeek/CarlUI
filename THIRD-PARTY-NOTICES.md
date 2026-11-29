@@ -46,6 +46,11 @@ All of the following are used under the MIT license (most are dual-licensed
 | ndarray, matrixmultiply, rawpointer | MIT OR Apache-2.0 | https://github.com/rust-ndarray/ndarray |
 | portable-atomic, portable-atomic-util | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic |
 | tracing, tracing-core | MIT | https://github.com/tokio-rs/tracing |
+| jxl-oxide, jxl-bitstream, jxl-coding, jxl-color, jxl-frame, jxl-grid, jxl-image, jxl-jbr, jxl-modular, jxl-oxide-common, jxl-render, jxl-threadpool, jxl-vardct (Photos: JPEG XL) | MIT OR Apache-2.0 | https://github.com/tirr-c/jxl-oxide |
+| image_dds, ddsfile, bcdec_rs (Photos: DDS textures) | MIT | https://github.com/ScanMountGoat/image_dds |
+| rayon, rayon-core, crossbeam-deque, crossbeam-epoch, crossbeam-utils, either, half, bitflags, bytemuck, byteorder, thiserror, enum-primitive-derive | MIT OR Apache-2.0 (bytemuck also Zlib, byteorder also Unlicense) | crates.io |
+| brotli-decompressor | BSD-3-Clause OR MIT | https://github.com/dropbox/rust-brotli-decompressor |
+| alloc-no-stdlib, alloc-stdlib (used by brotli-decompressor) | BSD-3-Clause | https://github.com/dropbox/rust-alloc-no-stdlib |
 | ruzstd (setup only) | MIT | https://github.com/KillingSpark/zstd-rs |
 | zstd, zstd-safe, zstd-sys (build time only, compresses the setup payload) | MIT / BSD-3-Clause | https://github.com/gyscos/zstd-rs |
 | jxl-oxide, jxl-bitstream, jxl-coding, jxl-color, jxl-frame, jxl-grid, jxl-image, jxl-jbr, jxl-modular, jxl-oxide-common, jxl-render, jxl-threadpool, jxl-vardct (JPEG XL decoder) | MIT OR Apache-2.0 | https://github.com/tirr-c/jxl-oxide |

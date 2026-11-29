@@ -326,6 +326,16 @@ impl Dock {
             carlui_core::info!("sabitlendi: {} → {}", p.name, p.path);
             return p;
         }
+        // Çözücü kısayol bulamadıysa: yardımcı sürecin üst klasöründeki başlatıcı.
+        if !e.exe.is_empty() {
+            if let Some(mut p) = crate::apps::launcher_for_helper(&e.exe, &crate::apps::start_menu_links()) {
+                if p.aumid.is_empty() {
+                    p.aumid = e.app.aumid.clone();
+                }
+                carlui_core::info!("sabitlendi (başlatıcı): {} → {}", p.name, p.path);
+                return p;
+            }
+        }
         let path = if !e.app.aumid.is_empty() && e.exe.is_empty() {
             format!("shell:AppsFolder\\{}", e.app.aumid)
         } else {

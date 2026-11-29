@@ -43,6 +43,18 @@ async function savedToken() {
   }
 }
 
+// Kasada Gmail bağlı mı (son bilinen). Kasa kapalıyken bilinemez; bağlı olduğu
+// biliniyorsa kod kutusunda "Carl Vault kilitli" çıksın, basınca kasa açılsın.
+async function mailcode(url, since) {
+  const r = await call("/vault/mailcode", { url, since }, 5000);
+  try {
+    if (r && (r.ok || r.locked)) await API.storage.local.set({ carluiMail: true });
+    else if (r && !r.closed && !r.pair && !r.off && !r.fallback) await API.storage.local.set({ carluiMail: false });
+    else if ((!r || r.closed) && (await API.storage.local.get("carluiMail")).carluiMail) return { ok: false, locked: true };
+  } catch {}
+  return r;
+}
+
 let pairing = null;
 function pair() {
   pairing ??= raw("/vault/pair", {}, 0, "")
@@ -289,7 +301,7 @@ API.runtime.onMessage.addListener((msg, sender, reply) => {
     msg.op === "vault-find" ? call("/vault/find", { url }, 5000)
     : msg.op === "vault-fill" ? call("/vault/fill", { url, id: String(msg.id || "") }, 5000)
     : msg.op === "vault-open" ? call("/vault/open", {}, 15000)
-    : msg.op === "vault-mailcode" ? call("/vault/mailcode", { url, since: Number(msg.since) || 0 }, 5000)
+    : msg.op === "vault-mailcode" ? mailcode(url, Number(msg.since) || 0)
     : msg.op === "vault-capture" ? capture(tab, url, msg)
     : msg.op === "vault-pending" ? (pending.get(tab)?.check ?? Promise.resolve({ show: false }))
     : msg.op === "vault-save" ? save(tab, msg.name)

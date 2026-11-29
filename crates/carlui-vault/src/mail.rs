@@ -56,6 +56,16 @@ impl std::fmt::Debug for Link {
     }
 }
 
+/// Google Cloud'un indirttiği `client_secret_….json` dosyasından istemci
+/// kimliği ve sırrı (`installed` ya da `web` altında).
+pub fn client_from_json(text: &str) -> Option<(String, Zeroizing<String>)> {
+    let v: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    let c = v.get("installed").or_else(|| v.get("web"))?;
+    let id = c.get("client_id")?.as_str()?.trim();
+    let secret = c.get("client_secret")?.as_str()?.trim();
+    (id.ends_with(".apps.googleusercontent.com") && !id.contains(char::is_whitespace) && !secret.is_empty()).then(|| (id.to_string(), Zeroizing::new(secret.to_string())))
+}
+
 /// Postada bulunan kod.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -404,7 +414,8 @@ pub fn parse_message(v: &serde_json::Value) -> Option<Found> {
     let from = header(payload, "From");
     let (mut plain, mut html) = (String::new(), String::new());
     collect(payload, &mut plain, &mut html, 0);
-    let text = if plain.trim().is_empty() { html_text(&html) } else { plain };
+    // Bazı siteler (ör. Roblox) "düz metin" kısmına da etiket koyar: "<b>074316</b>".
+    let text = if plain.trim().is_empty() { html_text(&html) } else if plain.contains("</") || plain.contains("<br") { html_text(&plain) } else { plain };
     let code = find_code(subject, &text)?;
     let at_ms = v.get("internalDate").and_then(|d| d.as_str()).and_then(|d| d.parse().ok()).unwrap_or(0);
     Some(Found { code, from: from.chars().take(80).collect(), domain: sender_domain(from), at_ms })
@@ -524,7 +535,7 @@ pub fn pkce() -> Option<Pkce> {
 
 pub fn auth_url(client_id: &str, redirect: &str, p: &Pkce) -> String {
     format!(
-        "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
+        "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account%20consent",
         enc(client_id),
         enc(redirect),
         enc(SCOPE),
@@ -735,6 +746,22 @@ mod tests {
     }
 
     #[test]
+    fn roblox() {
+        let body = "Merhaba,
+
+Tek Kullanımlık Roblox Kodun: 074316. Giriş yapmak için bu kodu giriş ekranına gir. Bu kodun süresi 15 dakika sonra dolacak.
+
+Bu kodu kimseyle paylaşma.
+
+Giriş talebinin geldiği yer: Konya, Konya, Türkiye.";
+        assert_eq!(find_code("Roblox Tek Kullanımlık Kodun", body).as_deref(), Some("074316"));
+        // Roblox'un "düz metin" kısmı etiketli gelir; "</b>" bağlantı sanılmamalı.
+        let tagged = "Merhaba,<br><br>Tek Kullanımlık Roblox Kodun: <b>047133</b>. Giriş yapmak için bu kodu giriş ekranına gir.<br><br>Giriş talebinin geldiği yer: Konya.";
+        assert_eq!(find_code("", tagged), None);
+        assert_eq!(find_code("", &html_text(tagged)).as_deref(), Some("047133"));
+    }
+
+    #[test]
     fn google_ve_steam() {
         assert_eq!(find_code("G-123456 is your Google verification code", "").as_deref(), Some("123456"));
         assert_eq!(find_code("Your Steam account: Access from new computer", "Here is the Steam Guard code you need to login to account carl:\n\nF4K2Q\n\nThis email was generated").as_deref(), Some("F4K2Q"));
@@ -809,5 +836,17 @@ mod tests {
         assert_eq!(query_value("state=x&code=4%2F0Ab_c%20d", "code").as_deref(), Some("4/0Ab_c d"));
         assert_eq!(query_value("code=1%", "code").as_deref(), Some("1%"));
         assert_eq!(quoted("a\"b\\c\n"), "\"a\\\"b\\\\c\"");
+        assert!(u.contains("prompt=select_account%20consent"));
+    }
+
+    #[test]
+    fn istemci_json_dosyasi() {
+        let j = r#"{"installed":{"client_id":"12-ab.apps.googleusercontent.com","project_id":"p","client_secret":"GOCSPX-x","redirect_uris":["http://localhost"]}}"#;
+        let (id, s) = client_from_json(j).unwrap();
+        assert_eq!((id.as_str(), s.as_str()), ("12-ab.apps.googleusercontent.com", "GOCSPX-x"));
+        assert!(client_from_json(r#"{"web":{"client_id":"1.apps.googleusercontent.com","client_secret":"y"}}"#).is_some());
+        assert!(client_from_json(r#"{"installed":{"client_id":"başka","client_secret":"y"}}"#).is_none());
+        assert!(client_from_json(r#"{"installed":{"client_id":"1.apps.googleusercontent.com"}}"#).is_none());
+        assert!(client_from_json("12-ab.apps.googleusercontent.com").is_none());
     }
 }

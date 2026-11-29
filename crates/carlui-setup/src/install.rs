@@ -8,7 +8,7 @@
 //! Office (dosya türleriyle), CPU sıcaklığı görevi (UAC).
 //! Başlangıç kaydını CarlUI'nin kendisi, açıldığında kendi konumuna göre kurar.
 
-use crate::{office, payload, shell, WM_APP_PROGRESS};
+use crate::{office, payload, photos, shell, WM_APP_PROGRESS};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -276,6 +276,13 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
         }
     } else {
         office::remove(&o.dir);
+    }
+    if o.dir.join(photos::EXE).exists() {
+        tick(rep, t!("Fotoğraflar resim türleri kaydediliyor", "Registering Photos image types"));
+        let link = shell::menu_dir().is_some_and(|m| shell::shortcut(&m.join(photos::LINK), &o.dir.join(photos::EXE), "", t!("Fotoğrafları ve resimleri görüntüler", "Views photos and images")));
+        if !(photos::register(&o.dir) && link) {
+            notes.push(t!("Fotoğraflar resim türlerinin bir kısmı kaydedilemedi", "Some Photos image types couldn't be registered").into());
+        }
     }
     if o.desktop && !shell::desktop_link().is_some_and(|l| shell::shortcut(&l, &exe, "", t!("CarlUI kabuğunu başlatır", "Starts the CarlUI shell"))) {
         notes.push(t!("Masaüstü kısayolu oluşturulamadı", "Couldn't create the desktop shortcut").into());

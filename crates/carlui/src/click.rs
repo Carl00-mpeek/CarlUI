@@ -15,7 +15,9 @@ use carlui_core::cursor::{self, swap};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
+#[cfg(test)]
+use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::*;
@@ -23,9 +25,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Basılıyken boyut.
 const PRESSED: f32 = 0.75;
-/// Küçülme ve geri büyüme süreleri.
-const DOWN: Duration = Duration::from_millis(70);
-const UP: Duration = Duration::from_millis(170);
+/// Kademe noktaları (ms, boyut); aralarından ekran hızında akarak geçilir.
+/// Basma: %100 → %90 → %80 → %75.
+const DOWN: &[(f32, f32)] = &[(0.0, 1.0), (20.0, 0.9), (40.0, 0.8), (60.0, PRESSED)];
+/// Bırakma: %75 → %80 → %90, bitiş: %90 → %100.
+const UP: &[(f32, f32)] = &[(0.0, PRESSED), (25.0, 0.8), (60.0, 0.9), (120.0, 1.0)];
 
 /// Ham girdideki tuş bayrakları (RI_MOUSE_*).
 const LEFT_DOWN: u16 = 0x0001;
@@ -36,10 +40,14 @@ const RIGHT_UP: u16 = 0x0008;
 /// CarlUI imlecinin keskin küçük kareleri: (rol, boyut) → görsel.
 static SHARP: Mutex<Option<HashMap<(u32, u32), swap::Pixels>>> = Mutex::new(None);
 
-/// Küçülmenin kullandığı boyutlar: asıl boyutun %75'i ile asıl boyut arası.
+/// `k` katındaki piksel boyutu.
+fn px_size(base: u32, k: f32) -> u32 {
+    ((base as f32 * k).round() as u32).clamp(8.min(base), base)
+}
+
+/// Geçişin kullandığı her piksel boyutu: %75 ile asıl boyut arası.
 fn sizes(base: u32) -> Vec<u32> {
-    let lo = (base as f32 * PRESSED).round() as u32;
-    (lo.max(8)..base).collect()
+    (px_size(base, PRESSED)..base).collect()
 }
 
 /// CarlUI imleci uygulandıktan sonra (imleç iş parçacığında): ok ve elin
@@ -72,28 +80,62 @@ fn sharp(id: u32, size: u32) -> Option<swap::Pixels> {
     SHARP.lock().ok()?.as_ref()?.get(&(id, size)).cloned()
 }
 
-/// Yavaş biten geçiş (0..1 → 0..1).
-fn ease_out(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
-
+/// Kademe noktaları arasında doğrusal akan canlandırma.
 #[derive(Clone, Copy)]
 struct Anim {
+    /// Yolun başlangıcı (ortadan girildiyse geçmişte).
     start: Instant,
-    from: f32,
-    to: f32,
-    len: Duration,
+    path: &'static [(f32, f32)],
+}
+
+/// Yolda `t` ms'deki boyut.
+fn interp(path: &[(f32, f32)], t: f32) -> f32 {
+    let Some(&(_, mut last)) = path.first() else { return 1.0 };
+    for w in path.windows(2) {
+        let ((t0, k0), (t1, k1)) = (w[0], w[1]);
+        if t <= t0 {
+            return k0;
+        }
+        if t < t1 {
+            return k0 + (k1 - k0) * (t - t0) / (t1 - t0);
+        }
+        last = k1;
+    }
+    last
+}
+
+/// `k` boyutuna yolda ilk varılan an (yol tek yönlü).
+fn time_of(path: &[(f32, f32)], k: f32) -> f32 {
+    for w in path.windows(2) {
+        let ((t0, k0), (t1, k1)) = (w[0], w[1]);
+        let (lo, hi) = if k0 < k1 { (k0, k1) } else { (k1, k0) };
+        if (lo..=hi).contains(&k) {
+            return if k1 == k0 { t0 } else { t0 + (t1 - t0) * (k - k0) / (k1 - k0) };
+        }
+    }
+    // Yolun dışında: başlangıçtan önceyse baştan, sonrasıysa sondan.
+    let (first, last) = (path[0], path[path.len() - 1]);
+    if (first.1 < last.1) == (k < first.1) { first.0 } else { last.0 }
 }
 
 impl Anim {
+    /// `from` boyutundan devam eder (yarıda bırakılan basma geri küçülmesin,
+    /// geri büyürken yeniden basılınca o boyuttan küçülsün).
+    fn new(path: &'static [(f32, f32)], from: f32, now: Instant) -> Anim {
+        let t = std::time::Duration::from_secs_f32(time_of(path, from) / 1000.0);
+        Anim { start: now.checked_sub(t).unwrap_or(now), path }
+    }
+
+    fn ms(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.start).as_secs_f32() * 1000.0
+    }
+
     fn at(&self, now: Instant) -> f32 {
-        let t = now.saturating_duration_since(self.start).as_secs_f32() / self.len.as_secs_f32();
-        self.from + (self.to - self.from) * ease_out(t)
+        interp(self.path, self.ms(now))
     }
 
     fn done(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) >= self.len
+        self.path.last().is_none_or(|l| self.ms(now) >= l.0)
     }
 }
 
@@ -116,7 +158,7 @@ impl Press {
 
     /// `k` katındaki kareyi gösterir (boyut değiştiyse).
     fn show(&mut self, k: f32) {
-        let w = ((self.src.w as f32 * k).round() as u32).clamp(8, self.src.w as u32);
+        let w = px_size(self.src.w as u32, k);
         if self.shown == Some(w) {
             return;
         }
@@ -153,17 +195,15 @@ impl Drop for Press {
 struct State {
     press: Option<Press>,
     anim: Option<Anim>,
+    /// Gösterilen kademe (1 = asıl boyut).
+    k: f32,
     held: bool,
 }
 
 impl State {
-    fn now_k(&self, now: Instant) -> f32 {
-        self.anim.map_or(if self.held { PRESSED } else { 1.0 }, |a| a.at(now))
-    }
-
-    fn animate(&mut self, to: f32, len: Duration, now: Instant) {
-        let from = self.now_k(now);
-        self.anim = Some(Anim { start: now, from, to, len });
+    fn animate(&mut self, seq: &'static [(f32, f32)], now: Instant) {
+        let from = if self.press.is_some() && self.k > 0.0 { self.k } else { 1.0 };
+        self.anim = Some(Anim::new(seq, from, now));
     }
 }
 
@@ -212,34 +252,45 @@ pub fn input(hwnd: HWND, lp: LPARAM, cfg: &CursorConfig) {
                     return;
                 }
                 s.anim = None;
+                s.k = 1.0;
             }
-            s.animate(PRESSED, DOWN, now);
+            s.animate(DOWN, now);
             s.held = true;
+            step(s, now);
             clock::start(hwnd, clock::CLICK);
         } else if s.held && (flags & up != 0 || unsafe { GetAsyncKeyState(vk.0 as i32) } >= 0) {
             // Bırakma kaçırıldıysa (ör. güvenli masaüstü) tuşun durumu düzeltir.
             s.held = false;
-            s.animate(1.0, UP, now);
+            s.animate(UP, now);
+            step(s, now);
             clock::start(hwnd, clock::CLICK);
         }
     });
+}
+
+/// Şu anki kareyi gösterir; canlandırma bittiyse `true`. Bırakma bitince
+/// asıl imleç geri konur.
+fn step(s: &mut State, now: Instant) -> bool {
+    let (Some(p), Some(a)) = (s.press.as_mut(), s.anim) else { return true };
+    let k = a.at(now);
+    p.show(k);
+    s.k = k;
+    if a.done(now) {
+        s.anim = None;
+        if !s.held {
+            s.press = None;
+            s.k = 1.0;
+        }
+        return true;
+    }
+    false
 }
 
 /// `FRAME`: canlandırmayı ilerletir; geri büyüme bitince asıl imleç döner.
 pub fn tick() {
     clock::done();
     STATE.with_borrow_mut(|s| {
-        let now = Instant::now();
-        let (Some(p), Some(a)) = (s.press.as_mut(), s.anim) else {
-            clock::stop(clock::CLICK);
-            return;
-        };
-        p.show(a.at(now));
-        if a.done(now) {
-            s.anim = None;
-            if !s.held {
-                s.press = None;
-            }
+        if step(s, Instant::now()) {
             clock::stop(clock::CLICK);
         }
     });
@@ -256,19 +307,39 @@ pub fn stop() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn boyutlar_yuzde_75_ile_asil_arasi() {
-        assert_eq!(sizes(24), (18..24).collect::<Vec<_>>());
-        assert_eq!(sizes(32).first(), Some(&24));
-        assert!(!sizes(32).contains(&32));
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
     }
 
     #[test]
-    fn gecis_hizli_baslar_yavas_biter() {
-        assert_eq!(ease_out(0.0), 0.0);
-        assert_eq!(ease_out(1.0), 1.0);
-        // Bırakmanın ilk üçte birinde %90'ı geçer (görseldeki "Release ~%90").
-        let a = Anim { start: Instant::now(), from: PRESSED, to: 1.0, len: UP };
-        assert!(a.at(a.start + UP / 3) > 0.9);
+    fn her_piksel_boyutu_hazir() {
+        assert_eq!(sizes(32), (24..32).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn kademelerden_akarak_gecer() {
+        let now = Instant::now();
+        let ms = |n| now + Duration::from_millis(n);
+        let down = Anim::new(DOWN, 1.0, now);
+        assert!(near(down.at(now), 1.0));
+        assert!(near(down.at(ms(10)), 0.95));
+        assert!(near(down.at(ms(20)), 0.9));
+        assert!(near(down.at(ms(40)), 0.8));
+        assert!(near(down.at(ms(60)), PRESSED));
+        assert!(down.done(ms(60)));
+        let up = Anim::new(UP, PRESSED, now);
+        assert!(near(up.at(ms(25)), 0.8));
+        assert!(near(up.at(ms(60)), 0.9));
+        assert!(near(up.at(ms(200)), 1.0));
+    }
+
+    #[test]
+    fn yarida_birakilinca_oradan_devam() {
+        let now = Instant::now();
+        // %90'dayken bırakıldı: geri küçülmeden %90'dan büyür.
+        let up = Anim::new(UP, 0.9, now);
+        assert!(near(up.at(now), 0.9));
+        // %90'a dönerken yeniden basıldı: %90'dan küçülür.
+        assert!(near(Anim::new(DOWN, 0.9, now).at(now), 0.9));
     }
 }

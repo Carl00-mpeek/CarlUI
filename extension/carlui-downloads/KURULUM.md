@@ -67,8 +67,13 @@ boyut görünür.
 Site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456**
 çıkar; basınca kod yazılır. Kod kendiliğinden yazılmaz.
 
-- Kasa açık olmalı. Kilitliyse düğme **Carl Vault kilitli** der; basınca kasa
-  öne gelir, kilidi açınca kod çıkar.
+- Kasanın sürekli açık kalması gerekmez. Kilitli ya da kapalıysa düğme **Carl
+  Vault kilitli** der; basınca kasa açılıp öne gelir, ana parolayı yazınca
+  sitenin postasındaki kod kendiliğinden kutuya yazılır (2 dk bekler; başka bir
+  siteden gelen kod yazılmaz, düğmede gösterilir). (Kasa kapalıyken bu düğme, Gmail'in bağlı olduğunu eklenti bir kez
+  öğrendikten sonra çıkar.)
+- Kod penceresi bir giriş formunun üstünde açılırsa, arkada kalan giriş kutusunun
+  **Carl Vault** düğmesi gizlenir; kod için **Vault: …** düğmesini kullan.
 - Yalnızca kod kutusu görünürken ve son 15 dakikada gelen postalara bakılır.
   Gmail'e yalnızca okuma izniyle bağlanılır; posta içeriği kaydedilmez, bağlantı
   anahtarı kasanın içinde şifreli durur.
@@ -83,25 +88,32 @@ Site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456**
   açmaz.
 
 **Bir kez kurulum (yaklaşık 5 dakika).** Google, Gmail'i okuyan her uygulamanın
-kendi OAuth istemcisi olmasını ister; bu istemci senin Google hesabında olur:
+kendi OAuth istemcisi olmasını ister; bu istemci senin Google hesabında olur.
+Carl Vault → **Güvenlik → E-posta kodları (Gmail)** bölümündeki her adımın **Aç**
+düğmesi Google Cloud'da doğru sayfayı açar:
 
-1. https://console.cloud.google.com adresinde yeni bir proje oluştur.
-2. **API'ler ve Hizmetler → Kitaplık**'ta **Gmail API**'yi bul, **Etkinleştir**'e bas.
-3. **OAuth izin ekranı**'nda (Google Auth Platform) kullanıcı türü **Harici**
-   seç, uygulama adı ve e-posta adresini gir.
-4. **Kitle (Audience)** bölümünde **Uygulamayı yayınla**'ya bas (**Yayında /
-   In production**). Test modunda kalırsa Google bağlantıyı 7 günde bir düşürür.
-   Uygulama doğrulanmamış kalır; bu yalnızca senin kullanımın için sorun değildir.
-5. **İstemciler → İstemci oluştur**, tür **Masaüstü uygulaması**. Çıkan
-   **İstemci kimliği** ve **İstemci sırrı**'nı kopyala.
-6. Carl Vault → **Güvenlik → E-posta kodları (Gmail)** bölümüne ikisini yapıştır,
-   **Gmail'i bağla**'ya bas. Tarayıcıda hesabını seç. "Google bu uygulamayı
-   doğrulamadı" uyarısında **Gelişmiş → (uygulama adı) sayfasına git**'e bas,
-   Gmail okuma iznini onayla. Sekme "Gmail bağlandı" deyince kapatabilirsin.
+1. Yeni bir proje oluştur (adı önemli değil).
+2. **Gmail API**'de **Etkinleştir**'e bas.
+3. Google Auth Platform'da **Başlayın**'a bas: uygulama adı ve e-posta adresini
+   gir, kitle **Harici** olsun. Sonra **Kitle (Audience)** sayfasında
+   **Uygulamayı yayınla**'ya bas (**Yayında / In production**). Test modunda
+   kalırsa Google bağlantıyı 7 günde bir düşürür. Uygulama doğrulanmamış kalır;
+   bu yalnızca senin kullanımın için sorun değildir.
+4. **İstemci oluştur**, tür **Masaüstü uygulaması**. Oluşunca **JSON'u indir**'e bas.
+5. Carl Vault'ta **İndirilen JSON'u seç…** ile dosyayı seç (kimlik ve sır kendiliğinden
+   dolar; istersen ikisini elle de yapıştırabilirsin), **Gmail'i bağla**'ya bas.
+   Tarayıcıda hesabını seç. "Google bu uygulamayı doğrulamadı" uyarısında
+   **Gelişmiş → (uygulama adı) sayfasına git**'e bas, Gmail okuma iznini onayla.
+   Sekme "Gmail bağlandı" deyince kapatabilirsin.
 
-Bağlantıyı **Bağlantıyı kaldır** ile silersin; izin Google tarafında da geri
-alınır. Ayarlar → Carl Vault → "Tarayıcıda doldurma" kapalıysa kod düğmesi de
-çıkmaz.
+**Birden çok hesap:** Bağlandıktan sonra **Başka hesap ekle**'ye bas ve tarayıcıda
+diğer hesabı seç; aynı istemci kullanılır, kurulum tekrarlanmaz. Kod istenince
+tüm hesaplara bakılır. Google "Erişim engellendi … doğrulama sürecini
+tamamlamadı" (403 access_denied) derse uygulaman hâlâ test modundadır: **Kitle**
+sayfasında **Uygulamayı yayınla**'ya bas ya da yeni adresi **Test kullanıcıları**na
+ekle (test modunda bağlantı 7 günde düşer). Bir hesabı yanındaki **Kaldır** ile silersin; izin Google
+tarafında da geri alınır. Son hesap da kaldırılırsa istemci bilgisi de silinir.
+Ayarlar → Carl Vault → "Tarayıcıda doldurma" kapalıysa kod düğmesi de çıkmaz.
 
 ## İndirmeler: ne yapar?
 - **İndirme yöneticisi açıkken:** Tarayıcıda bir indirme başlayınca tarayıcıdaki
