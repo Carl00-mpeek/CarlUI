@@ -395,7 +395,10 @@ impl Viewer {
         });
         self.loader.want_full(jobs);
         let (a, b) = self.strip_range;
-        let (lo, hi) = (a.saturating_sub(40), (b + 40).min(n));
+        // Şerit aralığı eski olabilir (silme sonrası, ya da şerit kayarken ilk
+        // hücre listenin ötesinde): dilim sınırları listeye sığsın.
+        let hi = (b + 40).min(n);
+        let lo = a.saturating_sub(40).min(hi);
         let window: Vec<&PathBuf> = self.items[lo..hi].iter().collect();
         self.thumbs.retain(|p, _| window.contains(&p));
         // Önce geçerli resim (tam boy gelene kadar onu gösteririz), sonra şerit.
