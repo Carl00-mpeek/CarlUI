@@ -14,6 +14,7 @@ pub mod app_sound;
 mod arrange;
 pub mod calc;
 pub mod clipsearch;
+mod csettings;
 pub mod currency;
 mod download;
 mod emoji;

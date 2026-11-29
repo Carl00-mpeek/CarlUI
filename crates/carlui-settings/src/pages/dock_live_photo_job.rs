@@ -268,6 +268,9 @@ impl State {
 
 /// Fotoğraf seçme penceresi (WIC'in çözdüğü biçimler); iptalde `None`.
 pub fn pick_photo() -> Option<PathBuf> {
+    if crate::meta::probing() {
+        return None;
+    }
     use windows::core::{w, PWSTR};
     use windows::Win32::UI::{Controls::Dialogs::*, Input::KeyboardAndMouse::GetActiveWindow};
     let mut buf = [0u16; 1024];

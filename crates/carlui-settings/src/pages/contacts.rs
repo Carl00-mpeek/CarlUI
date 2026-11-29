@@ -12,6 +12,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 /// Windows dosya seçicisi (.vcf); iptal edilirse None.
 fn pick_vcf() -> Option<std::path::PathBuf> {
+    if crate::meta::probing() {
+        return None;
+    }
     let mut buf = [0u16; 1024];
     unsafe {
         let mut ofn = OPENFILENAMEW {

@@ -13,6 +13,9 @@ use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESY
 
 /// Yedeğin konacağı klasörü seçtirir; iptalde None.
 fn pick_folder() -> Option<std::path::PathBuf> {
+    if crate::meta::probing() {
+        return None;
+    }
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let _ = dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
@@ -98,6 +101,9 @@ pub fn import(cfg: &mut Config) -> Result<Option<String>, String> {
 
 /// Bildirim sesi için .wav dosyası seçtirir; iptalde None.
 pub fn pick_wav() -> Option<String> {
+    if crate::meta::probing() {
+        return None;
+    }
     let mut buf = [0u16; 1024];
     unsafe {
         let mut ofn = OPENFILENAMEW {

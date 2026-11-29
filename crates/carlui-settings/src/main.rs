@@ -15,8 +15,10 @@ extern crate carlui_core;
 mod find;
 mod info;
 mod input;
+mod meta;
 mod pages;
 mod recorder;
+mod snapshot;
 mod ui;
 mod welcome;
 
@@ -46,7 +48,7 @@ use windows::{
             Dxgi::Common::*,
             Gdi::*,
         },
-        System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        System::{Com::*, DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
         UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
 };
@@ -98,6 +100,8 @@ pub enum Act {
     Update(pages::update::UpdateAct),
     /// Arama sonucu: sayfaya git, satıra (sayfa başından uzaklık, yükseklik) kaydır.
     Jump(Page, f32, f32),
+    /// Bölüm başlığındaki "Varsayılana döndür" (ilk tıklama onay ister).
+    ResetSection(Page, String),
     /// Arama kutusuna odaklan / kutuyu temizle.
     SearchFocus,
     SearchClear,
@@ -136,6 +140,14 @@ pub struct App {
     pub search: find::Search,
     /// Aramadan gidilen satır kısa süre vurgulanır: (sayfa, y, yükseklik, ne zaman).
     flash: Option<(Page, f32, f32, Instant)>,
+    /// Bölüm alanları, "Yeni" rozetleri ve dizin dosyası çıkarıldı mı (bkz. `meta`).
+    meta_ready: bool,
+    /// `--jump` ile istenen satır: dizin çıkınca oraya gidilir.
+    jump: Option<(Page, String)>,
+    /// `--index`: dizini yaz ve çık.
+    index_only: bool,
+    /// Geliştirme: pencere yerine bu bit eşlemeye çiz (bkz. `snapshot.rs`).
+    snap: Option<(ID2D1RenderTarget, u32, u32)>,
 }
 
 thread_local! {
@@ -194,6 +206,9 @@ impl App {
         if !matches!(a, Act::SearchFocus | Act::SearchClear) {
             self.search.focus = false;
         }
+        if !matches!(a, Act::ResetSection(..)) {
+            meta::disarm();
+        }
         match a {
             Act::SearchFocus => {
                 self.search.focus = true;
@@ -215,6 +230,17 @@ impl App {
                 self.scroll.insert(pg, (y - 24.0).max(0.0));
                 self.flash = (h > 0.0).then(|| (pg, y, h, Instant::now()));
             }
+            Act::ResetSection(pg, title) => match meta::reset_click(&self.cfg, pg, &title) {
+                Some(c) => {
+                    self.cfg = c;
+                    carlui_core::lang::apply(&self.cfg.general.language);
+                    self.error = None;
+                    self.save();
+                }
+                None => unsafe {
+                    SetTimer(self.hwnd, 3, 4100, None);
+                },
+            },
             Act::Look(l) => pages::looks::act(self, l),
             Act::PetPhoto(x) => pages::dock_live_photo::act(self, x),
             Act::Weather(x) => pages::dock_live_weather::act(self, x),
@@ -426,7 +452,8 @@ impl App {
         self.hits.iter().rev().filter(|(r, a)| r.contains(pt) && !matches!(a, Act::Scroll)).map(|(_, a)| a.clone()).next()
     }
 
-    fn paint(&mut self) -> Result<()> {
+    /// Pencerenin Direct2D hedefi (gerekirse yaratılır, boyutu pencereye uyar).
+    fn hwnd_target(&mut self) -> Result<(ID2D1HwndRenderTarget, u32, u32)> {
         let mut rc = RECT::default();
         unsafe { GetClientRect(self.hwnd, &mut rc)? };
         let (pw, ph) = ((rc.right - rc.left).max(1) as u32, (rc.bottom - rc.top).max(1) as u32);
@@ -447,6 +474,19 @@ impl App {
                 rt.Resize(&D2D_SIZE_U { width: pw, height: ph })?;
             }
         }
+        Ok((rt, pw, ph))
+    }
+
+    fn paint(&mut self) -> Result<()> {
+        // Anlık görüntü kipi (bkz. `snapshot.rs`): pencere yerine bit eşleme.
+        let (tgt, pw, ph): (ID2D1RenderTarget, u32, u32) = match &self.snap {
+            Some(s) => s.clone(),
+            None => {
+                let (rt, pw, ph) = self.hwnd_target()?;
+                (rt.cast()?, pw, ph)
+            }
+        };
+        let rt = &tgt;
         let s = self.scale;
         let (w, h) = (pw as f32 / s, ph as f32 / s);
         let mut hits = std::mem::take(&mut self.hits);
@@ -456,7 +496,7 @@ impl App {
         // Arama başlayınca bütün sayfalar bir kez, görünmeden çizilip satırları
         // toplanır. Karenin vurgu/baloncuk listeleri sıfırlanmadan önce
         // yapılır ki görünmeyen satırlar onlara karışmasın.
-        if self.search.active() && self.search.index.is_none() {
+        if (self.search.active() && self.search.index.is_none()) || !self.meta_ready {
             let base: ID2D1RenderTarget = rt.cast()?;
             let mut scratch = Vec::new();
             let mut p = P { rt: &base, fonts: &self.fonts, mouse: (-1.0e6, -1.0e6), hits: &mut scratch, accent: carlui_ui::tone::accent(self.accent) };
@@ -469,8 +509,26 @@ impl App {
                 base.PopAxisAlignedClip();
                 let _ = rt.EndDraw(None, None);
             }
-            self.search.index = Some(index);
+            if !self.meta_ready {
+                self.meta_ready = true;
+                meta::init(self, &index, &scratch);
+                if let Some((pg, label)) = self.jump.take() {
+                    let want = find::fold(label.trim());
+                    let hit = index.iter().filter(|e| e.page == pg).find(|e| find::fold(&e.label) == want).or_else(|| index.iter().find(|e| find::fold(&e.label) == want));
+                    match hit {
+                        Some(e) => self.act(Act::Jump(e.page, e.y, e.h)),
+                        None => self.act(Act::Page(pg)),
+                    }
+                }
+                if self.index_only {
+                    return Ok(());
+                }
+            }
+            if self.search.active() {
+                self.search.index = Some(index);
+            }
         }
+        meta::refresh(&self.cfg);
         tween::frame();
         carlui_ui::paint::hover_frame();
         info::begin();
@@ -610,6 +668,9 @@ impl App {
             }
             p.glyph(pg.glyph(), R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, TEXT, 0.9);
             p.text(pg.title(), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.5, self.page == *pg, TEXT, 0.92, Align::Left);
+            if meta::page_has_new(*pg) {
+                p.round(R::new(r.right() - 16.0, r.y + r.h / 2.0 - 3.5, 7.0, 7.0), 3.5, carlui_ui::tone::accent(self.accent), 1.0);
+            }
             p.hit(r, Act::Page(*pg));
         }
         let r = R::new(10.0, h - 50.0, SIDEBAR - 20.0, 38.0);
@@ -626,8 +687,34 @@ fn xy(lp: LPARAM) -> (f32, f32) {
     ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
 }
 
+const JUMP_TAG: usize = 0x4A4D;
+
+/// Açık pencereye "şu satıra git" der (WM_COPYDATA, "sayfa\tbaşlık").
+unsafe fn send_jump(h: HWND, page: Page, label: &str) {
+    let text = format!("{}\t{label}", page.arg());
+    let cds = COPYDATASTRUCT { dwData: JUMP_TAG, cbData: text.len() as u32, lpData: text.as_ptr() as _ };
+    let _ = SendMessageW(h, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize));
+}
+
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_COPYDATA => {
+            let cds = &*(lp.0 as *const COPYDATASTRUCT);
+            if cds.dwData != JUMP_TAG || cds.lpData.is_null() {
+                return LRESULT(0);
+            }
+            let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+            let text = String::from_utf8_lossy(bytes).into_owned();
+            if let Some((pg, label)) = text.split_once('\t').and_then(|(a, b)| Page::from_arg(a).map(|p| (p, b.to_string()))) {
+                with_app(|a| {
+                    a.jump = Some((pg, label));
+                    // Dizin yeniden çıkarılır: satırların yeri o arada değişmiş olabilir.
+                    a.meta_ready = false;
+                    a.invalidate();
+                });
+            }
+            LRESULT(1)
+        }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             BeginPaint(hwnd, &mut ps);
@@ -816,12 +903,27 @@ fn main() -> Result<()> {
     let cfg = config::load();
     carlui_ui::tone::follow(&cfg.theme);
     let page = std::env::args().skip_while(|a| a != "--page").nth(1).and_then(|s| Page::from_arg(&s)).unwrap_or(Page::General);
+    // `--jump <sayfa> <başlık>`: adadaki aramadan bir ayar satırına git.
+    let jump = {
+        let v: Vec<String> = std::env::args().skip_while(|a| a != "--jump").skip(1).take(2).collect();
+        match v.as_slice() {
+            [pg, label] => Page::from_arg(pg).map(|pg| (pg, label.clone())),
+            _ => None,
+        }
+    };
+    let page = jump.as_ref().map_or(page, |j| j.0);
+    // `--index`: arama dizinini (settings-index.txt) yazıp çık; pencere açılmaz.
+    let index_only = std::env::args().any(|a| a == "--index");
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let _m = CreateMutexW(None, true, w!("Local\\CarlUI.Settings"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        // Dizin kipi açık pencereyle yarışmaz: kilit almaz.
+        let _m = if index_only { None } else { Some(CreateMutexW(None, true, w!("Local\\CarlUI.Settings"))) };
+        if !index_only && GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(h) = FindWindowW(CLASS, None) {
+                if let Some((pg, label)) = &jump {
+                    send_jump(h, *pg, label);
+                }
                 let _ = ShowWindow(h, SW_RESTORE);
                 let _ = SetForegroundWindow(h);
             }
@@ -889,9 +991,30 @@ fn main() -> Result<()> {
             looks: pages::looks::State::load(),
             search: find::Search::new(),
             flash: None,
+            meta_ready: false,
+            jump,
+            index_only,
+            snap: None,
         };
+        if let Some(dir) = std::env::var_os("CARLUI_SNAPSHOT") {
+            APP.with(|a| *a.borrow_mut() = Some(app));
+            let r = with_app(|a| snapshot::run(a, std::path::Path::new(&dir))).unwrap_or(Ok(()));
+            let app = APP.with(|a| a.borrow_mut().take());
+            drop(app);
+            let _ = DestroyWindow(hwnd);
+            return r;
+        }
         tween::enable();
         APP.with(|a| *a.borrow_mut() = Some(app));
+        if index_only {
+            with_app(|a| a.paint().ok());
+            pages::dock_live_photo::render_target_changed();
+            pages::dock_live_thumbs::render_target_changed();
+            let app = APP.with(|a| a.borrow_mut().take());
+            drop(app);
+            let _ = DestroyWindow(hwnd);
+            return Ok(());
+        }
         if !test_window(hwnd) {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);

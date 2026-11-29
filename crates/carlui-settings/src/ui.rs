@@ -55,6 +55,8 @@ pub struct Recorded {
     pub info: String,
     pub y: f32,
     pub h: f32,
+    /// Bölüm başlığıysa: o an `p.hits` uzunluğu (bölümün denetimleri buradan başlar).
+    pub hit: Option<usize>,
 }
 
 /// Bundan sonra çizilen satırları not etmeye başla.
@@ -68,23 +70,27 @@ pub fn record_take() -> Vec<Recorded> {
 }
 
 fn record(label: &str, info: &str, y: f32, h: f32) {
+    record_hit(label, info, y, h, None);
+}
+
+fn record_hit(label: &str, info: &str, y: f32, h: f32, hit: Option<usize>) {
     if label.trim().is_empty() {
         return;
     }
     RECORD.with(|r| {
         if let Some((section, v)) = r.borrow_mut().as_mut() {
-            v.push(Recorded { section: section.clone(), label: label.trim().to_string(), info: info.to_string(), y, h });
+            v.push(Recorded { section: section.clone(), label: label.trim().to_string(), info: info.to_string(), y, h, hit });
         }
     });
 }
 
-fn record_section(title: &str, info: &str, y: f32) {
+fn record_section(title: &str, info: &str, y: f32, hit: usize) {
     RECORD.with(|r| {
         if let Some((section, _)) = r.borrow_mut().as_mut() {
             *section = title.to_string();
         }
     });
-    record(title, info, y, 0.0);
+    record_hit(title, info, y, 0.0, Some(hit));
 }
 
 /// Metni `max` genişliğe göre satırlara böler; sonuç önbellekte tutulur
@@ -129,7 +135,12 @@ fn label_lines(p: &mut P, lv: &[String], x: f32, y: f32, w: f32, lh: f32, info: 
     draw_lines(p, lv, x, y, w, LABEL, lh, false, TEXT, 0.95);
     if let Some(last) = lv.last() {
         let lw = p.fonts.width(last, LABEL, false).min(w);
-        info::button(p, x + lw + info::GAP, y + (lv.len() - 1) as f32 * lh + lh / 2.0, info);
+        let cy = y + (lv.len() - 1) as f32 * lh + lh / 2.0;
+        info::button(p, x + lw + info::GAP, cy, info);
+        if crate::meta::is_new(&lv.join(" ")) {
+            let bx = x + lw + info::GAP + if info.is_empty() { 0.0 } else { info::SIZE + info::GAP };
+            crate::meta::badge(p, bx, cy);
+        }
     }
 }
 
@@ -248,11 +259,18 @@ impl Flow {
     /// "i" düğmesinde durur.
     pub fn section_info(&mut self, p: &mut P, title: &str, info: &str) {
         self.flush(p);
-        record_section(title, info, self.y);
+        record_section(title, info, self.y, p.hits.len());
         self.y += 14.0;
         p.text(title, R::new(self.x + 2.0, self.y, self.w, 22.0), 13.0, true, TEXT, 0.7, Align::Left);
         let tw = p.fonts.width(title, 13.0, true).min(self.w - 30.0);
         info::button(p, self.x + 2.0 + tw + info::GAP, self.y + 11.0, info);
+        if crate::meta::is_new(title) {
+            let bx = self.x + 2.0 + tw + info::GAP + if info.is_empty() { 0.0 } else { info::SIZE + info::GAP };
+            crate::meta::badge(p, bx, self.y + 11.0);
+        }
+        if let Some(page) = crate::meta::page().filter(|pg| crate::meta::changed(*pg, title)) {
+            reset_button(p, R::new(self.x, self.y, self.w, 22.0), page, title);
+        }
         self.y += 28.0;
     }
 
@@ -391,4 +409,21 @@ impl Flow {
         draw_lines(p, &v, self.x + 2.0, self.y, self.w - 4.0, DESC, LINE + 1.0, false, TEXT, 0.5);
         self.y += v.len().max(1) as f32 * (LINE + 1.0) + 6.0;
     }
+}
+
+/// Bölüm başlığının sağındaki "Varsayılana döndür"; ilk tıklama onay ister.
+fn reset_button(p: &mut P, row: R, page: crate::pages::Page, title: &str) {
+    let armed = crate::meta::armed(page, title);
+    let t = if armed { t!("Emin misiniz? Tekrar tıklayın", "Sure? Click again") } else { t!("Varsayılana döndür", "Reset to default") };
+    let w = p.fonts.width(t, 11.5, false) + 30.0;
+    let r = R::new(row.right() - w, row.y, w, row.h);
+    let hot = p.hover(r);
+    if armed {
+        p.round(r, 6.0, 0xE5484D, if hot { 0.30 } else { 0.20 });
+    } else if hot {
+        p.round(r, 6.0, 0xFFFFFF, 0.08);
+    }
+    p.glyph('\u{E777}', R::new(r.x + 6.0, r.y, 16.0, r.h), 10.0, TEXT, if armed { 0.9 } else { 0.5 });
+    p.text(t, R::new(r.x + 24.0, r.y, r.w - 28.0, r.h), 11.5, false, TEXT, if armed || hot { 0.9 } else { 0.55 }, Align::Left);
+    p.hit(r, Act::ResetSection(page, title.to_string()));
 }

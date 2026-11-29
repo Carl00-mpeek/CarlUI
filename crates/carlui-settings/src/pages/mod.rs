@@ -87,6 +87,24 @@ impl Page {
         }
     }
 
+    /// Sayfanın dilden bağımsız adı (`from_arg` geri çevirir).
+    pub fn arg(self) -> &'static str {
+        match self {
+            Page::General => "general",
+            Page::Look => "look",
+            Page::Dock => "dock",
+            Page::Island => "island",
+            Page::Search => "search",
+            Page::Clipboard => "clipboard",
+            Page::Game => "game",
+            Page::Shortcuts => "shortcuts",
+            Page::Vault => "vault",
+            Page::Tools => "tools",
+            Page::Ai => "ai",
+            Page::Update => "update",
+        }
+    }
+
     /// `--page` argümanındaki ad.
     pub fn from_arg(s: &str) -> Option<Page> {
         Some(match s.to_lowercase().as_str() {
@@ -109,7 +127,9 @@ impl Page {
 }
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
+    crate::meta::set_page(Some(app.page));
     paint_page(app, app.page, p, f);
+    crate::meta::set_page(None);
 }
 
 /// `page` sayfasını çizer (arama dizini görünmeyen sayfaları da çizer).

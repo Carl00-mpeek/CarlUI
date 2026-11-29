@@ -561,6 +561,11 @@ pub fn build(raw: &str, cx: &Ctx) -> Vec<Item> {
             ranked.push((s + boost(cx.usage, &it.key), it));
         }
     }
+    // CarlUI'nin kendi ayar satırları (ayarlar penceresinin yazdığı dizinden).
+    for (s, it) in crate::csettings::items(&q) {
+        let b = boost(cx.usage, &it.key);
+        ranked.push((s + b, it));
+    }
     // Carl Vault (yanındaki carlui-vault.exe).
     let vs = ["carl vault", "vault", "kasa", "parola", "sifre", "password"].iter().map(|k| score(k, &q)).max().unwrap_or(0);
     if vs >= 400 {

@@ -29,6 +29,15 @@ pub struct Entry {
     /// Sayfanın başından uzaklık ve satır yüksekliği (0: satır yok, sayfa başı).
     pub y: f32,
     pub h: f32,
+    /// Sayfa ya da bölüm başıysa o an çizilmiş tıklama alanı sayısı (bölümün
+    /// denetimleri `meta` için buradan başlar).
+    pub hit: Option<usize>,
+}
+
+impl Entry {
+    pub fn is_section(&self) -> bool {
+        self.hit.is_some() && !self.section.is_empty()
+    }
 }
 
 pub struct Search {
@@ -155,14 +164,16 @@ pub fn rank(index: &[Entry], query: &str) -> Vec<Entry> {
 pub fn build(app: &App, p: &mut P, x: f32, w: f32) -> Vec<Entry> {
     let mut out = Vec::new();
     for (n, pg) in Page::ALL.iter().enumerate() {
-        out.push(Entry { page: *pg, section: String::new(), label: pg.title().to_string(), info: String::new(), y: 0.0, h: 0.0 });
+        out.push(Entry { page: *pg, section: String::new(), label: pg.title().to_string(), info: String::new(), y: 0.0, h: 0.0, hit: Some(p.hits.len()) });
         crate::ui::record_start();
         let mut f = Flow::new(x, 0.0, w);
         carlui_ui::tween::place(n as u64 + 1, x, 0.0);
+        crate::meta::set_page(Some(*pg));
         crate::pages::paint_page(app, *pg, p, &mut f);
+        crate::meta::set_page(None);
         carlui_ui::tween::place(0, 0.0, 0.0);
         for r in crate::ui::record_take() {
-            out.push(Entry { page: *pg, section: r.section, label: r.label, info: r.info, y: r.y, h: r.h });
+            out.push(Entry { page: *pg, section: r.section, label: r.label, info: r.info, y: r.y, h: r.h, hit: r.hit });
         }
     }
     out
@@ -234,7 +245,7 @@ mod tests {
     use super::*;
 
     fn e(page: Page, section: &str, label: &str, info: &str) -> Entry {
-        Entry { page, section: section.into(), label: label.into(), info: info.into(), y: 0.0, h: 50.0 }
+        Entry { page, section: section.into(), label: label.into(), info: info.into(), y: 0.0, h: 50.0, hit: None }
     }
 
     #[test]
