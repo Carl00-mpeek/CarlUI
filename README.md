@@ -21,9 +21,12 @@
 <p align="center">
   <a href="https://github.com/Carl00-mpeek/CarlUI/releases/latest"><b>⬇ Download CarlUI-Setup.exe</b></a>
   &nbsp;·&nbsp; no admin rights needed &nbsp;·&nbsp; free and open source
+
+
+
 </p>
 
-<!-- VIDEO: on GitHub, edit this file and drag promo/CarlUI-promo-EN-github.mp4 here. Replace this comment with the https://github.com/user-attachments/assets/... line it creates. -->
+https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
 
 ## Features
 
