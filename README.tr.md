@@ -1,3 +1,5 @@
+
+
 <p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-1f2128?style=for-the-badge" alt="English"></a>
   <a href="README.tr.md"><img src="https://img.shields.io/badge/T%C3%BCrk%C3%A7e-3E8BFF?style=for-the-badge" alt="Türkçe"></a>
@@ -23,7 +25,11 @@
   &nbsp;·&nbsp; yönetici izni gerekmez &nbsp;·&nbsp; ücretsiz ve açık kaynak
 </p>
 
-<!-- VIDEO: GitHub'da bu dosyayı düzenle, promo/CarlUI-promo-TR-github.mp4 dosyasını buraya sürükle. Bu yorumun yerine oluşan https://github.com/user-attachments/assets/... satırını koy. -->
+
+
+https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
+
+
 
 ## Neler var?
 
