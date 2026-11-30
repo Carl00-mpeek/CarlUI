@@ -67,8 +67,8 @@ impl Phase {
 
 // --- Yerleşim (One UI gibi: grup ortada, düğme dipte) ---
 
-/// Marka (66) + sürüm (22) + durumdan önceki boşluk (48).
-pub const HERO_H: f32 = 136.0;
+/// Marka (66) + sürüm (22) + kahve bağlantısı (6 + 24) + durumdan önceki boşluk (44).
+pub const HERO_H: f32 = 162.0;
 /// Durum bloğunun en az yüksekliği (ana satır + alt satır).
 pub const STATUS_MIN: f32 = 46.0;
 /// Anahtar kartıyla düğme arası.

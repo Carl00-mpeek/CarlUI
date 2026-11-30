@@ -21,9 +21,10 @@
 <p align="center">
   <a href="https://github.com/Carl00-mpeek/CarlUI/releases/latest"><b>⬇ Download CarlUI-Setup.exe</b></a>
   &nbsp;·&nbsp; no admin rights needed &nbsp;·&nbsp; free and open source
+</p>
 
-
-
+<p align="center">
+  <a href="https://buymeacoffee.com/carl00"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
 </p>
 
 https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70

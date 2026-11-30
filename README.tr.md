@@ -25,6 +25,10 @@
   &nbsp;·&nbsp; yönetici izni gerekmez &nbsp;·&nbsp; ücretsiz ve açık kaynak
 </p>
 
+<p align="center">
+  <a href="https://buymeacoffee.com/carl00"><img src="https://img.shields.io/badge/Bana%20bir%20kahve%20%C4%B1smarla-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Bana bir kahve ısmarla"></a>
+</p>
+
 
 
 https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30

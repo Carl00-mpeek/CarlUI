@@ -36,7 +36,11 @@ pub enum UpdateAct {
     Install,
     /// Sürümün GitHub sayfasını aç.
     OpenPage,
+    /// Buy Me a Coffee destek sayfasını aç.
+    Coffee,
 }
+
+const COFFEE: &str = "https://buymeacoffee.com/carl00";
 
 struct State {
     phase: Phase,
@@ -167,7 +171,17 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     y += 66.0;
     let ver = core::current();
     p.text(&t!(format!("Sürüm {ver}"), format!("Version {ver}")), R::new(x, y, w, 22.0), 15.0, false, TEXT, 0.5, Align::Center);
-    y += 22.0 + 48.0;
+    y += 22.0 + 6.0;
+    // Destek bağlantısı: sürümün altında küçük, sakin bir yazı (açılır pencere yok).
+    let label = t!("Bana bir kahve ısmarla", "Buy me a coffee");
+    let tw0 = p.fonts.width(label, 12.5, false);
+    let lw = tw0 + 20.0 + 20.0;
+    let lr = R::new(x + (w - lw) / 2.0, y, lw, 24.0);
+    let la = if p.hover(lr) { 1.0 } else { 0.75 };
+    p.glyph('\u{E006}', R::new(lr.x + 10.0, y, 16.0, 24.0), 12.0, p.accent, la);
+    p.text(label, R::new(lr.x + 30.0, y, tw0, 24.0), 12.5, false, p.accent, la, Align::Left);
+    p.hit(lr, a(UpdateAct::Coffee));
+    y += 24.0 + 44.0;
 
     // Durum: meşgulken başlığın solunda dönen simge.
     let (c, al) = color.map(|c| (c, 0.95)).unwrap_or((TEXT, 0.9));
@@ -329,6 +343,9 @@ pub fn act(app: &mut App, x: UpdateAct) {
                 }
             }
         }
+        UpdateAct::Coffee => unsafe {
+            ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(COFFEE), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        },
     }
 }
 
