@@ -73,6 +73,12 @@ fn record(label: &str, info: &str, y: f32, h: f32) {
     record_hit(label, info, y, h, None);
 }
 
+/// `Flow` satırı olmayan bir yeri (ör. Güncelleme sayfasının üstü) arama
+/// dizinine ekler: ayarlarda ve Win aramasında bu adla bulunur, o yere gider.
+pub fn mark(label: &str, info: &str, y: f32, h: f32) {
+    record(label, info, y, h);
+}
+
 fn record_hit(label: &str, info: &str, y: f32, h: f32, hit: Option<usize>) {
     if label.trim().is_empty() {
         return;

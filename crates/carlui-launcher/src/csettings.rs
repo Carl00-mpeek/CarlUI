@@ -128,4 +128,12 @@ mod tests {
         assert_eq!(rows[0].label, "Simge boyutu");
         assert!(parse(&format!("{MAGIC}\t0.0.1\t{}\nx\ty\tz\tw", lang())).is_none());
     }
+
+    #[test]
+    fn about_rows_found_by_everyday_words() {
+        // Güncelleme sayfasının üstü "CarlUI hakkında / sürümü / kahve" adlarıyla dizinde.
+        for (label, q) in [("CarlUI hakkında", "carlui hakkinda"), ("CarlUI sürümü", "carlui surum"), ("Bana bir kahve ısmarla", "kahve"), ("About CarlUI", "about carlui")] {
+            assert!(score(&norm(label), &norm(q)) >= 500, "{label} / {q}");
+        }
+    }
 }

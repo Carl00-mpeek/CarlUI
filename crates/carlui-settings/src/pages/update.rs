@@ -9,7 +9,7 @@
 
 use super::update_state::{bottom_stack_h, on_accent, place, Event, Phase, BUTTON_GAP, HERO_H, STATUS_MIN};
 use crate::{
-    ui::{lines, Flow, P},
+    ui::{lines, mark, Flow, P},
     Act, App,
 };
 use carlui_core::update::{self as core, Stage};
@@ -167,6 +167,11 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
 
     // Sakin, havadar düzen: ortada büyük marka ve sürüm.
     let mut y = top0 + pl.group;
+    // Aramada (ayarlar ve Win araması) "CarlUI hakkında", "sürüm", "kahve" bu sayfayı bulsun.
+    let hero = (y, HERO_H - 44.0);
+    mark(t!("CarlUI hakkında", "About CarlUI"), t!("sürüm destek bağış", "version support donate"), hero.0, hero.1);
+    mark(t!("CarlUI sürümü", "CarlUI version"), "", hero.0, hero.1);
+    mark(t!("Bana bir kahve ısmarla", "Buy me a coffee"), t!("destek bağış", "support donate"), hero.0, hero.1);
     p.text("CarlUI", R::new(x, y, w, 64.0), 48.0, true, TEXT, 0.96, Align::Center);
     y += 66.0;
     let ver = core::current();
