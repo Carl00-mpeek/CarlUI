@@ -9,6 +9,7 @@ authors.workspace = true
 carlui-core.workspace = true
 carlui-ui.workspace = true
 windows.workspace = true
+carlui-ai = { path = "../carlui-ai" }
 # WIC'in açamadığı biçimler (Windows 10'da JXL yok, DDS'te yalnızca BC1-3 var).
 # #[implement] makrosu windows_core adını doğrudan arar.
 windows-core = "0.58"

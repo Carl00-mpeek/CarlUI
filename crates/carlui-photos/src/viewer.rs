@@ -52,6 +52,7 @@ use windows::{
 
 mod actions;
 mod draw;
+mod edit;
 mod playback;
 mod view_impl;
 
@@ -93,6 +94,8 @@ pub enum A {
     Seek,
     Mute,
     Volume,
+    Edit,
+    Ed(edit::EdA),
 }
 
 pub fn is_image(p: &Path) -> bool {
@@ -255,6 +258,10 @@ pub struct Viewer {
     vol_r: R,
     /// Hareketli GIF saati (resim açılınca sıfırlanır).
     anim_t0: Instant,
+    /// Düzenleme kipi açıksa düzenleyici.
+    ed: Option<Box<edit::Ed>>,
+    /// Resim yüklenir yüklenmez düzenleyiciye geç (`--edit`).
+    pub want_edit: bool,
 }
 
 fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
@@ -351,6 +358,8 @@ impl Viewer {
             seek_r: R::new(0.0, 0.0, 0.0, 0.0),
             vol_r: R::new(0.0, 0.0, 0.0, 0.0),
             anim_t0: Instant::now(),
+            ed: None,
+            want_edit: false,
         };
         v.request();
         v.load_info();
@@ -467,6 +476,9 @@ impl Viewer {
 
     /// Asıl (döndürülmemiş) boyut.
     fn raw_dims(&self) -> Option<(u32, u32)> {
+        if let Some(ed) = &self.ed {
+            return Some(ed.canvas());
+        }
         if let Some(s) = self.vsize {
             return Some(s);
         }

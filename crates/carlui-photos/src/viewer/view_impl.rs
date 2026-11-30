@@ -3,6 +3,35 @@
 
 use super::*;
 
+impl Viewer {
+    /// Kamera: yeni resim → doğrudan sığdır; sığdır kipinde alan değişince izle.
+    pub(super) fn follow_cam(&mut self, resized: bool) {
+        if self.dims().is_none() {
+            return;
+        }
+        if self.fresh {
+            self.fresh = false;
+            self.fit_now();
+            self.tgt.a = 0.0;
+            self.cur = self.tgt;
+        } else if self.fit && self.drag.is_none() {
+            let fz = self.fit_zoom();
+            self.tgt.z = fz;
+            self.tgt.ox = 0.0;
+            self.tgt.oy = 0.0;
+            if resized && (self.cur.a - self.tgt.a).abs() < 0.01 {
+                self.cur = self.tgt;
+            }
+        } else if self.drag.is_none() {
+            let t = self.clamp(self.tgt);
+            self.tgt = t;
+            if resized {
+                self.cur = self.clamp(self.cur);
+            }
+        }
+    }
+}
+
 impl View for Viewer {
     type A = A;
 
@@ -17,6 +46,7 @@ impl View for Viewer {
     }
 
     fn tick(&mut self, _ctx: &mut Ctx) {
+        self.ed_tick();
         for d in self.loader.take() {
             match d {
                 Done::Full(p, r) if self.items.contains(&p) => {
@@ -31,6 +61,9 @@ impl View for Viewer {
     }
 
     fn animating(&self) -> bool {
+        if let Some(ed) = &self.ed {
+            return self.cur != self.tgt || ed.animating();
+        }
         self.cur != self.tgt
             || (self.appear.is_some() && self.fade() < 1.0)
             || self.full.values().chain(self.thumbs.values()).any(|s| matches!(s, Slot::Pending(_)))
@@ -44,6 +77,14 @@ impl View for Viewer {
         unsafe { p.rt.GetTransform(&mut base) };
         self.s = base.M11.max(0.1);
         self.mouse = p.mouse;
+        if self.want_edit && self.can_edit() {
+            self.want_edit = false;
+            self.enter_edit();
+        }
+        if self.editing() {
+            self.paint_editor(p, w, h, &base);
+            return;
+        }
         self.uploads(p.rt);
         self.pump_video(p.rt);
         self.advance();
@@ -61,29 +102,7 @@ impl View for Viewer {
         self.win = (w, h);
         self.vp = vp;
 
-        // Kamera: yeni resim → doğrudan sığdır; sığdır kipinde alan değişince izle.
-        if self.dims().is_some() {
-            if self.fresh {
-                self.fresh = false;
-                self.fit_now();
-                self.tgt.a = 0.0;
-                self.cur = self.tgt;
-            } else if self.fit && self.drag.is_none() {
-                let fz = self.fit_zoom();
-                self.tgt.z = fz;
-                self.tgt.ox = 0.0;
-                self.tgt.oy = 0.0;
-                if resized && (self.cur.a - self.tgt.a).abs() < 0.01 {
-                    self.cur = self.tgt;
-                }
-            } else if self.drag.is_none() {
-                let t = self.clamp(self.tgt);
-                self.tgt = t;
-                if resized {
-                    self.cur = self.clamp(self.cur);
-                }
-            }
-        }
+        self.follow_cam(resized);
 
         p.fill(R::new(0.0, 0.0, w, h), 0x000000, if full { 0.92 } else { 0.10 });
         p.hit(vp, A::Canvas);
@@ -173,8 +192,9 @@ impl View for Viewer {
         let mut x = w - 12.0 - bw;
         let by = (TOP - 36.0) / 2.0;
         let fs_glyph = if full { '\u{E73F}' } else { '\u{E740}' };
-        for (g, act, on) in [('\u{E712}', A::More, false), (fs_glyph, A::Full, false), ('\u{E946}', A::Info, self.info_on), ('\u{E74D}', A::Delete, false), ('\u{E7AD}', A::Rotate, false)] {
-            if self.items.is_empty() && act != A::Full {
+        let editable = self.can_edit();
+        for (g, act, on) in [('\u{E712}', A::More, false), (fs_glyph, A::Full, false), ('\u{E946}', A::Info, self.info_on), ('\u{E74D}', A::Delete, false), ('\u{E7AD}', A::Rotate, false), ('\u{E70F}', A::Edit, false)] {
+            if self.items.is_empty() && act != A::Full || act == A::Edit && !editable {
                 continue;
             }
             Self::gbtn(p, R::new(x, by, bw, 36.0), g, act, on, ca);
@@ -250,11 +270,36 @@ impl View for Viewer {
             A::Open => self.open_dialog(),
             A::Play => self.play_pause(),
             A::Mute => self.toggle_mute(),
+            A::Edit => self.enter_edit(),
+            A::Ed(e) => self.ed_click(e),
             A::Canvas | A::Slider | A::Seek | A::Volume => {}
         }
     }
 
+    fn closing(&mut self) -> bool {
+        match &self.ed {
+            Some(ed) if ed.modified() => {
+                if self.ask_unsaved() {
+                    if let Some(ed) = self.ed.take() {
+                        ed.cancel_ai();
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(ed) => {
+                ed.cancel_ai();
+                true
+            }
+            None => true,
+        }
+    }
+
     fn press(&mut self, a: &A, at: (f32, f32), _ctx: &mut Ctx) -> bool {
+        if let A::Ed(e) = a {
+            return self.ed_press(e, at);
+        }
         match a {
             A::Canvas => {
                 // Çift tık: sığdır ↔ %100 (küçük resimde 2 kat), imlecin olduğu yere.
@@ -301,6 +346,9 @@ impl View for Viewer {
     }
 
     fn drag(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        if self.ed_drag(at) {
+            return;
+        }
         if self.seek_drag {
             self.seek_set(at.0);
             return;
@@ -331,6 +379,9 @@ impl View for Viewer {
     }
 
     fn release(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        if self.ed_release(at) {
+            return;
+        }
         if std::mem::take(&mut self.seek_drag) | std::mem::take(&mut self.vol_drag) {
             return;
         }
@@ -361,6 +412,9 @@ impl View for Viewer {
     }
 
     fn wheel(&mut self, d: f32, at: (f32, f32), _ctx: &mut Ctx) {
+        if self.editing() {
+            return self.ed_wheel(d, at);
+        }
         if self.items.is_empty() {
             return;
         }
@@ -375,8 +429,12 @@ impl View for Viewer {
     }
 
     fn key(&mut self, vk: u16, ctx: &mut Ctx) -> bool {
+        if self.editing() {
+            return self.ed_key(vk, ctx);
+        }
         let ctrl = carlui_ui::view::ctrl();
         match VIRTUAL_KEY(vk) {
+            VK_E if ctrl => self.enter_edit(),
             VK_LEFT | VK_PRIOR => self.step(-1),
             VK_SPACE | VK_K if self.video.is_some() => self.play_pause(),
             VK_M if self.video.is_some() => self.toggle_mute(),

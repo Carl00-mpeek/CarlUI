@@ -73,6 +73,11 @@ pub trait View: 'static {
     }
     /// Pencere oluşturuldu (gösterilmeden hemen önce).
     fn opened(&mut self, _hwnd: HWND) {}
+    /// Kullanıcı pencereyi kapatmak istiyor (başlık çubuğu, Alt+F4);
+    /// `false` = kapatma (ör. kaydedilmemiş değişiklik sorusunda vazgeçildi).
+    fn closing(&mut self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
@@ -90,6 +95,9 @@ pub struct Opts {
     pub noactivate: bool,
     /// > 0 ise bu aralıkla `View::tick` çağrılır (ms).
     pub timer_ms: u32,
+    /// Pencere sınıfı; boşsa `CarlUI.Tool`. Dock, `CarlUI.` ile başlayan
+    /// sınıfları gizler; uygulama gibi görünmesi gerekenler kendi sınıfını verir.
+    pub class: &'static str,
 }
 
 struct Host<V: View> {
@@ -335,6 +343,14 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             }
             DefWindowProcW(hwnd, msg, wp, lp)
         }
+        WM_CLOSE => {
+            if with::<V, _>(|h| h.view.closing()).unwrap_or(true) {
+                DefWindowProcW(hwnd, msg, wp, lp)
+            } else {
+                let _ = InvalidateRect(hwnd, None, false);
+                LRESULT(0)
+            }
+        }
         WM_DESTROY => {
             PostQuitMessage(0);
             LRESULT(0)
@@ -347,7 +363,8 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
 pub fn run<V: View>(view: V, o: Opts) -> Result<V> {
     unsafe {
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
-        let class = w!("CarlUI.Tool");
+        let class_name = HSTRING::from(if o.class.is_empty() { "CarlUI.Tool" } else { o.class });
+        let class = PCWSTR(class_name.as_ptr());
         let icon = LoadIconW(inst, PCWSTR(1 as _)).or_else(|_| LoadIconW(None, IDI_APPLICATION))?;
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,

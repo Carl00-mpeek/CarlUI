@@ -335,6 +335,7 @@ dependencies = [
 name = "carlui-photos"
 version = "1.4.1"
 dependencies = [
+ "carlui-ai",
  "carlui-core",
  "carlui-ui",
  "image_dds",

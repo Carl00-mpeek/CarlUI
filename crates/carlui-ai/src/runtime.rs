@@ -127,7 +127,11 @@ pub fn gpu_allowed() -> bool {
 
 fn builder(env: &ort::environment::Environment, gpu: bool, fuse: bool) -> Result<ort::session::builder::SessionBuilder, String> {
     let e = |e: ort::Error| e.to_string();
-    let mut b = Session::builder(env).map_err(e)?.with_optimization_level(GraphOptimizationLevel::Level3).map_err(|e| e.to_string())?;
+    // Büyük ağlarda (BiRefNet) DirectML, ORT'nin grafik iyileştirmeleriyle
+    // hata vermeden boş (hep sıfır) maske döndürüyor; iyileştirme kapalıyken
+    // hem doğru hem daha hızlı (RTX 5060'ta ~5 sn). İşlemcide sorun yok.
+    let lvl = if gpu && !fuse { GraphOptimizationLevel::Disable } else { GraphOptimizationLevel::Level3 };
+    let mut b = Session::builder(env).map_err(e)?.with_optimization_level(lvl).map_err(|e| e.to_string())?;
     if gpu {
         // DirectML bellek desenini ve paralel yürütmeyi desteklemez.
         if !fuse {

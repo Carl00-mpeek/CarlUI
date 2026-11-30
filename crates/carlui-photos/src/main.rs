@@ -12,6 +12,7 @@
 extern crate carlui_core;
 
 mod decode;
+mod editor;
 
 mod video;
 mod viewer;
@@ -33,9 +34,13 @@ fn main() {
         Some(p) if p.exists() => viewer::folder(p),
         _ => (Vec::new(), 0),
     };
-    let v = viewer::Viewer::new(items, idx);
+    let mut v = viewer::Viewer::new(items, idx);
+    // `--edit`: resim yüklenince doğrudan düzenleyicide açılır.
+    if std::env::args().any(|a| a == "--edit") {
+        v.want_edit = true;
+    }
     let title = v.title();
-    if let Err(e) = view::run(v, view::Opts { title, w: 1180.0, h: 760.0, resizable: true, ..Default::default() }) {
+    if let Err(e) = view::run(v, view::Opts { title, w: 1180.0, h: 760.0, resizable: true, class: "CarlUI.Photos", ..Default::default() }) {
         carlui_core::error!("photos: {e}");
     }
 }

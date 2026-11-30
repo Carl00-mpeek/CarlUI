@@ -127,16 +127,21 @@ impl Remover {
         if cancel.load(Ordering::Relaxed) {
             return Err(t!("Durduruldu", "Stopped").into());
         }
-        let (ow, oh, mut m) = match self.infer(chw.clone(), mw, mh, cancel) {
-            Ok(r) => r,
+        // DirectML bazen hata vermeden düz (hep aynı değer) ya da NaN maske
+        // döndürüyor; bu da resmin tamamını siliyordu. Gerçek bir maske asla
+        // tamamen düz olmaz, öyleyse işlemcide yeniden çalıştırırız.
+        let flat = |m: &[f32]| m.iter().any(|v| v.is_nan()) || m.iter().all(|&v| v == m[0]);
+        let first = self.infer(chw.clone(), mw, mh, cancel);
+        let (ow, oh, mut m) = match first {
+            Ok(r) if !(flat(&r.2) && !self.on_cpu) => r,
             // Durdurulduysa işlemciye geçip yeniden denemek anlamsız.
-            Err(e) if !self.on_cpu && !cancel.load(Ordering::Relaxed) => {
-                carlui_core::warn!("BiRefNet ekran kartında çalışmadı, işlemciye geçiliyor: {e}");
-                self.sess = runtime::session_cpu(runtime::Src::File(&self.path))?;
+            r if !self.on_cpu && !cancel.load(Ordering::Relaxed) => {
+                let why = r.err().unwrap_or_else(|| "düz maske".into());
+                carlui_core::warn!("BiRefNet ekran kartında çalışmadı, işlemciye geçiliyor: {why}");                self.sess = runtime::session_cpu(runtime::Src::File(&self.path))?;
                 self.on_cpu = true;
                 self.infer(chw, mw, mh, cancel)?
             }
-            Err(e) => return Err(e),
+            r => r?,
         };
         progress(0.85);
         if m.iter().any(|&v| !(-0.001..=1.001).contains(&v)) {
