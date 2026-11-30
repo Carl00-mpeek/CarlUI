@@ -23,36 +23,7 @@
   &nbsp;·&nbsp; no admin rights needed &nbsp;·&nbsp; free and open source
 </p>
 
-![CarlUI desktop](docs/screenshots/desktop-en.png)
-
-<p align="center">
-  <img src="docs/screenshots/island-en.png" alt="Island: download progress and notifications"><br>
-  <sub><b>Island</b> · live download progress (name, size, speed, time left), Steam games included, and notifications</sub>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/steam-en.png" alt="Steam download on the island"><br>
-  <sub><b>Steam download</b> · the game's name and total size come straight from Steam; downloaded amount, speed and time left are estimated from network and disk use</sub>
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/calc-en.png" alt="Calculator"><br><sub><b>Search</b> · calculates as you type</sub></td>
-    <td width="50%"><img src="docs/screenshots/currency-en.png" alt="Currency"><br><sub><b>Currency and unit conversion</b> · daily rates</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/clip-en.png" alt="Clipboard history"><br><sub><b>Clipboard history (Win+V)</b> · text and images, search, editing</sub></td>
-    <td><img src="docs/screenshots/control-en.png" alt="Control center"><br><sub><b>Control center</b> · volume, brightness, Wi-Fi, tray icons</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/settings-en.png" alt="Settings"><br><sub><b>Settings</b> · everything in one window, applied instantly</sub></td>
-    <td><img src="docs/screenshots/taskmgr-en.png" alt="Task Manager"><br><sub><b>Task Manager</b> · unsigned programs first</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/setup-en.png" alt="Installer"><br><sub><b>Installer</b> · one file, two languages, no admin rights</sub></td>
-    <td></td>
-  </tr>
-</table>
+<!-- VIDEO: on GitHub, edit this file and drag promo/CarlUI-promo-EN-github.mp4 here. Replace this comment with the https://github.com/user-attachments/assets/... line it creates. -->
 
 ## Features
 

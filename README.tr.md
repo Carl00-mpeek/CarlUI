@@ -23,36 +23,7 @@
   &nbsp;·&nbsp; yönetici izni gerekmez &nbsp;·&nbsp; ücretsiz ve açık kaynak
 </p>
 
-![CarlUI masaüstü](docs/screenshots/desktop-tr.png)
-
-<p align="center">
-  <img src="docs/screenshots/island-tr.png" alt="Ada: indirme ilerlemesi ve bildirimler"><br>
-  <sub><b>Ada</b> · canlı indirme ilerlemesi (ad, boyut, hız, kalan süre), Steam oyunları dahil, ve bildirimler</sub>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/steam-tr.png" alt="Steam indirmesi adada"><br>
-  <sub><b>Steam indirmesi</b> · oyunun adı ve toplam boyutu Steam'den birebir gelir; inen miktar, hız ve kalan süre ağ ve disk kullanımından tahmin edilir</sub>
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/calc-tr.png" alt="Hesap makinesi"><br><sub><b>Arama</b> · yazdıkça hesaplar</sub></td>
-    <td width="50%"><img src="docs/screenshots/currency-tr.png" alt="Döviz"><br><sub><b>Döviz ve birim çevirisi</b> · günlük kur</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/clip-tr.png" alt="Pano geçmişi"><br><sub><b>Pano geçmişi (Win+V)</b> · metin ve resim, arama, düzenleme</sub></td>
-    <td><img src="docs/screenshots/control-tr.png" alt="Kontrol merkezi"><br><sub><b>Kontrol merkezi</b> · ses, parlaklık, Wi-Fi, tepsi ikonları</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/settings-tr.png" alt="Ayarlar"><br><sub><b>Ayarlar</b> · her şey tek pencerede, anında uygulanır</sub></td>
-    <td><img src="docs/screenshots/taskmgr-tr.png" alt="Görev yöneticisi"><br><sub><b>Görev yöneticisi</b> · imzasız programlar öne</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/setup-tr.png" alt="Kurucu"><br><sub><b>Kurucu</b> · tek dosya, iki dil, yönetici izni gerekmez</sub></td>
-    <td></td>
-  </tr>
-</table>
+<!-- VIDEO: GitHub'da bu dosyayı düzenle, promo/CarlUI-promo-TR-github.mp4 dosyasını buraya sürükle. Bu yorumun yerine oluşan https://github.com/user-attachments/assets/... satırını koy. -->
 
 ## Neler var?
 
