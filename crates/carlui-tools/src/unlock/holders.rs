@@ -285,11 +285,17 @@ mod tests {
             assert_eq!(kill(h), Ok(()));
         }
         let _ = child.wait();
+        // İlk aramada `ping` henüz başlamamış olabilir (yalnızca `cmd` bulunur);
+        // devralınan tutamaçla kilidi o sürdürür. Kullanıcının "yeniden dene"
+        // demesi gibi: kalan tutucular da kapatılır (CI'da görüldü).
         let mut left = found;
         for _ in 0..100 {
             left = find(std::slice::from_ref(&f)).unwrap();
             if left.is_empty() {
                 break;
+            }
+            for h in &left {
+                let _ = kill(h);
             }
             std::thread::sleep(Duration::from_millis(50));
         }
