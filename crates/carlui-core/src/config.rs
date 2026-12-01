@@ -19,10 +19,12 @@ pub use crate::theme::{Palette, ThemeMode};
 pub use crate::record::RecordConfig;
 pub use crate::tools::{exe_listed, CaseKind, ColorFormat, ExpandTrigger, RenameConfig, RenameMode, Snippet, ToolsConfig};
 
+mod corners;
 mod dock;
 mod island;
 mod modules;
 mod shortcuts;
+pub use corners::*;
 pub use dock::*;
 pub use island::*;
 pub use modules::*;
@@ -53,6 +55,8 @@ pub struct Config {
     pub taskmgr: TaskmgrConfig,
     pub shots: ShotsConfig,
     pub ai: AiConfig,
+    /// Pencere köşeleri ve kenar boşluğu.
+    pub corners: CornersConfig,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

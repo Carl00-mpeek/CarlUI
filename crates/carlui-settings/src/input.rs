@@ -41,6 +41,10 @@ pub enum Form {
     /// Fotoğraftan yapılan hayvanın adı (tek alan; `pages::dock_live_photo`
     /// işler, alan kendi satırında çizilir).
     PetName,
+    /// Köşelerine dokunulmayacak uygulama (`corners.excluded`).
+    CornerSkip,
+    /// Uygulamaya özel köşe yarıçapı (iki alan: exe adı, piksel).
+    CornerApp,
     /// Canlı hava: aranacak şehir adı (tek alan; `pages::dock_live_weather`
     /// işler, alan kendi satırında çizilir).
     City,
@@ -109,6 +113,9 @@ impl Input {
         if self.kind == Form::Snippet {
             return self.apply_snippet(cfg);
         }
+        if self.kind == Form::CornerApp {
+            return self.apply_corner(cfg);
+        }
         let name = self.name.trim().to_string();
         let mut url = self.url.trim().to_string();
         if name.is_empty() {
@@ -141,6 +148,27 @@ impl Input {
 }
 
 impl Input {
+    fn apply_corner(&mut self, cfg: &mut Config) -> bool {
+        let app = carlui_core::config::exe_name(&self.name);
+        if app.is_empty() {
+            self.error = Some(carlui_core::t!("Bir uygulama adı yazın (ör. code.exe).", "Enter an app name (e.g. code.exe).").into());
+            self.field = 0;
+            return false;
+        }
+        let px = self.url.trim().trim_end_matches("px").trim();
+        match px.parse::<u32>() {
+            Ok(r) if r <= carlui_core::config::CORNER_MAX => {
+                cfg.corners.set_app(&app, r);
+                true
+            }
+            _ => {
+                self.error = Some(carlui_core::t!("Yarıçap 0 ile 20 arasında bir sayı olmalı.", "The radius must be a number from 0 to 20.").into());
+                self.field = 1;
+                false
+            }
+        }
+    }
+
     fn apply_snippet(&mut self, cfg: &mut Config) -> bool {
         let key = self.name.trim().to_string();
         if key.chars().count() < 2 || key.chars().any(char::is_whitespace) {
@@ -203,6 +231,23 @@ mod tests {
     }
 
     #[test]
+    fn corner_forms() {
+        let mut c = Config::default();
+        let mut i = Input::new(Form::CornerApp);
+        i.name = "Code".into();
+        i.url = "40".into();
+        assert!(!i.apply(&mut c));
+        assert_eq!(i.field, 1);
+        i.url = "12 px".into();
+        assert!(i.apply(&mut c));
+        assert_eq!(c.corners.radius_for("code.exe"), Some(12));
+        let mut j = Input::new(Form::CornerSkip);
+        j.name = "game.exe".into();
+        assert!(j.apply(&mut c));
+        assert_eq!(c.corners.radius_for("GAME.exe"), None);
+    }
+
+    #[test]
     fn snippets() {
         let mut c = Config::default();
         let n = c.tools.snippets.len();
@@ -222,7 +267,7 @@ mod tests {
 impl Form {
     /// Tek alanlı form mu (yalnızca ad).
     pub fn single(self) -> bool {
-        matches!(self, Form::NotifyApp | Form::ClipApp | Form::ExpandApp | Form::GameApp | Form::ShotName | Form::AccentHex | Form::LookName | Form::LookRename | Form::PetName | Form::City)
+        matches!(self, Form::NotifyApp | Form::ClipApp | Form::ExpandApp | Form::GameApp | Form::CornerSkip | Form::ShotName | Form::AccentHex | Form::LookName | Form::LookRename | Form::PetName | Form::City)
     }
 
     /// Onay düğmesinin yazısı.
@@ -275,6 +320,7 @@ impl Input {
             Form::NotifyApp => &mut cfg.notify.blocked_apps,
             Form::ClipApp => &mut cfg.clipboard.excluded_apps,
             Form::GameApp => &mut cfg.game.apps,
+            Form::CornerSkip => &mut cfg.corners.excluded,
             _ => &mut cfg.tools.expand_excluded,
         };
         if !list.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
