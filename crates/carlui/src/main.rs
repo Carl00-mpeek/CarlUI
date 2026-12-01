@@ -16,6 +16,7 @@
 mod autostart;
 mod focus_log;
 mod click;
+mod corners;
 mod fullscreen;
 mod hotkey;
 mod layouts;
@@ -214,6 +215,7 @@ fn repair() {
         warn!("CarlUI sonlandırılmış; görev çubuğu geri getiriliyor");
         taskbar::restore();
     }
+    corners::restore_leftovers();
     carlui_core::cursor::restore();
 }
 
@@ -251,6 +253,7 @@ fn guard(pid: u32) {
         warn!("ana süreç beklenmedik şekilde kapandı; görev çubuğu geri getiriliyor");
         taskbar::restore();
     }
+    corners::restore_leftovers();
     carlui_core::cursor::restore();
 }
 
@@ -362,6 +365,7 @@ fn check_fullscreen(h: &mut Host) {
         }
         h.fullscreen = s;
         zones::sync(&h.cfg, h.fullscreen.active);
+        corners::sync(&h.cfg, h.fullscreen.active);
         listen_mouse(h.hwnd, &h.cfg.cursor, h.fullscreen.active);
     }
     follow_foreground(h);
@@ -389,6 +393,7 @@ fn shutdown(h: &mut Host) {
     // Durum dosyası olmasa da göster: başka bir örnek dosyayı silmiş olabilir.
     shake::stop();
     click::stop();
+    corners::stop();
     taskbar::restore();
     pointer::restore();
 }
@@ -535,6 +540,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     }
                     wallpaper::sync(&new.theme);
                     zones::sync(&new, h.fullscreen.active);
+                    corners::sync(&new, h.fullscreen.active);
                     h.cfg = new;
                 });
                 LRESULT(0)
@@ -596,6 +602,8 @@ fn run() -> Result<()> {
             warn!("önceki oturum düzgün kapanmamış; önce sistem eski haline getiriliyor");
             taskbar::restore();
         }
+        // Çökmüş bir önceki oturumun bıraktığı pencere köşeleri ve boşluk.
+        corners::restore_leftovers();
 
         let cfg = config::load();
         let auto = cfg.general.start_with_windows;
@@ -719,6 +727,7 @@ fn run() -> Result<()> {
         with_host(|h| hotkey::register(h.hwnd, &h.cfg));
         with_host(|h| listen_mouse(h.hwnd, &h.cfg.cursor, false));
         with_host(|h| zones::sync(&h.cfg, h.fullscreen.active));
+        with_host(|h| corners::sync(&h.cfg, h.fullscreen.active));
         info!("hazır");
 
         let mut msg = MSG::default();
