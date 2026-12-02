@@ -37,6 +37,17 @@ foreach ($f in Get-ChildItem $Dest -Filter *.exe) {
     }
     $changed += $f.BaseName
 }
+# Gelişmiş köşe kipinin DWM DLL'i (kuruluma girmez; geliştirmede exe'lerin
+# yanına konur ki gelişmiş kip indirmeden çalışsın). cargo `carlui_dwm.dll`
+# üretir; kodun beklediği ad `carlui-dwm.dll`.
+$dwmSrc = Join-Path $src 'carlui_dwm.dll'
+if (Test-Path $dwmSrc) {
+    $dwmDst = Join-Path $Dest 'carlui-dwm.dll'
+    if (-not (Test-Path $dwmDst) -or (Get-FileHash $dwmSrc).Hash -ne (Get-FileHash $dwmDst).Hash) {
+        try { Copy-Item $dwmSrc $dwmDst -Force; $changed += 'carlui-dwm.dll' } catch {}
+    }
+}
+
 if (-not $changed) { 'Değişen exe yok.'; return }
 "Kopyalandı: $($changed -join ', ')"
 

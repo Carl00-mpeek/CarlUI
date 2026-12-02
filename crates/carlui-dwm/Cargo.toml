@@ -1,0 +1,18 @@
+[package]
+name = "carlui-dwm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Gelişmiş pencere köşeleri: dwm.exe içinde çalışan kanca DLL'i (Windows 10)"
+
+[lib]
+name = "carlui_dwm"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+windows.workspace = true
+
+[lints]
+workspace = true

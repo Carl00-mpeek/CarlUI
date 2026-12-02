@@ -72,7 +72,10 @@ const TIMER_RESCAN: usize = 1;
 /// Çalışma alanı başkası tarafından değişti: boşluğu yeniden uygula.
 const TIMER_GAPS: usize = 2;
 const CLASS: PCWSTR = w!("CarlUI.Corners");
+/// Güvenli kipte bölge verdiğimiz pencerelerin işareti.
 const PROP: PCWSTR = w!("CarlUI.Corner");
+/// Gelişmiş kipte DWM kanca DLL'inin okuduğu yarıçap (fiziksel piksel).
+const RADIUS_PROP: PCWSTR = w!("CarlUI.Radius");
 
 #[derive(Clone, Debug, PartialEq)]
 struct Settings {
@@ -146,6 +149,9 @@ pub fn restore_leftovers() {
     if n > 0 {
         warn!("köşeler: önceki oturumdan kalan {n} pencere bölgesi kaldırıldı");
     }
+    // Gelişmiş kipten kalan yarıçap özellikleri (DWM'deki DLL hâlâ yüklü
+    // olabilir; özellik gidince kırpmayı bırakır).
+    clear_marked_radius();
     gaps::restore_saved();
 }
 
@@ -184,6 +190,8 @@ struct State {
     follow: HWINEVENTHOOK,
     follow_pid: u32,
     applied: HashMap<isize, Applied>,
+    /// Gelişmiş kipte yarıçap özelliği konan pencereler → son yarıçap.
+    adv: HashMap<isize, i32>,
     /// Pencere → exe adı (süreç sorgusu her olayda yapılmasın).
     exes: HashMap<isize, String>,
     gaps: gaps::Gaps,
@@ -275,6 +283,29 @@ fn clear(h: HWND) {
     }
 }
 
+/// Gelişmiş kip yarıçap özelliğini kaldırır ve pencereyi yeniden çizdirir.
+fn clear_radius(h: HWND) {
+    unsafe {
+        if !GetPropW(h, RADIUS_PROP).is_invalid() {
+            let _ = RemovePropW(h, RADIUS_PROP);
+            let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+    }
+}
+
+/// `CarlUI.Radius` işaretli tüm üst düzey pencerelerin özelliğini kaldırır.
+fn clear_marked_radius() {
+    unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
+        if !GetPropW(h, RADIUS_PROP).is_invalid() {
+            clear_radius(h);
+        }
+        TRUE
+    }
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(0));
+    }
+}
+
 /// Pencerenin kendi koordinatları fiziksel pikselden ne kadar farklı (DPI
 /// farkında olmayan uygulamalarda Windows pencereyi büyütür; bölge pencerenin
 /// kendi ölçeğinde verilmeli). 1.0: aynı.
@@ -301,11 +332,55 @@ impl State {
         self.exes.entry(h.0 as isize).or_insert_with(|| exe_name(&carlui_core::win::window_exe(h)))
     }
 
-    /// Tek pencereye köşeyi uygular (ya da gerekirse kaldırır).
+    /// Tek pencereye etkin kipin köşesini uygular (ya da gerekirse kaldırır).
     fn apply_one(&mut self, h: HWND) {
-        if self.mode != CornerMode::Safe || self.set.paused || idle(h) {
+        if self.set.paused || idle(h) {
             return;
         }
+        match self.mode {
+            CornerMode::Safe => self.apply_safe(h),
+            CornerMode::Advanced => self.apply_advanced(h),
+            CornerMode::Off => {}
+        }
+    }
+
+    /// Gelişmiş kip: pencereye yarıçap özelliğini koyar (ya da kaldırır) ve
+    /// DWM'yi yeniden çizmeye iter; kırpmayı DWM içindeki DLL yapar.
+    fn apply_advanced(&mut self, h: HWND) {
+        let key = h.0 as isize;
+        let radius = if eligible(h, self.own_pid) {
+            let exe = self.exe(h).to_string();
+            if exe.is_empty() { Some(self.set.cfg.base_radius()) } else { self.set.cfg.radius_for(&exe) }
+        } else {
+            None
+        };
+        let (_, _, scale) = monitor_of(h);
+        // DWM, kırpmayı pencerenin görsel yerel (fiziksel) koordinatında uygular.
+        let want = match radius {
+            Some(r) if r > 0 && !unsafe { IsZoomed(h).as_bool() } => scaled(r, scale) as i32,
+            _ => 0,
+        };
+        if self.adv.get(&key).copied().unwrap_or(0) == want {
+            return;
+        }
+        unsafe {
+            if want > 0 {
+                let _ = SetPropW(h, RADIUS_PROP, HANDLE(want as isize as _));
+            } else {
+                let _ = RemovePropW(h, RADIUS_PROP);
+            }
+            // Çerçeve değişimi → DWM ValidateVisual → DLL özelliği okuyup uygular.
+            let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+        if want > 0 {
+            self.adv.insert(key, want);
+        } else {
+            self.adv.remove(&key);
+        }
+    }
+
+    /// Güvenli kip: pencereye `SetWindowRgn` ile bölge verir.
+    fn apply_safe(&mut self, h: HWND) {
         let key = h.0 as isize;
         let Some(window) = window_rect(h) else { return };
         let size = (window.right - window.left, window.bottom - window.top);
@@ -377,6 +452,7 @@ impl State {
         }
         // Kapanmış pencerelerin kayıtları.
         self.applied.retain(|&k, _| unsafe { IsWindow(HWND(k as _)).as_bool() });
+        self.adv.retain(|&k, _| unsafe { IsWindow(HWND(k as _)).as_bool() });
         self.exes.retain(|&k, _| unsafe { IsWindow(HWND(k as _)).as_bool() });
         for h in list {
             self.apply_one(h);
@@ -393,6 +469,16 @@ impl State {
         self.applied.clear();
         // Kayıtta olmayan ama işaretli kalan pencereler (ör. kayıt silindikten sonra).
         clear_marked();
+    }
+
+    /// Gelişmiş kipte konan tüm yarıçap özelliklerini kaldırır ve pencereleri
+    /// yeniden çizdirir (DWM içindeki DLL kırpmayı böylece bırakır).
+    fn clear_all_advanced(&mut self) {
+        for &k in self.adv.keys() {
+            clear_radius(HWND(k as _));
+        }
+        self.adv.clear();
+        clear_marked_radius();
     }
 
     fn hook(&mut self, on: bool) {
@@ -467,19 +553,24 @@ impl State {
         }
         if mode != self.mode {
             info!("köşeler: {mode:?}");
-            if self.mode == CornerMode::Safe {
-                self.clear_all();
+            // Eski kipin bıraktıklarını temizle (bölgeler ya da özellikler).
+            match self.mode {
+                CornerMode::Safe => self.clear_all(),
+                CornerMode::Advanced => self.clear_all_advanced(),
+                CornerMode::Off => {}
             }
         }
         self.mode = mode;
-        // Tam ekranda kancalar sökülür ama bölgeler yerinde kalır.
-        let hooked = mode == CornerMode::Safe && !self.set.paused;
+        // Tam ekranda kancalar sökülür ama köşeler yerinde kalır.
+        let active = mode == CornerMode::Safe || mode == CornerMode::Advanced;
+        let hooked = active && !self.set.paused;
         if hooked != !self.hooks.is_empty() {
             self.hook(hooked);
         }
         if hooked && (old.cfg != self.set.cfg || old.paused || old.wanted() != mode) {
             // Yarıçap / liste / boşluk değişti ya da tam ekrandan çıkıldı: hepsi yeniden kurulur.
             self.applied.clear();
+            self.adv.clear();
             self.exes.clear();
             self.apply_all();
         }
@@ -491,8 +582,11 @@ impl State {
 
     fn shutdown(&mut self) {
         self.hook(false);
-        advanced::stop();
         self.clear_all();
+        // Önce yarıçap özelliklerini kaldırıp pencereleri yeniletelim ki DWM
+        // içindeki DLL kırpmayı bıraksın; sonra DLL'e boşalmasını söyle.
+        self.clear_all_advanced();
+        advanced::stop();
         self.gaps.restore();
         self.mode = CornerMode::Off;
     }
@@ -589,6 +683,7 @@ fn run() {
                 follow: HWINEVENTHOOK::default(),
                 follow_pid: 0,
                 applied: HashMap::new(),
+                adv: HashMap::new(),
                 exes: HashMap::new(),
                 gaps: gaps::Gaps::default(),
                 own_pid,
