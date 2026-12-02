@@ -1,4 +1,4 @@
-# Carl Vault ayrıştırıcıları ve Fotoğraflar çözücüleri için kapsam güdümlü bulanıklaştırma (libFuzzer).
+# Carl Vault ayrıştırıcıları, Fotoğraflar çözücüleri ve Office okuyucuları için kapsam güdümlü bulanıklaştırma (libFuzzer).
 # Çalışma alanının dışında: nightly ister ve normal derlemeye girmez.
 # Kullanım: fuzz/BENIOKU.md
 
@@ -15,6 +15,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 carlui-vault = { path = "../crates/carlui-vault" }
 carlui-photos = { path = "../crates/carlui-photos" }
+carlui-office = { path = "../crates/carlui-office" }
 serde_json = "1"
 
 [workspace]
@@ -61,6 +62,27 @@ bench = false
 [[bin]]
 name = "mail"
 path = "fuzz_targets/mail.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "office_files"
+path = "fuzz_targets/office_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "office_parts"
+path = "fuzz_targets/office_parts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "office_text"
+path = "fuzz_targets/office_text.rs"
 test = false
 doc = false
 bench = false

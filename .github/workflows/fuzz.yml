@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [import, otp, backup, site, mail, photos]
+        target: [import, otp, backup, site, mail, photos, office_files, office_parts, office_text]
     steps:
       - uses: actions/checkout@v4
 

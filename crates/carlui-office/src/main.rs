@@ -7,29 +7,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
-mod clip;
-mod dialog;
-mod doc;
-mod field;
-mod guard;
-mod img;
-mod pdf;
-mod recent;
-mod rich;
-mod richedit;
-mod sheet;
-mod slides;
-mod tl;
-mod ui;
-mod xml;
-mod zip;
-
-#[cfg(test)]
-mod fuzz_smoke;
-
-use app::{Act, App, Keys, Mouse, View};
-use carlui_core::{config, info, log, t};
+use carlui_office::*;
+use app::{Act, App, Keys, Mouse};
+use carlui_core::{config, info, log};
 use carlui_ui::{
     glassmenu,
     paint::{Fonts, Painter, R},
@@ -85,27 +65,6 @@ fn with<T>(f: impl FnOnce(&mut Win) -> T) -> Option<T> {
     WIN.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
 }
 
-/// Dosyayı uzantısına göre açar.
-pub fn load(path: &Path) -> std::result::Result<Box<dyn View>, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    // Uzantı yanlışsa içeriğe bak (zip / PDF imzası).
-    let kind = match ext.as_str() {
-        "xlsx" | "xlsm" | "xls" | "csv" | "tsv" | "txt" | "docx" | "pptx" | "pdf" => ext.clone(),
-        _ if bytes.starts_with(b"%PDF") => "pdf".into(),
-        _ => ext.clone(),
-    };
-    Ok(match kind.as_str() {
-        // Ayrıştırma geniş yığında: kötü niyetli iç içe yapı süreci düşürmesin.
-        "xlsx" | "xlsm" => Box::new(sheet::view::SheetView::new(guard::deep(|| sheet::xlsx::load(&bytes))?)),
-        "xls" => Box::new(sheet::view::SheetView::new(guard::deep(|| sheet::xls::load(&bytes))?)),
-        "csv" | "tsv" | "txt" => Box::new(sheet::view::SheetView::new(guard::deep(|| sheet::csv::load(&bytes)))),
-        "docx" => Box::new(doc::view::DocView::new(guard::deep(|| doc::docx::load(&bytes))?)),
-        "pptx" => Box::new(slides::view::SlideView::new(guard::deep(|| slides::pptx::load(&bytes))?)),
-        "pdf" => Box::new(pdf::view::PdfView::new(bytes)?),
-        _ => return Err(t!("Bu dosya türü desteklenmiyor.", "This file type isn't supported.").to_string()),
-    })
-}
 
 impl Win {
     fn invalidate(&self) {
@@ -509,11 +468,3 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Testler dil ayarını paylaşır; aynı anda koşanlar birbirini bozmasın.
-#[cfg(test)]
-pub fn test_lang(l: &str) -> std::sync::MutexGuard<'static, ()> {
-    static M: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let g = M.lock().unwrap_or_else(|e| e.into_inner());
-    carlui_core::lang::apply(l);
-    g
-}

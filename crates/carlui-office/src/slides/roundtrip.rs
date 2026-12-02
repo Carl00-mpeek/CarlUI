@@ -3,7 +3,9 @@
 //! düzenleme, metin kutusu ekleme, slayt çoğaltma/ekleme/silme ve gizleme
 //! sonrası kaydedip yeniden yükleyerek sonucu denetler.
 
+#[cfg(test)]
 use super::{pptx, save};
+#[cfg(test)]
 use crate::rich::{type_text, Cursor, Pos};
 use crate::zip::Zip;
 
@@ -24,7 +26,7 @@ fn tree(inner: &str) -> String {
 }
 
 /// En küçük geçerli sunu: bir asıl, bir düzen, bir tema, iki slayt.
-pub(crate) fn sample() -> Vec<u8> {
+pub fn sample() -> Vec<u8> {
     let mut z = Zip::new();
     z.set("[Content_Types].xml", br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>"#.to_vec());
     z.set("_rels/.rels", rels(&[("rId1", "officeDocument", "ppt/presentation.xml")]));
@@ -42,6 +44,7 @@ pub(crate) fn sample() -> Vec<u8> {
     z.to_bytes()
 }
 
+#[cfg(test)]
 fn title(d: &super::Deck, i: usize) -> String {
     d.slides[i].shapes.iter().find(|s| s.has_text()).map(|s| s.paras.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n")).unwrap_or_default()
 }
