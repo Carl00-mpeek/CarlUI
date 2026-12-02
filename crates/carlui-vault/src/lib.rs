@@ -68,6 +68,7 @@ pub mod leak;
 pub mod mail;
 pub mod passkey;
 pub mod recovery;
+pub mod secmem;
 pub mod throttle;
 pub mod token;
 pub mod totp;
