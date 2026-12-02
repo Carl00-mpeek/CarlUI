@@ -7,7 +7,8 @@
 //! - "Ek veri" (AAD) her mührü bağlamına bağlar: bir kaydın şifreli gövdesi
 //!   başka bir kaydın yerine konamaz, ana anahtar sarmalı kayıt anahtarı
 //!   sarmalıyla karıştırılamaz.
-//! - Anahtarlar `Key` içinde tutulur; düşerken bellekten silinir (`zeroize`).
+//! - Anahtarlar `Key` içinde tutulur: kilitli bellekte (sayfa dosyasına ve
+//!   çökme dökümüne düşmez, bkz. `secmem`), düşerken bellekten silinir.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{
@@ -15,7 +16,8 @@ use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
 };
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use crate::secmem::Secret32;
+use zeroize::Zeroizing;
 
 pub const KEY_LEN: usize = 32;
 /// Kasa dosyasındaki Argon2 ayarlarının üst sınırları (varsayılan 64 MiB, 3, 1).
@@ -49,9 +51,10 @@ impl std::fmt::Display for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// 32 baytlık gizli anahtar; düşerken sıfırlanır, `Debug` içeriği göstermez.
-#[derive(Clone, Zeroize, ZeroizeOnDrop, PartialEq, Eq)]
-pub struct Key([u8; KEY_LEN]);
+/// 32 baytlık gizli anahtar: kilitli bellekte, düşerken sıfırlanır, `Debug`
+/// içeriği göstermez.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key(Secret32);
 
 impl std::fmt::Debug for Key {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -61,18 +64,22 @@ impl std::fmt::Debug for Key {
 
 impl Key {
     pub fn random() -> Result<Self> {
-        let mut k = [0u8; KEY_LEN];
-        getrandom::getrandom(&mut k).map_err(|_| Error::Random)?;
+        let mut k = Secret32::zeroed();
+        getrandom::getrandom(k.bytes_mut()).map_err(|_| Error::Random)?;
         Ok(Key(k))
     }
 
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
-        let a: [u8; KEY_LEN] = b.try_into().ok()?;
-        Some(Key(a))
+        if b.len() != KEY_LEN {
+            return None;
+        }
+        let mut k = Secret32::zeroed();
+        k.bytes_mut().copy_from_slice(b);
+        Some(Key(k))
     }
 
     pub fn bytes(&self) -> &[u8; KEY_LEN] {
-        &self.0
+        self.0.bytes()
     }
 }
 
@@ -113,9 +120,9 @@ impl KdfParams {
         }
         let params = Params::new(self.m_kib, self.t, self.p, Some(KEY_LEN)).map_err(|e| Error::Format(e.to_string()))?;
         let a = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-        let mut out = Zeroizing::new([0u8; KEY_LEN]);
-        a.hash_password_into(password, &self.salt, out.as_mut()).map_err(|e| Error::Format(e.to_string()))?;
-        Ok(Key(*out))
+        let mut out = Secret32::zeroed();
+        a.hash_password_into(password, &self.salt, out.bytes_mut()).map_err(|e| Error::Format(e.to_string()))?;
+        Ok(Key(out))
     }
 }
 
@@ -129,7 +136,7 @@ pub struct Sealed {
 }
 
 pub fn seal(key: &Key, aad: &[u8], plain: &[u8]) -> Result<Sealed> {
-    let cipher = XChaCha20Poly1305::new(key.0.as_ref().into());
+    let cipher = XChaCha20Poly1305::new(key.bytes().into());
     let n = random::<NONCE_LEN>()?;
     let c = cipher.encrypt(XNonce::from_slice(&n), Payload { msg: plain, aad }).map_err(|_| Error::Corrupt)?;
     Ok(Sealed { n: n.to_vec(), c })
@@ -140,13 +147,13 @@ pub fn open(key: &Key, aad: &[u8], s: &Sealed) -> Result<Zeroizing<Vec<u8>>> {
     if s.n.len() != NONCE_LEN {
         return Err(Error::Corrupt);
     }
-    let cipher = XChaCha20Poly1305::new(key.0.as_ref().into());
+    let cipher = XChaCha20Poly1305::new(key.bytes().into());
     cipher.decrypt(XNonce::from_slice(&s.n), Payload { msg: &s.c, aad }).map(Zeroizing::new).map_err(|_| Error::Corrupt)
 }
 
 /// Bir anahtarı başka bir anahtarla sarar.
 pub fn wrap_key(kek: &Key, aad: &[u8], k: &Key) -> Result<Sealed> {
-    seal(kek, aad, &k.0)
+    seal(kek, aad, k.bytes())
 }
 
 /// Sarmalı açar. Burada etiket hatası "anahtar yanlış" demektir.

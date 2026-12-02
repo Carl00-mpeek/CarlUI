@@ -40,9 +40,12 @@ Hedefler:
 - `site`: otomatik doldurma ve passkey adres eşleştirmesi; yabancı alana passkey izni verilmediği de denetlenir
 - `mail`: Gmail yanıtı, HTML gövde ve gönderen adresinden kod okuma
 - `photos`: DDS ve JPEG XL çözücüleri; çıkan resmin boyut sınırına uyduğu da denetlenir
+- `office_files`: Office dosyasının kendisi (zip, xls, PDF); her okuyucu aynı baytları dener
+- `office_parts`: xlsx/docx/pptx içindeki XML parçaları; ilk bayt örnek dosyayı ve parçayı seçer, zip yeniden kurulur
+- `office_text`: formül, XML, CSV, tarih ve sayı biçimi ayrıştırıcıları
 
-Office bir uygulama (kütüphane değil), bu yüzden onun bozma testi crate'in
-içinde duruyor (yukarıdaki tablo).
+Office hedefleri ve kararlı Rust'taki `fuzz_smoke` aynı örnekleri ve okuyucu
+çağrılarını kullanır: `crates/carlui-office/src/fuzzing.rs`.
 
 Windows'ta cargo-fuzz için MSVC ve AddressSanitizer gerekir (Visual Studio'nun
 "C++ AddressSanitizer" bileşeni). MinGW `g++` ile libfuzzer-sys derlenmez. Sorun
@@ -50,7 +53,7 @@ Windows'ta cargo-fuzz için MSVC ve AddressSanitizer gerekir (Visual Studio'nun
 
 ### CI'da haftalık tarama
 
-`.github/workflows/fuzz.yml` her pazar (03:00 UTC) altı hedefin her birini
+`.github/workflows/fuzz.yml` her pazar (03:00 UTC) dokuz hedefin her birini
 ayrı işte 10 dakika çalıştırır; Actions → Fuzz → "Run workflow" ile elle de
 başlatılabilir ve süre seçilebilir. Bulunan girdiler önbellekte tutulur, yani
 tarama hafta hafta derinleşir. AddressSanitizer DLL'i runner'da bulunamazsa

@@ -38,7 +38,9 @@ pub fn builtin(id: u32) -> Option<&'static str> {
 
 /// Excel seri günü → (yıl, ay, gün). 1900 artık yıl hatası dahil.
 pub fn ymd(serial: f64, date1904: bool) -> (i64, u32, u32) {
-    let mut days = serial.floor() as i64;
+    // Excel'in tarih aralığı 0..=2 958 465 (9999-12-31). Bozuk ya da çok büyük
+    // seriler (1e300) aşağıdaki hesapta i64'ü taşırmasın diye kırpılır.
+    let mut days = (serial.floor() as i64).clamp(-1_000_000, 3_000_000);
     if date1904 {
         days += 1462;
     }
@@ -176,7 +178,7 @@ fn date_fmt(v: f64, code: &str, date1904: bool) -> String {
                 1 => out.push_str(&d.to_string()),
                 2 => out.push_str(&format!("{d:02}")),
                 _ => {
-                    let wd = (v.floor() as i64 + 6).rem_euclid(7) as usize;
+                    let wd = ((v.floor().rem_euclid(7.0) as i64 + 6) % 7) as usize;
                     let names = if tr { ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"] } else { ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] };
                     let n = names[wd];
                     out.push_str(if run == 3 { &n[..n.char_indices().nth(3).map(|x| x.0).unwrap_or(n.len())] } else { n });

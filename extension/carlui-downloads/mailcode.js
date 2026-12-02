@@ -2,7 +2,9 @@
 // (autocomplete="one-time-code", "doğrulama kodu" gibi adlar ya da tek
 // haneli kutu dizisi) arka plan birkaç saniyede bir Carl Vault'a sorar; kasa
 // bağlı Gmail'de son dakikalarda gelen kodu bulursa kutunun yanında
-// "Vault: 123456" çıkar. Kod yalnızca kullanıcı düğmeye basınca yazılır.
+// "Vault: 123456" çıkar. Sayfanın sitesine ait kayıtta 2FA anahtarı (TOTP)
+// varsa kasa postayı beklemeden o anki kodu verir (`totp`); kod her
+// soruşta tazelenir. Kod yalnızca kullanıcı düğmeye basınca yazılır.
 // Kasa kilitliyse "Carl Vault kilitli" çıkar; basınca kasa öne gelir.
 // Düğme kapalı gölge DOM'dadır, sayfa içine erişemez.
 
@@ -160,7 +162,7 @@
       c.textContent = o.code;
       text.append(c);
       const from = o.from ? ` · ${o.from}` : "";
-      pill.title = (o.sameSite ? L("Bu sitenin postası", "Email from this site") : L("E-postadaki kod", "Code from your email")) + from;
+      pill.title = (o.totp ? L("2FA kodu", "2FA code") : o.sameSite ? L("Bu sitenin postası", "Email from this site") : L("E-postadaki kod", "Code from your email")) + from;
     }
     place();
   }
@@ -197,7 +199,7 @@
         used.add(r.code);
         fill(target.boxes, r.code);
         return stop();
-      } else if (r.ok && r.code && !used.has(r.code)) show({ code: r.code, from: r.from || "", sameSite: !!r.same_site });
+      } else if (r.ok && r.code && !used.has(r.code)) show({ code: r.code, from: r.from || "", sameSite: !!r.same_site, totp: !!r.totp });
       else if (r.ok) show(null);
       else return stop(true); // Gmail bağlı değil, doldurma kapalı …
     }
