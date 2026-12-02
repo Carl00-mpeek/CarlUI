@@ -232,7 +232,21 @@ impl App {
         if let Err(r) = self.browser_gate() {
             return r;
         }
-        self.mail_lookup(since, |d| mail::same_site(d, url))
+        // Sayfaya uyan kayıtta 2FA anahtarı varsa posta beklenmez (bkz. `totpfill`).
+        if let Some(r) = self.totp_code(|b| carlui_vault::autofill::body_matches(b, url)) {
+            return r;
+        }
+        self.mail_lookup_or_wait(since, |d| mail::same_site(d, url))
+    }
+
+    /// Gmail bağlı değil ama 2FA anahtarlı kayıtlar var: boş, olumlu yanıt.
+    /// Olumsuz yanıtta eklenti ve ada kod sormayı tümden bırakırdı; oysa başka
+    /// sitelerde/uygulamalarda 2FA kodu verilebilir.
+    fn mail_lookup_or_wait(&mut self, since: i64, mine: impl Fn(&str) -> bool) -> Reply {
+        if !self.mail_linked() && self.has_code_source() {
+            return Reply { ok: true, ..Default::default() };
+        }
+        self.mail_lookup(since, mine)
     }
 
     /// Adanın uygulama düğmesinin sorusu (`Request::AppMailCode`): pencere
@@ -241,8 +255,8 @@ impl App {
         if !self.cfg.vault.app_fill {
             return Reply::no(t!("Uygulamalarda doldurma Ayarlar'da kapalı.", "App filling is turned off in Settings."));
         }
-        if !self.mail_linked() {
-            return Reply::no(t!("Carl Vault'ta Gmail bağlı değil.", "Gmail isn't connected in Carl Vault."));
+        if !self.has_code_source() {
+            return Reply::no(t!("Carl Vault'ta Gmail bağlı değil, 2FA anahtarlı kayıt da yok.", "Carl Vault has no Gmail connected and no item with a 2FA key."));
         }
         let key = match super::appfill::app_target(HWND(hwnd as _), client_pid) {
             Ok(k) => k,
@@ -251,7 +265,11 @@ impl App {
         if !self.is_open() {
             return Reply { locked: true, ..Reply::no(t!("Carl Vault kilitli.", "Carl Vault is locked.")) };
         }
-        self.mail_lookup(since, |d| mail::app_site(d, &key))
+        // Uygulamaya bağlı (`app://`) kayıtta 2FA anahtarı varsa posta beklenmez.
+        if let Some(r) = self.totp_code(|b| carlui_vault::autofill::body_app_matches(b, &key)) {
+            return r;
+        }
+        self.mail_lookup_or_wait(since, |d| mail::app_site(d, &key))
     }
 
     /// Tüm hesaplardaki en uygun kod (`mine`: gönderen istenen siteden mi);

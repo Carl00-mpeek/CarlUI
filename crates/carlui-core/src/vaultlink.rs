@@ -187,6 +187,10 @@ pub struct Reply {
     /// `MailCode` yanıtı: posta hâlâ aranıyor (eklenti biraz sonra yeniden sorar).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,
+    /// `MailCode`/`AppMailCode` yanıtı: kod postadan değil, sayfaya/uygulamaya
+    /// bağlı kaydın 2FA anahtarından (TOTP) üretildi; `from` kaydın adı.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub totp: bool,
 }
 
 /// Passkey sonucu (hepsi base64url). Kayıtta `attestation_object` ve
@@ -221,11 +225,25 @@ impl Reply {
 /// `["steam","discord"]`; sır içermez). Kasa açılınca yazar, ada kasa
 /// kilitliyken de düğmeyi göstermek için okur.
 pub fn apps_file() -> PathBuf {
-    let dir = std::env::var_os("CARLUI_VAULT_DIR")
+    vault_dir().join("apps.json")
+}
+
+fn vault_dir() -> PathBuf {
+    std::env::var_os("CARLUI_VAULT_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CarlUI").join("vault"));
-    dir.join("apps.json")
+        .unwrap_or_else(|| std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CarlUI").join("vault"))
+}
+
+/// Kasada 2FA anahtarlı kayıt var mı işareti (boş dosya; sır ya da site adı
+/// içermez). Kasa açılınca yazılır; Gmail bağlı değilken kod kutusunda
+/// "kasa kilitli" gösterilip gösterilmeyeceğine kilitliyken buna bakılır.
+pub fn totp_hint_file() -> PathBuf {
+    vault_dir().join("totp.hint")
+}
+
+pub fn has_totp_hint() -> bool {
+    totp_hint_file().is_file()
 }
 
 /// `apps_file` içeriği (yoksa ya da bozuksa boş).
@@ -381,6 +399,11 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
         let reply = Reply::no("x");
         let j = serde_json::to_string(&reply).unwrap();
-        assert!(!j.contains("fill") && !j.contains("code") && !j.contains("busy"), "boş alanlar yazılmaz");
+        assert!(!j.contains("fill") && !j.contains("code") && !j.contains("busy") && !j.contains("totp"), "boş alanlar yazılmaz");
+        // Eklenti `r.totp`'ye bakar (mailcode.js).
+        let reply = Reply { ok: true, code: "123456".into(), from: "GitHub".into(), same_site: true, totp: true, ..Default::default() };
+        let j = serde_json::to_string(&reply).unwrap();
+        assert!(j.contains("\"totp\":true") && j.contains("\"code\":\"123456\""), "{j}");
+        assert_eq!(serde_json::from_str::<Reply>(&j).unwrap(), reply);
     }
 }

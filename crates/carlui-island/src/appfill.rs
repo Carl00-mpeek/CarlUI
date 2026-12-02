@@ -23,9 +23,11 @@
 //! E-posta kodu: düğmeyle giriş yapıldıktan sonra (4 dk) ya da öndeki
 //! uygulamanın başlığı kod istiyorsa ("Steam Guard", "Doğrulama"…) ada,
 //! pencere öndeyken birkaç saniyede bir kasaya `Request::AppMailCode` sorar.
-//! Kasa bağlı Gmail'de kod bulursa düğme "Kod 123456" olur; basınca kod
+//! Kasa bağlı Gmail'de kod bulursa ya da uygulamaya bağlı kayıtta 2FA anahtarı
+//! (TOTP) varsa düğme "Kod 123456" olur (2FA kodu her soruşta tazelenir); basınca kod
 //! odaktaki kutuya yazılır. Kendiliğinden hiçbir şey yazılmaz. Kasa
-//! kapalıyken açılmaz, Gmail bağlı değilse bir süre hiç sorulmaz.
+//! kapalıyken açılmaz; Gmail bağlı değilse ve 2FA anahtarlı kayıt yoksa bir
+//! süre hiç sorulmaz.
 
 use carlui_core::{
     vaultlink::{ask, linked_apps, Reply, Request},
@@ -245,7 +247,7 @@ fn type_code(target: HWND, code: &str) {
         }
         std::thread::sleep(Duration::from_millis(30));
     }
-    carlui_core::info!("uygulama düğmesi: e-posta kodu yazıldı");
+    carlui_core::info!("uygulama düğmesi: kod yazıldı");
 }
 
 impl State {
@@ -500,7 +502,7 @@ impl State {
                 self.watch = None;
                 self.remember(hwnd);
                 if let Some(r) = other {
-                    carlui_core::info!("uygulama düğmesi: e-posta kodu sorulmayacak: {}", r.message);
+                    carlui_core::info!("uygulama düğmesi: kod sorulmayacak: {}", r.message);
                     self.mail_off = Some(Instant::now());
                 }
             }

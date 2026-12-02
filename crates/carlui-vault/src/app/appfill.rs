@@ -178,6 +178,7 @@ impl App {
             self.write_apps();
         }
         let name = ask.name();
+        self.note_filled(id);
         self.toast(t!(format!("{} → {name}", meta.name), format!("{} → {name}", meta.name)));
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_MINIMIZE};
