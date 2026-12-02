@@ -1,8 +1,8 @@
 //! Aşama 3: 2FA kodu (TOTP, RFC 6238). `FieldKind::Totp` alanının değeri ya
 //! düz base32 gizli anahtardır ("JBSW Y3DP …", boşluk/küçük harf olabilir) ya da
 //! QR kodlarındaki `otpauth://totp/…?secret=…&digits=…&period=…&algorithm=…`
-//! adresi. Kod yalnızca düzenleyici açıkken, o anki saatten üretilir; hiçbir
-//! yere yazılmaz. Çözülen anahtar düşerken bellekten silinir.
+//! adresi. Kod istendiği an (düzenleyici, liste ya da kod kutusu doldurma)
+//! o anki saatten üretilir; saklanmaz. Çözülen anahtar düşerken bellekten silinir.
 
 use hmac::{Hmac, Mac};
 use zeroize::{Zeroize, Zeroizing};

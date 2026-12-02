@@ -45,6 +45,7 @@ mod actions;
 mod browser_link;
 mod keyboard;
 mod saving;
+mod totpfill;
 
 pub const TIMER_CLIP: usize = 3;
 /// Windows Hello imzası ya da sızıntı denetimi bitti (arka plan iş parçacığından).
@@ -329,6 +330,9 @@ pub struct App {
     pub leak: crate::app::leaks::LeakState,
     /// Gmail kodları: bağlama, arka plan bakışı ve bulunan kodlar.
     pub mail: mailcodes::MailState,
+    /// Son giriş bilgisi verilen kayıt (tarayıcıda ya da uygulamada) ve zamanı:
+    /// aynı sitede birden çok 2FA'lı hesap varsa kod bundan verilir.
+    filled: Option<(String, Instant)>,
 }
 
 /// Bekleyen 2FA aktarımı bu kadar sonra unutulur.
@@ -402,6 +406,7 @@ impl App {
             hello_busy: false,
             leak: Default::default(),
             mail: Default::default(),
+            filled: None,
         }
     }
 
@@ -475,6 +480,7 @@ impl App {
         self.restore = None;
         self.app = None;
         self.back = None;
+        self.filled = None;
         self.clear_clipboard();
         self.go(View::Locked);
         info!("kasa kilitlendi ({why})");
@@ -567,12 +573,12 @@ impl App {
             if !body.passkeys.is_empty() {
                 self.with_passkey.insert(it.id.clone());
             }
-            let found = body.fields.iter().enumerate().filter(|(_, f)| f.kind == FieldKind::Totp).find_map(|(i, f)| Totp::parse(&f.value).ok().map(|t| (i, t)));
-            if let Some(c) = found {
+            if let Some(c) = carlui_vault::autofill::totp_of(&body) {
                 self.codes.insert(it.id.clone(), c);
             }
         }
         appfill::store_apps(apps);
+        totpfill::store_totp_hint(!self.codes.is_empty());
     }
 
     /// Listedeki kaydın o anki kodu (düzenleyicideki kopyala ile aynı yol:

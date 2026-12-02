@@ -57,9 +57,10 @@ impl App {
         if passkey {
             return self.passkey_request(req);
         }
-        // Gmail bağlı değilse kilitliyken de "kilitli" denmez (eklenti düğme göstermesin).
-        if matches!(req, Request::MailCode { .. }) && !self.mail_linked() {
-            return Reply::no(t!("Carl Vault'ta Gmail bağlı değil.", "Gmail isn't connected in Carl Vault."));
+        // Kod kaynağı (Gmail ya da 2FA anahtarlı kayıt) yoksa kilitliyken de
+        // "kilitli" denmez (eklenti düğme göstermesin).
+        if matches!(req, Request::MailCode { .. }) && !self.has_code_source() {
+            return Reply::no(t!("Carl Vault'ta Gmail bağlı değil, 2FA anahtarlı kayıt da yok.", "Carl Vault has no Gmail connected and no item with a 2FA key."));
         }
         if !self.is_open() {
             self.tokens.clear();
@@ -214,6 +215,7 @@ impl App {
         let host = url.split("://").nth(1).and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default().to_string();
         info!("kasa: {browser} içinde {host} için giriş bilgisi verildi");
         self.toast(t!(format!("{name} → {host}"), format!("{name} → {host}")));
+        self.note_filled(id);
         Reply { ok: true, fill: Some((user, pass)), ..Default::default() }
     }
 }

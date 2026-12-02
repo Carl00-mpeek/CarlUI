@@ -79,6 +79,26 @@ pub fn credentials(body: &Body) -> (String, String) {
     (user, pass)
 }
 
+/// Kaydın 2FA anahtarı: ilk geçerli `FieldKind::Totp` alanı (alan sırası ve
+/// çözülmüş anahtar). Geçersiz alanlar atlanır.
+pub fn totp_of(body: &Body) -> Option<(usize, crate::totp::Totp)> {
+    body.fields.iter().enumerate().filter(|(_, f)| f.kind == FieldKind::Totp).find_map(|(i, f)| crate::totp::Totp::parse(&f.value).ok().map(|t| (i, t)))
+}
+
+/// 2FA kodu hangi kayıttan verilir. `candidates`: sayfaya/uygulamaya uyan ve
+/// 2FA anahtarı olan kayıtlar. Az önce giriş bilgisi verilen kayıt (`last`)
+/// aralarındaysa o; değilse yalnızca tek aday varsa o. Aynı sitede birden çok
+/// hesap varken tahmin edilmez (yanlış hesabın kodu verilmesin).
+pub fn pick_totp<'a>(candidates: &[&'a str], last: Option<&str>) -> Option<&'a str> {
+    if let Some(id) = last.and_then(|l| candidates.iter().find(|c| **c == l)) {
+        return Some(id);
+    }
+    match candidates {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
 /// E-posta sağlayıcısının giriş sayfaları. Bunlara ait girişler "E-posta"
 /// kategorisine girer (alt alanlar da uyar: "accounts.google.com" → Google).
 const MAIL_SITES: [&str; 22] = [
@@ -291,6 +311,29 @@ mod tests {
         assert!(body_matches(&body, "https://github.com/login"));
         assert!(!body_matches(&body, "https://gitlab.com/login"));
     }
+    #[test]
+    fn totp_for_fill() {
+        let f = |label: &str, value: &str, kind| Field { label: label.into(), value: value.into(), kind, fmt: Default::default() };
+        let mut body = Body {
+            fields: vec![f("Kullanıcı adı", "carl", FieldKind::Text), f("2FA", "bozuk!", FieldKind::Totp), f("2FA anahtarı", "JBSWY3DPEHPK3PXP", FieldKind::Totp), f("Adres", "https://github.com", FieldKind::Url)],
+            file: None,
+            passkeys: Vec::new(),
+        };
+        let (slot, t) = totp_of(&body).expect("geçerli ikinci alan");
+        assert_eq!(slot, 2, "geçersiz alan atlanır");
+        // RFC 6238 ile bağımsız hesaplanan değer (bkz. totp::tests).
+        assert_eq!(t.code(1_793_787_336).as_str(), "775566");
+        body.fields.retain(|f| f.kind != FieldKind::Totp);
+        assert!(totp_of(&body).is_none());
+
+        assert_eq!(pick_totp(&["a"], None), Some("a"));
+        assert_eq!(pick_totp(&["a"], Some("b")), Some("a"), "tek aday");
+        assert_eq!(pick_totp(&["a", "b"], None), None, "birden çok hesapta tahmin yok");
+        assert_eq!(pick_totp(&["a", "b"], Some("b")), Some("b"), "az önce doldurulan kayıt");
+        assert_eq!(pick_totp(&["a", "b"], Some("c")), None);
+        assert_eq!(pick_totp(&[], Some("a")), None, "doldurulan kayıt sayfaya uymuyorsa verilmez");
+    }
+
     #[test]
     fn mail_sites() {
         assert!(is_mail_site("https://accounts.google.com/signin/v2"));

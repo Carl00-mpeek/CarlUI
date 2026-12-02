@@ -17,7 +17,9 @@
 //! ve hedef pencereyi doğrulayıp değeri o pencereye klavye girdisi olarak yazar.
 //!
 //! Aşama 3, 2FA kodu (`totp`): `FieldKind::Totp` alanındaki base32 anahtar ya
-//! da otpauth adresinden RFC 6238 kodu; yalnızca kayıt açıkken üretilir.
+//! da otpauth adresinden RFC 6238 kodu; kasa açıkken, istendiği an üretilir.
+//! Tarayıcı eklentisinin ve adanın kod kutusu düğmesi, sayfaya/uygulamaya
+//! bağlı kayıttaki kodu yazar (`autofill::totp_of`, `autofill::pick_totp`).
 //!
 //! Aşama 4, QR (`carlui-island` `shots/qr.rs`): ekran görüntüsü seçimindeki QR
 //! türüne ayrılır; 2FA ise "Carl Vault" düğmesi otpauth adresini yerel boruyla
