@@ -248,7 +248,8 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
             let c = shell::shortcut(&m.join(t!("CarlUI'yi kaldır.lnk", "Uninstall CarlUI.lnk")), &uninstaller, "--uninstall", t!("CarlUI'yi kaldırır", "Uninstalls CarlUI"));
             let d = shell::shortcut(&m.join("Carl Vault.lnk"), &o.dir.join("carlui-vault.exe"), "", t!("Yerel şifreli parola kasası", "Local encrypted password vault"));
             let e = shell::shortcut(&m.join(t!("CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk")), &o.dir.join("carlui-remover.exe"), "", t!("Programları artıklarıyla birlikte kaldırır", "Removes programs along with their leftovers"));
-            if !(a && b && c && d && e) {
+            let f = !o.dir.join("carlui-files.exe").exists() || shell::shortcut(&m.join(t!("Carl Dosyalar.lnk", "Carl Files.lnk")), &o.dir.join("carlui-files.exe"), "", t!("İki panelli dosya yöneticisi (zip, rar, 7z)", "Two-panel file manager (zip, rar, 7z)"));
+            if !(a && b && c && d && e && f) {
                 notes.push(t!("Başlat menüsü kısayollarının bazıları oluşturulamadı", "Some Start menu shortcuts couldn't be created").into());
             }
         }

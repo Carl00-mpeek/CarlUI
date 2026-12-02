@@ -1,0 +1,22 @@
+[package]
+name = "carlui-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+carlui-core.workspace = true
+carlui-ui.workspace = true
+carlui-clip = { path = "../carlui-clip" }
+serde.workspace = true
+serde_json.workspace = true
+# Zip okuma/yazma yerleşik; rar, 7z, tar, iso… Windows'un tar.exe'siyle (libarchive).
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+
+[dependencies.windows]
+features = ["Win32_System_Time"]
+workspace = true
+
+[lints]
+workspace = true

@@ -38,6 +38,7 @@ fn version_rc() -> String {
         Ok("carlui-expand") => "CarlUI Text expander",
         Ok("carlui-replay") => "CarlUI Area recording",
         Ok("carlui-photos") => "CarlUI Photos",
+        Ok("carlui-files") => "CarlUI Files",
         Ok("carlui-setup") => "CarlUI Setup",
         _ => "CarlUI",
     };

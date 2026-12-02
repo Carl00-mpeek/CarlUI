@@ -574,6 +574,14 @@ pub fn build(raw: &str, cx: &Ctx) -> Vec<Item> {
         it.key = "carlui:vault".into();
         ranked.push((vs + boost(cx.usage, &it.key), it));
     }
+    // Carl Dosyalar (yanındaki carlui-files.exe).
+    let fs = ["carl dosyalar", "dosya yoneticisi", "dosyalar", "file manager", "files", "carl files"].iter().map(|k| score(k, &q)).max().unwrap_or(0);
+    if fs >= 400 {
+        let exe = carlui_core::paths::sibling_exe("carlui-files.exe").to_string_lossy().into_owned();
+        let mut it = Item::new(t!("Carl Dosyalar", "Carl Files").to_string(), t!("İki panelli dosya yöneticisi", "Two-panel file manager"), Icon::Glyph('\u{E8B7}'), Act::Open(exe), "Uygulama");
+        it.key = "carlui:files".into();
+        ranked.push((fs + boost(cx.usage, &it.key), it));
+    }
     // Tam Kaldırıcı (yanındaki carlui-remover.exe).
     let us = ["tam kaldirici", "kaldirici", "uninstaller", "uninstall", "program kaldir"].iter().map(|k| score(k, &q)).max().unwrap_or(0);
     if us >= 400 {

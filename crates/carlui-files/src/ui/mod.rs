@@ -1,0 +1,1456 @@
+//! Pencere: iki panel, üstte arama, altta işlev tuşları ya da ilerleme.
+//! Disk okuması, arama, kopyalama ve arşiv işleri arka planda yürür;
+//! sonuçlar kuyruğa düşer ve `WM_APP_TICK` ile pencereye bildirilir.
+//! Aynı anda tek aktarım işi çalışır (ilerleme çubuğu ve İptal onundur).
+
+mod draw;
+mod icons;
+mod panel;
+
+use crate::{
+    arc,
+    field::Field,
+    fsx::{self, Clash, Entry, Progress, Report},
+    search,
+};
+use carlui_ui::{
+    glassmenu::{self, Icon, Row},
+    paint::R,
+    view::{self, Ctx, Opts, View, WM_APP_TICK},
+};
+use icons::Icons;
+use panel::{Loc, Panel, Unpacked};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Instant,
+};
+use windows::{
+    core::*,
+    Win32::{
+        Foundation::*,
+        System::Com::*,
+        UI::{Input::KeyboardAndMouse::GetDoubleClickTime, WindowsAndMessaging::*},
+    },
+};
+
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn show_hidden() -> bool {
+    HIDDEN.load(Ordering::Relaxed)
+}
+
+#[derive(Clone, Debug)]
+pub enum A {
+    Nothing,
+    Search,
+    Scope(u8),
+    Hidden,
+    Swap,
+    Back(usize),
+    Up(usize),
+    Refresh(usize),
+    Go(usize, Loc),
+    Col(usize, u8),
+    Row(usize, usize),
+    List(usize),
+    ClearFilter(usize),
+    Key(u16),
+    Cancel,
+    ModalField,
+    ModalOk,
+    ModalCancel,
+}
+
+/// Aktarımın gideceği yer.
+#[derive(Clone, Debug)]
+enum Target {
+    Dir(PathBuf),
+    Zip(PathBuf, String),
+}
+
+/// Fare bırakılınca ya da tuşla başlatılan, `tick` içinde yürütülen iş
+/// (soru menüsü fare yakalaması sürerken açılamaz).
+enum Op {
+    Transfer { items: Vec<Entry>, src: Loc, ro: bool, to: Target, mv: bool },
+    Delete { paths: Vec<PathBuf>, permanent: bool },
+    Open { side: usize, entry: Entry },
+    Menu { side: usize, row: Option<usize> },
+}
+
+/// İş bitince yapılacak.
+enum After {
+    Refresh,
+    /// Salt okunur arşiv açıldı: panelde göster.
+    Enter { side: usize, archive: PathBuf, root: PathBuf },
+    /// Arşivden çıkarılan tek dosyayı aç.
+    Launch(PathBuf),
+}
+
+enum Msg {
+    Listed { side: usize, gen: u64, res: std::result::Result<Vec<Entry>, String>, zip: Option<Arc<Vec<arc::Item>>>, stamp: u64, note: Option<String> },
+    Found { side: usize, gen: u64, items: Vec<Entry>, done: bool },
+    Done(Report, After),
+}
+
+#[derive(Clone)]
+struct Mail {
+    queue: Arc<Mutex<Vec<Msg>>>,
+    hwnd: isize,
+}
+
+impl Mail {
+    fn send(&self, m: Msg) {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+        self.poke();
+    }
+    fn poke(&self) {
+        unsafe {
+            let _ = PostMessageW(HWND(self.hwnd as _), WM_APP_TICK, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn work(mail: &Mail, f: impl FnOnce(&Mail) + Send + 'static) {
+    let mail = mail.clone();
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        f(&mail);
+    });
+}
+
+pub struct Job {
+    pub title: String,
+    pub prog: Arc<Progress>,
+    pub started: Instant,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+pub enum Focus {
+    Panel,
+    Search,
+    Modal,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ModalKind {
+    Rename,
+    NewDir,
+}
+
+pub struct Modal {
+    pub kind: ModalKind,
+    pub side: usize,
+    pub field: Field,
+    pub old: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
+struct Drag {
+    side: usize,
+    pos: usize,
+    start: (f32, f32),
+    moved: bool,
+}
+
+/// Paneller ve satırları: çizimde ölçülür, fare olaylarında kullanılır.
+#[derive(Clone, Copy, Default)]
+pub struct Geo {
+    pub card: R,
+    pub list: R,
+    pub row_h: f32,
+}
+
+struct Clip {
+    items: Vec<Entry>,
+    src: Loc,
+    ro: bool,
+    cut: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Saved {
+    left: Option<PathBuf>,
+    right: Option<PathBuf>,
+    hidden: bool,
+    sort: [(u8, bool); 2],
+}
+
+fn saved_file() -> PathBuf {
+    carlui_core::paths::data_dir().join("files.json")
+}
+
+pub struct Ui {
+    pub panels: [Panel; 2],
+    pub side: usize,
+    pub focus: Focus,
+    pub search: Field,
+    /// 0 bu klasörde, 1 her yerde.
+    pub scope: u8,
+    roots: [Vec<PathBuf>; 2],
+    stops: [Arc<AtomicBool>; 2],
+    pub job: Option<Job>,
+    pending: Option<Op>,
+    pub modal: Option<Modal>,
+    pub toast: Option<(Vec<String>, Instant, bool)>,
+    drag: Option<Drag>,
+    pub drag_at: (f32, f32),
+    last_click: Option<(usize, usize, Instant)>,
+    pub geo: [Geo; 2],
+    pub places: Vec<(String, char, PathBuf)>,
+    known: Vec<Unpacked>,
+    clip: Option<Clip>,
+    mail: Mail,
+    pub icons: Icons,
+    hwnd: HWND,
+    ticks: u32,
+}
+
+pub fn fixed(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let Some(root) = s.get(..3).filter(|r| r.ends_with(":\\")) else { return false };
+    unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&HSTRING::from(root)) == 3 }
+}
+
+fn dir_stamp(p: &Path) -> u64 {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::metadata(p).map(|m| m.last_write_time()).unwrap_or(0)
+}
+
+fn cursor() -> (i32, i32) {
+    let mut pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut pt);
+    }
+    (pt.x, pt.y)
+}
+
+fn item(id: usize, text: &str, g: char) -> Row {
+    Row::Item { id, text: text.to_string(), icon: Icon::Glyph(g, None) }
+}
+
+impl Ui {
+    fn panel(&mut self) -> &mut Panel {
+        &mut self.panels[self.side]
+    }
+
+    pub fn say(&mut self, lines: Vec<String>, bad: bool) {
+        self.toast = Some((lines, Instant::now(), bad));
+    }
+
+    // ------------------------------------------------------------ yükleme
+
+    fn load(&mut self, side: usize) {
+        let mail = self.mail.clone();
+        let p = &mut self.panels[side];
+        p.gen += 1;
+        let gen = p.gen;
+        p.loading = true;
+        p.error = None;
+        match p.loc.clone() {
+            Loc::Drives => work(&mail, move |m| m.send(Msg::Listed { side, gen, res: Ok(fsx::drives()), zip: None, stamp: 0, note: None })),
+            Loc::Dir(d) => work(&mail, move |m| {
+                let stamp = dir_stamp(&d);
+                m.send(Msg::Listed { side, gen, res: fsx::list_dir(&d), zip: None, stamp, note: None })
+            }),
+            Loc::Zip(f, inner) => {
+                let stamp = dir_stamp(&f);
+                if let Some(items) = p.zip.clone().filter(|_| p.stamp == stamp) {
+                    p.set(arc::children(&items, &inner));
+                    return;
+                }
+                work(&mail, move |m| {
+                    let (res, zip, note) = match arc::zip_scan(&f) {
+                        Ok(l) => {
+                            let note = (!l.rejected.is_empty()).then(|| t!(format!("Güvenlik: {} güvensiz öğe gizlendi (yol kaçışı, aygıt adı ya da bağlantı)", l.rejected.len()), format!("Security: {} unsafe entries hidden (path escape, device name or link)", l.rejected.len())));
+                            let items = Arc::new(l.items);
+                            (Ok(arc::children(&items, &inner)), Some(items), note)
+                        }
+                        Err(e) => (Err(e), None, None),
+                    };
+                    m.send(Msg::Listed { side, gen, res, zip, stamp, note })
+                });
+            }
+            Loc::Search(q, _) => {
+                self.stops[side].store(true, Ordering::Relaxed);
+                let stop = Arc::new(AtomicBool::new(false));
+                self.stops[side] = stop.clone();
+                let roots = self.roots[side].clone();
+                let p = &mut self.panels[side];
+                p.all.clear();
+                p.view.clear();
+                p.sel.clear();
+                p.search_done = false;
+                work(&mail, move |m| {
+                    let query = search::Query::new(&q);
+                    let mut sent = false;
+                    search::run(roots, &query, stop, |items, done| {
+                        sent |= done;
+                        m.send(Msg::Found { side, gen, items, done })
+                    });
+                    if !sent {
+                        m.send(Msg::Found { side, gen, items: Vec::new(), done: true });
+                    }
+                });
+            }
+        }
+    }
+
+    pub fn navigate(&mut self, side: usize, loc: Loc) {
+        if !matches!(loc, Loc::Search(..)) {
+            self.stops[side].store(true, Ordering::Relaxed);
+        }
+        let p = &mut self.panels[side];
+        p.go(loc);
+        self.attach_unpacked(side);
+        self.load(side);
+    }
+
+    /// Geçici çıkarma klasörüne (geri ile) dönüldüyse salt okunur kalsın.
+    fn attach_unpacked(&mut self, side: usize) {
+        let p = &mut self.panels[side];
+        if p.unpacked.is_none() {
+            if let Some(d) = p.loc.dir() {
+                p.unpacked = self.known.iter().find(|u| fsx::inside(d, &u.root)).cloned();
+            }
+        }
+    }
+
+    fn back(&mut self, side: usize) {
+        let p = &mut self.panels[side];
+        let Some(l) = p.back.pop() else { return };
+        let keep = p.loc.clone();
+        p.go(l);
+        p.back.pop();
+        // Geri dönülen yerde az önce çıkılan klasör seçili olsun.
+        if let (Loc::Dir(d), Loc::Dir(old)) = (&p.loc, &keep) {
+            if let Ok(rel) = old.strip_prefix(d) {
+                if let Some(first) = rel.components().next() {
+                    p.keep = vec![first.as_os_str().to_string_lossy().into_owned()];
+                }
+            }
+        }
+        self.attach_unpacked(side);
+        self.load(side);
+    }
+
+    fn up(&mut self, side: usize) {
+        if let Some((loc, name)) = self.panels[side].parent() {
+            self.navigate(side, loc);
+            self.panels[side].keep = vec![name];
+        } else if matches!(self.panels[side].loc, Loc::Search(..)) {
+            self.back(side);
+        }
+    }
+
+    fn receive(&mut self, m: Msg) {
+        match m {
+            Msg::Listed { side, gen, res, zip, stamp, note } => {
+                let p = &mut self.panels[side];
+                if gen != p.gen {
+                    return;
+                }
+                p.stamp = stamp;
+                if zip.is_some() {
+                    p.zip = zip;
+                }
+                match res {
+                    Ok(v) => p.set(v),
+                    Err(e) => {
+                        p.loading = false;
+                        p.set(Vec::new());
+                        p.error = Some(e);
+                    }
+                }
+                if let Some(n) = note {
+                    self.say(vec![n], true);
+                }
+            }
+            Msg::Found { side, gen, items, done } => {
+                let p = &mut self.panels[side];
+                if gen != p.gen {
+                    return;
+                }
+                p.loading = false;
+                p.all.extend(items);
+                p.search_done = done;
+                p.refilter_keep(show_hidden());
+            }
+            Msg::Done(rep, after) => self.finished(rep, after),
+        }
+    }
+
+    fn finished(&mut self, rep: Report, after: After) {
+        let title = self.job.take().map(|j| j.title).unwrap_or_default();
+        match after {
+            After::Enter { side, archive, root } => {
+                self.known.retain(|u| u.archive != archive);
+                let u = Unpacked { archive, root: root.clone() };
+                self.known.push(u.clone());
+                self.panels[side].go(Loc::Dir(root));
+                self.panels[side].unpacked = Some(u);
+                self.load(side);
+            }
+            After::Launch(p) => {
+                if !rep.failed.is_empty() {
+                    self.report(&title, &rep);
+                } else {
+                    fsx::open(&p);
+                }
+                return;
+            }
+            After::Refresh => {
+                // Yeni öğeler bulundukları panelde seçili gelsin.
+                for side in 0..2 {
+                    if let Some(d) = self.panels[side].loc.dir().map(Path::to_path_buf) {
+                        let names: Vec<String> = rep.made.iter().filter(|m| m.parent() == Some(d.as_path())).filter_map(|m| m.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+                        if !names.is_empty() {
+                            self.panels[side].keep = names;
+                        }
+                    }
+                    self.panels[side].zip = None;
+                    if !matches!(self.panels[side].loc, Loc::Search(..)) {
+                        self.load(side);
+                    }
+                }
+            }
+        }
+        self.report(&title, &rep);
+    }
+
+    fn report(&mut self, title: &str, rep: &Report) {
+        if rep.cancelled {
+            self.say(vec![t!(format!("{title}: iptal edildi"), format!("{title}: cancelled"))], true);
+        } else if !rep.failed.is_empty() {
+            let mut lines = vec![t!(format!("{title}: {} tamam, {} sorun", rep.ok, rep.failed.len()), format!("{title}: {} done, {} problems", rep.ok, rep.failed.len()))];
+            lines.extend(rep.failed.iter().take(4).cloned());
+            if rep.failed.len() > 4 {
+                lines.push(t!(format!("… ve {} tane daha", rep.failed.len() - 4), format!("… and {} more", rep.failed.len() - 4)));
+            }
+            self.say(lines, true);
+        } else if rep.ok > 0 && !title.is_empty() {
+            self.say(vec![t!(format!("{title}: tamamlandı ({} öğe)", rep.ok), format!("{title}: finished ({} items)", rep.ok))], false);
+        }
+    }
+
+    // ---------------------------------------------------------------- işler
+
+    fn start(&mut self, title: String, f: impl FnOnce(&Progress) -> (Report, After) + Send + 'static) {
+        if self.job.is_some() {
+            self.say(vec![t!("Önce süren işin bitmesini bekleyin.", "Wait for the running job to finish first.").into()], true);
+            return;
+        }
+        let prog = Arc::new(Progress::default());
+        self.job = Some(Job { title, prog: prog.clone(), started: Instant::now() });
+        work(&self.mail, move |m| {
+            let (rep, after) = f(&prog);
+            m.send(Msg::Done(rep, after));
+        });
+    }
+
+    fn later(&mut self, op: Op) {
+        self.pending = Some(op);
+        self.mail.poke();
+    }
+
+    /// Paneldeki yerin aktarım hedefi olarak karşılığı.
+    fn target_of(&self, side: usize, row: Option<usize>) -> Option<Target> {
+        let p = &self.panels[side];
+        if let Some(e) = row.and_then(|r| p.view.get(r)).map(|&i| &p.all[i]).filter(|e| e.dir) {
+            return match &p.loc {
+                Loc::Zip(f, _) => Some(Target::Zip(f.clone(), e.path.to_string_lossy().into_owned())),
+                Loc::Drives => Some(Target::Dir(e.path.clone())),
+                _ if p.unpacked.is_some() => None,
+                _ => Some(Target::Dir(e.path.clone())),
+            };
+        }
+        match &p.loc {
+            Loc::Zip(f, inner) => Some(Target::Zip(f.clone(), inner.clone())),
+            _ => p.writable_dir().map(|d| Target::Dir(d.to_path_buf())),
+        }
+    }
+
+    fn transfer_to_other(&mut self, mv: bool) {
+        let other = 1 - self.side;
+        let Some(to) = self.target_of(other, None) else {
+            self.say(vec![t!("Karşı panele yazılamaz (salt okunur ya da arama sonucu).", "Can't write to the other panel (read-only or search results).").into()], true);
+            return;
+        };
+        let p = &self.panels[self.side];
+        let items = p.picked();
+        if items.is_empty() || matches!(p.loc, Loc::Drives) {
+            return;
+        }
+        self.later(Op::Transfer { items, src: p.loc.clone(), ro: p.unpacked.is_some(), to, mv });
+    }
+
+    fn run_transfer(&mut self, items: Vec<Entry>, src: Loc, ro: bool, to: Target, mv: bool) {
+        // Salt okunur kaynaktan (açılmış arşiv, zip) taşınamaz: kopyalanır.
+        let mv = mv && !ro && !matches!(src, Loc::Zip(..));
+        let n = items.len();
+        match (&src, to) {
+            (Loc::Zip(..), Target::Zip(..)) => {
+                self.say(vec![t!("Arşivden arşive doğrudan aktarılamaz; önce bir klasöre çıkarın.", "Can't move between archives directly; extract to a folder first.").into()], true);
+            }
+            (Loc::Zip(f, base), Target::Dir(dest)) => {
+                let clash = match self.ask_clash(&dest, items.iter().map(|e| e.name.clone())) {
+                    Some(c) => c,
+                    None => return,
+                };
+                let (f, base) = (f.clone(), base.clone());
+                let picks: Vec<String> = items.iter().map(|e| e.path.to_string_lossy().into_owned()).collect();
+                self.start(t!("Çıkarılıyor", "Extracting").into(), move |prog| (arc::zip_extract(&f, &picks, &base, &dest, clash, prog), After::Refresh));
+            }
+            (_, Target::Zip(f, inner)) => {
+                if mv {
+                    self.say(vec![t!("Arşive yalnızca kopyalanır; kaynak dosyalar yerinde kaldı.", "Archives only take copies; the source files stay put.").into()], false);
+                }
+                let paths: Vec<PathBuf> = items.iter().map(|e| e.path.clone()).collect();
+                self.start(t!("Arşive ekleniyor", "Adding to archive").into(), move |prog| (arc::zip_add(&f, &paths, &inner, prog), After::Refresh));
+            }
+            (_, Target::Dir(dest)) => {
+                let paths: Vec<PathBuf> = items.iter().map(|e| e.path.clone()).collect();
+                if paths.iter().all(|p| p.parent() == Some(dest.as_path())) {
+                    return;
+                }
+                if let Some(p) = paths.iter().find(|p| p.is_dir() && fsx::inside(&dest, p)) {
+                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.say(vec![t!(format!("“{name}” kendi içine aktarılamaz."), format!("“{name}” can't go inside itself."))], true);
+                    return;
+                }
+                let clash = match self.ask_clash(&dest, paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())) {
+                    Some(c) => c,
+                    None => return,
+                };
+                let title = if mv { t!(format!("{n} öğe taşınıyor"), format!("Moving {n} items")) } else { t!(format!("{n} öğe kopyalanıyor"), format!("Copying {n} items")) };
+                self.start(title, move |prog| (fsx::transfer(&paths, &dest, mv, clash, prog), After::Refresh));
+            }
+        }
+    }
+
+    /// Hedefte aynı adlı öğe varsa ne yapılacağını sorar; None = vazgeç.
+    fn ask_clash(&self, dest: &Path, names: impl Iterator<Item = String>) -> Option<Clash> {
+        let same: Vec<String> = names.filter(|n| dest.join(n).exists()).collect();
+        if same.is_empty() {
+            return Some(Clash::KeepBoth);
+        }
+        let head = if same.len() == 1 { t!(format!("“{}” hedefte zaten var", same[0]), format!("“{}” already exists there", same[0])) } else { t!(format!("{} öğe hedefte zaten var", same.len()), format!("{} items already exist there", same.len())) };
+        let rows = vec![
+            Row::Header(head),
+            item(1, t!("Üzerine yaz", "Replace"), '\u{E7A7}'),
+            item(2, t!("Atla", "Skip"), '\u{E893}'),
+            item(3, t!("İkisini de tut", "Keep both"), '\u{E8C8}'),
+            Row::Sep,
+            item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
+        ];
+        match glassmenu::run(self.hwnd, rows, None, cursor()) {
+            Some(1) => Some(Clash::Overwrite),
+            Some(2) => Some(Clash::Skip),
+            Some(3) => Some(Clash::KeepBoth),
+            _ => None,
+        }
+    }
+
+    fn delete(&mut self, permanent: bool) {
+        let p = &self.panels[self.side];
+        if p.unpacked.is_some() || matches!(p.loc, Loc::Zip(..) | Loc::Drives) {
+            self.say(vec![t!("Burada silinemez (salt okunur).", "Can't delete here (read-only).").into()], true);
+            return;
+        }
+        let paths: Vec<PathBuf> = p.picked().into_iter().map(|e| e.path).collect();
+        if !paths.is_empty() {
+            self.later(Op::Delete { paths, permanent });
+        }
+    }
+
+    fn run_delete(&mut self, paths: Vec<PathBuf>, permanent: bool) {
+        if permanent {
+            let n = paths.len();
+            let rows = vec![
+                Row::Header(t!(format!("{n} öğe kalıcı olarak silinsin mi? Geri alınamaz."), format!("Permanently delete {n} items? This can't be undone."))),
+                item(1, t!("Kalıcı olarak sil", "Delete permanently"), '\u{E74D}'),
+                item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
+            ];
+            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+                return;
+            }
+        }
+        let title = if permanent { t!("Siliniyor", "Deleting") } else { t!("Geri dönüşüm kutusuna", "To Recycle Bin") };
+        self.start(title.into(), move |_| (fsx::delete(&paths, permanent), After::Refresh));
+    }
+
+    // ------------------------------------------------------------- açmak
+
+    fn open_current(&mut self, side: usize) {
+        let Some(e) = self.panels[side].current().cloned() else { return };
+        self.open_entry(side, e);
+    }
+
+    fn open_entry(&mut self, side: usize, e: Entry) {
+        let p = &self.panels[side];
+        match p.loc.clone() {
+            Loc::Zip(f, _) => {
+                if e.dir {
+                    self.navigate(side, Loc::Zip(f, e.path.to_string_lossy().into_owned()));
+                } else {
+                    self.later(Op::Open { side, entry: e });
+                }
+            }
+            _ => {
+                if e.dir {
+                    self.navigate(side, Loc::Dir(e.path));
+                } else {
+                    match arc::kind(&e.path) {
+                        Some(arc::Kind::Zip) => self.navigate(side, Loc::Zip(e.path, String::new())),
+                        Some(arc::Kind::Other) => self.unpack(side, e.path),
+                        None => self.later(Op::Open { side, entry: e }),
+                    }
+                }
+            }
+        }
+    }
+
+    fn unpack(&mut self, side: usize, file: PathBuf) {
+        if let Some(root) = arc::unpacked(&file) {
+            return self.finished(Report::default(), After::Enter { side, archive: file, root });
+        }
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.start(t!(format!("“{name}” açılıyor"), format!("Opening “{name}”")), move |prog| match arc::unpack(&file, prog) {
+            Ok((root, rep)) => (rep, After::Enter { side, archive: file, root }),
+            Err(rep) => (rep, After::Refresh),
+        });
+    }
+
+    /// Dosyayı açar; arşivden gelen çalıştırılabilir dosyada önce sorar.
+    fn run_open(&mut self, side: usize, e: Entry) {
+        let p = &self.panels[side];
+        // Komut satırından verilen arşiv: içine girilir.
+        if !matches!(p.loc, Loc::Zip(..)) && arc::kind(&e.path).is_some() {
+            return self.open_entry(side, e);
+        }
+        let from_archive = p.unpacked.is_some() || matches!(p.loc, Loc::Zip(..));
+        if from_archive && arc::risky(&e.name) {
+            let head = if arc::deceptive(&e.name) {
+                t!(format!("DİKKAT: “{}” gerçek türünü gizliyor; bu bir program.", e.name), format!("WARNING: “{}” hides its real type; it is a program.", e.name))
+            } else {
+                t!(format!("“{}” arşivden gelen bir program ya da betik. Kaynağına güveniyor musunuz?", e.name), format!("“{}” is a program or script from an archive. Do you trust its source?", e.name))
+            };
+            let rows = vec![Row::Header(head), item(0, t!("Açma", "Don't open"), '\u{E711}'), item(1, t!("Yine de aç", "Open anyway"), '\u{E7BA}')];
+            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+                return;
+            }
+        }
+        if let Loc::Zip(f, _) = &p.loc {
+            let (f, inner) = (f.clone(), e.path.to_string_lossy().into_owned());
+            self.start(t!(format!("“{}” açılıyor", e.name), format!("Opening “{}”", e.name)), move |prog| match arc::zip_take(&f, &inner, prog) {
+                Ok(p) => (Report::default(), After::Launch(p)),
+                Err(err) => {
+                    let mut r = Report::default();
+                    r.failed.push(err);
+                    (r, After::Launch(PathBuf::new()))
+                }
+            });
+        } else {
+            fsx::open(&e.path);
+        }
+    }
+
+    fn extract_here(&mut self, side: usize, file: PathBuf, other: bool) {
+        let base = if other { self.panels[1 - side].writable_dir().map(Path::to_path_buf) } else { file.parent().map(Path::to_path_buf) };
+        let Some(base) = base else {
+            self.say(vec![t!("Hedef klasöre yazılamaz.", "Can't write to the target folder.").into()], true);
+            return;
+        };
+        let stem = file.file_stem().map(|s| s.to_string_lossy().trim_end_matches(".tar").to_string()).unwrap_or_else(|| "arsiv".into());
+        let dest = fsx::unique(&base.join(stem));
+        self.start(t!("Çıkarılıyor", "Extracting").into(), move |prog| {
+            let mut rep = arc::extract_all(&file, &dest, prog);
+            if dest.exists() {
+                rep.made = vec![dest];
+            }
+            (rep, After::Refresh)
+        });
+    }
+
+    fn compress(&mut self, side: usize, ext: &str) {
+        let p = &self.panels[side];
+        let Some(dir) = p.writable_dir().map(Path::to_path_buf) else { return };
+        let paths: Vec<PathBuf> = p.picked().into_iter().map(|e| e.path).collect();
+        let Some(first) = paths.first() else { return };
+        let stem = if paths.len() == 1 { first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() } else { dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "arsiv".into()) };
+        let out = fsx::unique(&dir.join(format!("{stem}.{ext}")));
+        let zip = ext == "zip";
+        self.start(t!("Sıkıştırılıyor", "Compressing").into(), move |prog| (if zip { arc::create_zip(&out, &paths, prog) } else { arc::create_with_tar(&out, &paths, prog) }, After::Refresh));
+    }
+
+    // ------------------------------------------------------------- menüler
+
+    fn run_menu(&mut self, side: usize, row: Option<usize>) {
+        let p = &self.panels[side];
+        let ro = p.read_only();
+        let zip = matches!(p.loc, Loc::Zip(..));
+        let picked = p.picked();
+        let other_ok = self.target_of(1 - side, None).is_some();
+        let mut rows = Vec::new();
+        let one = picked.first().filter(|_| row.is_some()).cloned();
+        if let Some(e) = &one {
+            rows.push(item(1, t!("Aç", "Open"), '\u{E8E5}'));
+            let akind = if zip { None } else { arc::kind(&e.path) };
+            if akind.is_some() {
+                rows.push(item(2, t!("Buraya çıkar", "Extract here"), '\u{E7B8}'));
+                if self.panels[1 - side].writable_dir().is_some() {
+                    rows.push(item(3, t!("Karşı panele çıkar", "Extract to other panel"), '\u{E7B8}'));
+                }
+            }
+            rows.push(Row::Sep);
+            if other_ok && !matches!(p.loc, Loc::Drives) {
+                rows.push(item(4, t!("Karşı panele kopyala   F5", "Copy to other panel   F5"), '\u{E8C8}'));
+                if !ro && !zip {
+                    rows.push(item(5, t!("Karşı panele taşı   F6", "Move to other panel   F6"), '\u{E8DE}'));
+                }
+            }
+            if !ro && !zip {
+                rows.push(item(6, t!("Zip olarak sıkıştır", "Compress to zip"), '\u{E7B8}'));
+                rows.push(item(7, t!("7z olarak sıkıştır", "Compress to 7z"), '\u{E7B8}'));
+                rows.push(item(8, t!("Yeniden adlandır   F2", "Rename   F2"), '\u{E8AC}'));
+            }
+            if !zip {
+                rows.push(item(9, t!("Yolu kopyala", "Copy path"), '\u{E71B}'));
+                rows.push(item(10, t!("Gezgin'de göster", "Show in Explorer"), '\u{EC50}'));
+            }
+            if !ro && !zip {
+                rows.push(Row::Sep);
+                rows.push(item(11, t!("Sil   Del", "Delete   Del"), '\u{E74D}'));
+            }
+            if !zip {
+                rows.push(item(12, t!("Özellikler", "Properties"), '\u{E946}'));
+            }
+        } else {
+            if p.writable_dir().is_some() {
+                rows.push(item(20, t!("Yeni klasör   F7", "New folder   F7"), '\u{E8F4}'));
+            }
+            if self.clip.is_some() && self.target_of(side, None).is_some() {
+                rows.push(item(23, t!("Yapıştır   Ctrl+V", "Paste   Ctrl+V"), '\u{E77F}'));
+            }
+            rows.push(item(21, t!("Yenile   Ctrl+R", "Refresh   Ctrl+R"), '\u{E72C}'));
+            if p.loc.dir().is_some() {
+                rows.push(item(22, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
+                rows.push(item(9, t!("Yolu kopyala", "Copy path"), '\u{E71B}'));
+            }
+        }
+        while matches!(rows.last(), Some(Row::Sep)) {
+            rows.pop();
+        }
+        let Some(id) = glassmenu::run(self.hwnd, rows, None, cursor()) else { return };
+        let path_of = |e: &Entry| e.path.clone();
+        match id {
+            1 => {
+                if let Some(e) = one {
+                    self.open_entry(side, e);
+                }
+            }
+            2 | 3 => {
+                if let Some(e) = one {
+                    self.extract_here(side, e.path, id == 3);
+                }
+            }
+            4 | 5 => {
+                self.side = side;
+                self.transfer_to_other(id == 5);
+            }
+            6 => self.compress(side, "zip"),
+            7 => self.compress(side, "7z"),
+            8 => self.rename(),
+            9 => {
+                let text = if one.is_some() { picked.iter().map(path_of).map(|p| p.display().to_string()).collect::<Vec<_>>().join("\r\n") } else { self.panels[side].loc.dir().map(|d| d.display().to_string()).unwrap_or_default() };
+                carlui_ui::textarea::set_clipboard(&text);
+            }
+            10 => {
+                if let Some(e) = one {
+                    fsx::reveal(&e.path);
+                }
+            }
+            11 => self.delete(view::shift()),
+            12 => {
+                if let Some(e) = one {
+                    fsx::properties(&e.path);
+                }
+            }
+            20 => self.new_dir(),
+            21 => self.refresh(side),
+            22 => {
+                if let Some(d) = self.panels[side].loc.dir() {
+                    fsx::open(d);
+                }
+            }
+            23 => self.paste(),
+            _ => {}
+        }
+    }
+
+    // --------------------------------------------------------- pencereler
+
+    fn rename(&mut self) {
+        let p = &self.panels[self.side];
+        if p.read_only() && !matches!(p.loc, Loc::Search(..)) || matches!(p.loc, Loc::Zip(..)) {
+            return;
+        }
+        let Some(e) = p.current().cloned() else { return };
+        self.modal = Some(Modal { kind: ModalKind::Rename, side: self.side, field: Field::new(&e.name), old: Some(e.path), error: None });
+        self.focus = Focus::Modal;
+    }
+
+    fn new_dir(&mut self) {
+        if self.panels[self.side].writable_dir().is_none() {
+            return;
+        }
+        self.modal = Some(Modal { kind: ModalKind::NewDir, side: self.side, field: Field::default(), old: None, error: None });
+        self.focus = Focus::Modal;
+    }
+
+    fn modal_ok(&mut self) {
+        let Some(m) = self.modal.as_ref() else { return };
+        let (kind, side, old) = (m.kind, m.side, m.old.clone());
+        let mut name = m.field.text.trim().to_string();
+        // Boş bırakılan yeni klasör: "Yeni klasör", varsa "Yeni klasör (2)".
+        if kind == ModalKind::NewDir && name.is_empty() {
+            if let Some(d) = self.panels[side].writable_dir() {
+                name = fsx::unique(&d.join(t!("Yeni klasör", "New folder"))).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            }
+        }
+        let res = if fsx::bad_name(&name) || !arc::safe(&name) {
+            Err(t!("Bu ad kullanılamaz.", "This name can't be used.").to_string())
+        } else {
+            match kind {
+                ModalKind::Rename => match old.clone() {
+                    None => return,
+                    Some(old) => {
+                        let new = old.with_file_name(&name);
+                        if new == old {
+                            Ok(old)
+                        } else if new.exists() && !new.to_string_lossy().eq_ignore_ascii_case(&old.to_string_lossy()) {
+                            Err(t!("Bu adda bir öğe zaten var.", "An item with this name already exists.").to_string())
+                        } else {
+                            std::fs::rename(&old, &new).map(|_| new).map_err(|e| e.to_string())
+                        }
+                    }
+                },
+                ModalKind::NewDir => {
+                    let Some(d) = self.panels[side].writable_dir() else { return };
+                    let new = d.join(&name);
+                    if new.exists() {
+                        Err(t!("Bu adda bir öğe zaten var.", "An item with this name already exists.").to_string())
+                    } else {
+                        std::fs::create_dir(&new).map(|_| new).map_err(|e| e.to_string())
+                    }
+                }
+            }
+        };
+        match res {
+            Ok(p) => {
+                self.modal = None;
+                self.focus = Focus::Panel;
+                for s in 0..2 {
+                    if self.panels[s].loc.dir() == p.parent() {
+                        self.panels[s].keep = vec![name.clone()];
+                        self.load(s);
+                    }
+                }
+                // Arama sonucundaki öğe yerinde güncellenir.
+                if let (Loc::Search(..), Some(old)) = (&self.panels[side].loc, old) {
+                    let hidden = show_hidden();
+                    let panel = &mut self.panels[side];
+                    if let Some(e) = panel.all.iter_mut().find(|e| e.path == old) {
+                        e.path = p;
+                        e.name = name;
+                    }
+                    panel.refilter_keep(hidden);
+                }
+            }
+            Err(e) => {
+                if let Some(m) = self.modal.as_mut() {
+                    m.error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn refresh(&mut self, side: usize) {
+        self.panels[side].zip = None;
+        self.load(side);
+    }
+
+    fn copy_clip(&mut self, cut: bool) {
+        let p = &self.panels[self.side];
+        let items = p.picked();
+        if items.is_empty() || matches!(p.loc, Loc::Drives) {
+            return;
+        }
+        let n = items.len();
+        self.clip = Some(Clip { items, src: p.loc.clone(), ro: p.unpacked.is_some(), cut });
+        self.say(vec![if cut { t!(format!("{n} öğe kesildi; yapıştırmak için Ctrl+V"), format!("{n} items cut; Ctrl+V to paste")) } else { t!(format!("{n} öğe kopyalandı; yapıştırmak için Ctrl+V"), format!("{n} items copied; Ctrl+V to paste")) }], false);
+    }
+
+    fn paste(&mut self) {
+        let Some(to) = self.target_of(self.side, None) else { return };
+        let Some(c) = self.clip.take() else { return };
+        let (items, src, ro, cut) = (c.items.clone(), c.src.clone(), c.ro, c.cut);
+        if !cut {
+            self.clip = Some(c);
+        }
+        self.later(Op::Transfer { items, src, ro, to, mv: cut });
+    }
+
+    fn run_search(&mut self) {
+        let q = self.search.text.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        // Yol yazıldıysa oraya git.
+        let as_path = PathBuf::from(q.trim_matches('"'));
+        if as_path.is_absolute() && as_path.exists() {
+            let loc = if as_path.is_dir() { Loc::Dir(as_path) } else { Loc::Dir(as_path.parent().map(Path::to_path_buf).unwrap_or(as_path)) };
+            self.navigate(self.side, loc);
+            self.search.text.clear();
+            self.focus = Focus::Panel;
+            return;
+        }
+        let side = self.side;
+        let here = self.panels[side].loc.dir().map(Path::to_path_buf).filter(|_| self.panels[side].unpacked.is_none());
+        let (roots, place) = match (self.scope, here) {
+            (0, Some(d)) => {
+                let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| d.display().to_string());
+                (vec![d], name)
+            }
+            _ => (search::everywhere(), t!("her yerde", "everywhere").to_string()),
+        };
+        self.roots[side] = roots;
+        self.navigate(side, Loc::Search(q, place));
+        self.focus = Focus::Panel;
+    }
+
+    fn panel_at(&self, at: (f32, f32)) -> Option<usize> {
+        (0..2).find(|&s| self.geo[s].card.contains(at))
+    }
+
+    fn row_at(&self, side: usize, at: (f32, f32)) -> Option<usize> {
+        let g = self.geo[side];
+        if !g.list.contains(at) || g.row_h <= 0.0 {
+            return None;
+        }
+        let pos = self.panels[side].scroll + ((at.1 - g.list.y) / g.row_h) as usize;
+        (pos < self.panels[side].view.len()).then_some(pos)
+    }
+
+    /// Sürükleme şu an bırakılsa nereye gider (çizim de kullanır).
+    pub fn drop_target(&self) -> Option<(usize, Option<usize>)> {
+        let d = self.drag.as_ref().filter(|d| d.moved)?;
+        let side = self.panel_at(self.drag_at)?;
+        let row = self.row_at(side, self.drag_at).filter(|&r| {
+            let p = &self.panels[side];
+            let i = p.view[r];
+            p.all[i].dir && !(side == d.side && p.is_selected(i))
+        });
+        if side == d.side && row.is_none() {
+            return None;
+        }
+        self.target_of(side, row).map(|_| (side, row))
+    }
+
+    pub fn dragging(&self) -> Option<usize> {
+        self.drag.as_ref().filter(|d| d.moved).map(|_| self.panels[self.drag.as_ref().unwrap().side].picked().len())
+    }
+
+    fn save(&self) {
+        let path = |s: usize| match &self.panels[s].loc {
+            Loc::Dir(d) if self.panels[s].unpacked.is_none() => Some(d.clone()),
+            Loc::Zip(f, _) => f.parent().map(Path::to_path_buf),
+            _ => None,
+        };
+        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort] };
+        if let Ok(j) = serde_json::to_string_pretty(&s) {
+            let _ = std::fs::write(saved_file(), j);
+        }
+    }
+
+    /// Klasör dışarıdan değiştiyse (yerel diskte) yeniden okunur.
+    fn watch(&mut self) {
+        if self.job.is_some() || self.drag.is_some() {
+            return;
+        }
+        for side in 0..2 {
+            let p = &self.panels[side];
+            if p.loading || p.unpacked.is_some() {
+                continue;
+            }
+            if let Some(d) = p.loc.dir() {
+                if fixed(d) {
+                    let s = dir_stamp(d);
+                    if s != 0 && s != p.stamp {
+                        self.load(side);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl View for Ui {
+    type A = A;
+
+    fn paint(&mut self, p: &mut carlui_ui::paint::Painter<A>, w: f32, h: f32) {
+        draw::paint(self, p, w, h);
+    }
+
+    fn click(&mut self, a: A, _ctx: &mut Ctx) {
+        if self.modal.is_some() && !matches!(a, A::ModalOk | A::ModalCancel | A::ModalField) {
+            return;
+        }
+        match a {
+            A::Nothing => {}
+            A::Search => self.focus = Focus::Search,
+            A::Scope(s) => {
+                self.scope = s;
+                if matches!(self.panels[self.side].loc, Loc::Search(..)) || !self.search.text.trim().is_empty() {
+                    self.run_search();
+                }
+            }
+            A::Hidden => {
+                HIDDEN.store(!show_hidden(), Ordering::Relaxed);
+                for p in &mut self.panels {
+                    p.refilter_keep(show_hidden());
+                }
+            }
+            A::Swap => {
+                self.panels.swap(0, 1);
+                self.roots.swap(0, 1);
+                self.stops.swap(0, 1);
+                for s in 0..2 {
+                    // Bekleyen yanıtlar yanlış panele düşmesin.
+                    if self.panels[s].loading {
+                        self.load(s);
+                    }
+                }
+                self.side = 1 - self.side;
+            }
+            A::Back(s) => {
+                self.side = s;
+                self.back(s);
+            }
+            A::Up(s) => {
+                self.side = s;
+                self.up(s);
+            }
+            A::Refresh(s) => {
+                self.side = s;
+                if matches!(self.panels[s].loc, Loc::Search(..)) {
+                    self.load(s);
+                } else {
+                    self.refresh(s);
+                }
+            }
+            A::Go(s, loc) => {
+                self.side = s;
+                self.focus = Focus::Panel;
+                self.navigate(s, loc);
+            }
+            A::Col(s, c) => {
+                self.side = s;
+                self.panels[s].sort_by(c);
+            }
+            A::Row(s, _) | A::List(s) => {
+                self.side = s;
+                self.focus = Focus::Panel;
+                if matches!(a, A::List(_)) && !view::ctrl() {
+                    self.panels[s].sel.clear();
+                }
+            }
+            A::ClearFilter(s) => {
+                self.panels[s].filter.clear();
+                self.panels[s].refilter_keep(show_hidden());
+            }
+            A::Key(vk) => {
+                self.focus = Focus::Panel;
+                self.panel_key(vk);
+            }
+            A::Cancel => {
+                if let Some(j) = &self.job {
+                    j.prog.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            A::ModalField => {}
+            A::ModalOk => self.modal_ok(),
+            A::ModalCancel => {
+                self.modal = None;
+                self.focus = Focus::Panel;
+            }
+        }
+    }
+
+    fn right_click(&mut self, a: A, _ctx: &mut Ctx) {
+        if self.modal.is_some() {
+            return;
+        }
+        let (side, row) = match a {
+            A::Row(s, r) => (s, Some(r)),
+            A::List(s) => (s, None),
+            _ => return,
+        };
+        self.side = side;
+        self.focus = Focus::Panel;
+        let p = &mut self.panels[side];
+        if let Some(r) = row {
+            if !p.view.get(r).is_some_and(|&i| p.is_selected(i)) {
+                p.click_row(r, false, false);
+            }
+        } else {
+            p.sel.clear();
+        }
+        self.run_menu(side, row);
+    }
+
+    fn press(&mut self, a: &A, at: (f32, f32), _ctx: &mut Ctx) -> bool {
+        let A::Row(side, pos) = *a else { return false };
+        if self.modal.is_some() {
+            return false;
+        }
+        self.side = side;
+        self.focus = Focus::Panel;
+        let p = &mut self.panels[side];
+        let (ctrl, shift) = (view::ctrl(), view::shift());
+        // Seçili olmayan satırdan sürükleme başlarsa önce o seçilir.
+        let selected = p.view.get(pos).is_some_and(|&i| p.is_selected(i));
+        if shift || (!selected && !ctrl) {
+            p.click_row(pos, ctrl, shift);
+        } else {
+            p.cursor = pos;
+        }
+        self.drag = Some(Drag { side, pos, start: at, moved: false });
+        self.drag_at = at;
+        true
+    }
+
+    fn drag(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        self.drag_at = at;
+        if let Some(d) = self.drag.as_mut() {
+            if !d.moved && ((at.0 - d.start.0).powi(2) + (at.1 - d.start.1).powi(2)).sqrt() > 6.0 && !matches!(self.panels[d.side].loc, Loc::Drives) {
+                d.moved = true;
+            }
+        }
+        // Kenarda bekleyince liste kayar.
+        if let Some(side) = self.panel_at(at).filter(|_| self.drag.as_ref().is_some_and(|d| d.moved)) {
+            let g = self.geo[side];
+            let p = &mut self.panels[side];
+            if at.1 < g.list.y + 12.0 && p.scroll > 0 {
+                p.scroll -= 1;
+            } else if at.1 > g.list.bottom() - 12.0 {
+                p.scroll += 1;
+                p.clamp_scroll();
+            }
+        }
+    }
+
+    fn release(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        self.drag_at = at;
+        let target = self.drop_target();
+        let Some(d) = self.drag.take() else { return };
+        if !d.moved {
+            let (ctrl, shift) = (view::ctrl(), view::shift());
+            let p = &mut self.panels[d.side];
+            if !ctrl && !shift {
+                p.click_row(d.pos, false, false);
+            } else if ctrl && p.view.get(d.pos).is_some_and(|&i| p.is_selected(i)) && p.sel.len() > 1 {
+                // Seçiliydi; Ctrl ile tıklama çıkarır (press'te dokunulmadı).
+                p.click_row(d.pos, true, false);
+            }
+            let dbl = unsafe { GetDoubleClickTime() } as u128;
+            let double = self.last_click.as_ref().is_some_and(|&(s, r, t)| s == d.side && r == d.pos && t.elapsed().as_millis() <= dbl);
+            if double && !ctrl && !shift {
+                self.last_click = None;
+                self.open_current(d.side);
+            } else {
+                self.last_click = Some((d.side, d.pos, Instant::now()));
+            }
+            return;
+        }
+        let Some((side, row)) = target else { return };
+        let Some(to) = self.target_of(side, row) else { return };
+        let src = &self.panels[d.side];
+        let items = src.picked();
+        let mv = !view::ctrl();
+        self.later(Op::Transfer { items, src: src.loc.clone(), ro: src.unpacked.is_some(), to, mv });
+    }
+
+    fn wheel(&mut self, delta: f32, at: (f32, f32), _ctx: &mut Ctx) {
+        if let Some(s) = self.panel_at(at) {
+            let p = &mut self.panels[s];
+            let n = (-delta * 3.0).round() as isize;
+            p.scroll = (p.scroll as isize + n).max(0) as usize;
+            p.clamp_scroll();
+        }
+    }
+
+    fn char(&mut self, c: char, _ctx: &mut Ctx) {
+        match self.focus {
+            Focus::Search => self.search.char(c),
+            Focus::Modal => {
+                if let Some(m) = self.modal.as_mut() {
+                    m.field.char(c);
+                    m.error = None;
+                }
+            }
+            Focus::Panel => {
+                if view::ctrl() {
+                    return;
+                }
+                let p = self.panel();
+                if c == ' ' && p.filter.is_empty() {
+                    return;
+                }
+                p.filter.push(c);
+                p.refilter_keep(show_hidden());
+                p.cursor = 0;
+                p.reveal();
+            }
+        }
+    }
+
+    fn key(&mut self, vk: u16, _ctx: &mut Ctx) -> bool {
+        let ctrl = view::ctrl();
+        const ESC: u16 = 0x1B;
+        const ENTER: u16 = 0x0D;
+        const TAB: u16 = 0x09;
+        match self.focus {
+            Focus::Modal => {
+                match vk {
+                    ENTER => self.modal_ok(),
+                    ESC => {
+                        self.modal = None;
+                        self.focus = Focus::Panel;
+                    }
+                    _ => {
+                        if let Some(m) = self.modal.as_mut() {
+                            m.field.key(vk, ctrl);
+                        }
+                    }
+                }
+                true
+            }
+            Focus::Search => {
+                match vk {
+                    ENTER => self.run_search(),
+                    ESC => {
+                        if self.search.text.is_empty() {
+                            self.focus = Focus::Panel;
+                        } else {
+                            self.search.text.clear();
+                        }
+                    }
+                    TAB | 0x28 => self.focus = Focus::Panel,
+                    _ => {
+                        self.search.key(vk, ctrl);
+                    }
+                }
+                true
+            }
+            Focus::Panel => {
+                if vk == ESC {
+                    if self.panel().filter.is_empty() && self.panel().sel.is_empty() {
+                        if let Some(j) = &self.job {
+                            j.prog.cancel.store(true, Ordering::Relaxed);
+                        }
+                        return true;
+                    }
+                    let p = self.panel();
+                    if !p.filter.is_empty() {
+                        p.filter.clear();
+                        p.refilter_keep(show_hidden());
+                    } else if !p.sel.is_empty() {
+                        p.sel.clear();
+                    }
+                    return true;
+                }
+                self.panel_key(vk)
+            }
+        }
+    }
+
+    fn tick(&mut self, _ctx: &mut Ctx) {
+        let msgs = std::mem::take(&mut *self.mail.queue.lock().unwrap_or_else(|e| e.into_inner()));
+        for m in msgs {
+            self.receive(m);
+        }
+        if let Some(op) = self.pending.take() {
+            match op {
+                Op::Transfer { items, src, ro, to, mv } => self.run_transfer(items, src, ro, to, mv),
+                Op::Delete { paths, permanent } => self.run_delete(paths, permanent),
+                Op::Open { side, entry } => self.run_open(side, entry),
+                Op::Menu { side, row } => self.run_menu(side, row),
+            }
+        }
+        self.ticks = self.ticks.wrapping_add(1);
+        if self.ticks.is_multiple_of(4) {
+            self.watch();
+        }
+        if self.toast.as_ref().is_some_and(|t| t.1.elapsed().as_secs() >= if t.2 { 9 } else { 4 }) {
+            self.toast = None;
+        }
+    }
+
+    fn animating(&self) -> bool {
+        self.icons.missed || self.job.is_some() || self.panels.iter().any(|p| p.loading || !p.search_done)
+    }
+
+    fn opened(&mut self, hwnd: HWND) {
+        self.hwnd = hwnd;
+        self.mail.hwnd = hwnd.0 as isize;
+        self.load(0);
+        self.load(1);
+    }
+
+    fn closing(&mut self) -> bool {
+        if let Some(j) = &self.job {
+            let rows = vec![
+                Row::Header(t!(format!("“{}” sürüyor. Durdurup kapatılsın mı?", j.title), format!("“{}” is running. Stop and close?", j.title))),
+                item(1, t!("Durdur ve kapat", "Stop and close"), '\u{E711}'),
+                item(0, t!("Bekle", "Keep running"), '\u{E768}'),
+            ];
+            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+                return false;
+            }
+            j.prog.cancel.store(true, Ordering::Relaxed);
+        }
+        for s in &self.stops {
+            s.store(true, Ordering::Relaxed);
+        }
+        self.save();
+        true
+    }
+}
+
+impl Ui {
+    fn panel_key(&mut self, vk: u16) -> bool {
+        let (ctrl, shift) = (view::ctrl(), view::shift());
+        let rows = self.panels[self.side].rows.max(1) as isize;
+        match vk {
+            0x09 => {
+                self.side = 1 - self.side;
+            }
+            0x0D => self.open_current(self.side),
+            0x08 => {
+                let p = self.panel();
+                if p.filter.is_empty() {
+                    if ctrl {
+                        self.back(self.side);
+                    } else {
+                        let s = self.side;
+                        self.up(s);
+                    }
+                } else {
+                    p.filter.pop();
+                    p.refilter_keep(show_hidden());
+                }
+            }
+            0x26 => self.panel().step(-1, shift),
+            0x28 => self.panel().step(1, shift),
+            0x21 => self.panel().step(-rows + 1, shift),
+            0x22 => self.panel().step(rows - 1, shift),
+            0x24 => self.panel().step(-1_000_000, shift),
+            0x23 => self.panel().step(1_000_000, shift),
+            0x25 if !ctrl => {
+                let s = self.side;
+                self.up(s);
+            }
+            0x27 if !ctrl => {
+                if self.panels[self.side].current().is_some_and(|e| e.dir) {
+                    self.open_current(self.side);
+                }
+            }
+            0x2D => self.panel().toggle_current(),
+            0x71 => self.rename(),
+            0x74 => self.transfer_to_other(false),
+            0x75 => self.transfer_to_other(true),
+            0x76 => self.new_dir(),
+            0x2E => self.delete(shift),
+            0x41 if ctrl => self.panel().select_all(),
+            0x46 if ctrl => self.focus = Focus::Search,
+            0x52 if ctrl => {
+                let s = self.side;
+                self.refresh(s);
+            }
+            0x43 if ctrl => self.copy_clip(false),
+            0x58 if ctrl => self.copy_clip(true),
+            0x56 if ctrl => self.paste(),
+            0x55 if ctrl => self.click(A::Swap, &mut Ctx { hwnd: self.hwnd, close: false }),
+            0x48 if ctrl => self.click(A::Hidden, &mut Ctx { hwnd: self.hwnd, close: false }),
+            0x5D => {
+                let p = &self.panels[self.side];
+                let row = p.current().map(|_| p.cursor);
+                self.later(Op::Menu { side: self.side, row });
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+pub fn run(args: Vec<PathBuf>) -> Result<()> {
+    let saved: Saved = std::fs::read(saved_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    HIDDEN.store(saved.hidden, Ordering::Relaxed);
+    let start = |arg: Option<&PathBuf>, last: Option<PathBuf>, fallback: PathBuf| -> Loc {
+        let pick = arg.cloned().or(last).filter(|p| p.is_dir()).unwrap_or(fallback);
+        Loc::Dir(pick)
+    };
+    let places = fsx::places();
+    let downloads = places.get(1).map(|p| p.2.clone()).unwrap_or_else(fsx::home);
+    let mut left = Panel::new(start(args.first(), saved.left, fsx::home()));
+    let mut right = Panel::new(start(args.get(1), saved.right, downloads));
+    left.sort = saved.sort[0];
+    right.sort = saved.sort[1];
+    // Tek argüman bir arşiv dosyasıysa: soldaki panel onun içine açılır.
+    let archive = args.first().filter(|p| p.is_file()).cloned();
+    if let Some(a) = &archive {
+        if let Some(d) = a.parent() {
+            left = Panel::new(Loc::Dir(d.to_path_buf()));
+            left.keep = vec![a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()];
+        }
+    }
+    let ui = Ui {
+        panels: [left, right],
+        side: 0,
+        focus: Focus::Panel,
+        search: Field::default(),
+        scope: 0,
+        roots: [Vec::new(), Vec::new()],
+        stops: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
+        job: None,
+        pending: None,
+        modal: None,
+        toast: None,
+        drag: None,
+        drag_at: (0.0, 0.0),
+        last_click: None,
+        geo: [Geo::default(); 2],
+        places,
+        known: Vec::new(),
+        clip: None,
+        mail: Mail { queue: Arc::new(Mutex::new(Vec::new())), hwnd: 0 },
+        icons: Icons::new()?,
+        hwnd: HWND::default(),
+        ticks: 0,
+    };
+    let mut ui = ui;
+    if let Some(a) = archive {
+        ui.pending = Some(Op::Open { side: 0, entry: Entry { name: a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), path: a, ..Default::default() } });
+    }
+    let ui = view::run(ui, Opts { title: t!("Carl Dosyalar", "Carl Files").into(), w: 1240.0, h: 760.0, resizable: true, timer_ms: 500, class: "CarlFiles.Window", ..Default::default() })?;
+    for s in &ui.stops {
+        s.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
