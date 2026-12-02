@@ -269,7 +269,14 @@ fn eligible(h: HWND, own_pid: u32) -> bool {
         if pid == own_pid || pid == 0 {
             return false;
         }
-        !SKIP_CLASSES.contains(&carlui_core::win::class_name(h).as_str())
+        let class = carlui_core::win::class_name(h);
+        // CarlUI'nin kendi pencereleri (Ayarlar, dock, ada, araçlar…) ayrı
+        // süreçlerde ve kendi çizimlerini/sürüklemelerini yapar; dışarıdan
+        // bölge dayatmak onları bozar. Hepsi "CarlUI." önekli sınıf kullanır.
+        if class.starts_with("CarlUI.") {
+            return false;
+        }
+        !SKIP_CLASSES.contains(&class.as_str())
     }
 }
 
