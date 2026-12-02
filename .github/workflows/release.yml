@@ -67,7 +67,7 @@ jobs:
           $line = "SHA-256: ``$env:SHA``"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dist\CarlUI-Setup.exe --clobber
+            gh release upload $tag dist\CarlUI-Setup.exe dist\carlui-dwm.dll --clobber
             if ($LASTEXITCODE -ne 0) { throw 'yükleme başarısız' }
             # Notlardaki eski SHA satırını yenisiyle değiştir (yoksa sona ekle).
             $body = gh release view $tag --json body --jq .body
@@ -79,6 +79,6 @@ jobs:
             $head = ''
             if (Test-Path docs/release-notes.md) { $head = (Get-Content docs/release-notes.md -Raw -Encoding utf8).TrimEnd() + "`n`n" }
             "${head}Kurulum / Setup: **CarlUI-Setup.exe**`n`n$line" | Set-Content notes.md -Encoding utf8
-            gh release create $tag dist\CarlUI-Setup.exe --title "CarlUI $tag" --notes-file notes.md --generate-notes
+            gh release create $tag dist\CarlUI-Setup.exe dist\carlui-dwm.dll --title "CarlUI $tag" --notes-file notes.md --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw 'sürüm güncellenemedi' }

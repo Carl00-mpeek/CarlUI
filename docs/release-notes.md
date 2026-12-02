@@ -1,25 +1,25 @@
 ## Türkçe
 
-**CarlUI 1.5.1: 2FA kodunu kendiliğinden girme, yuvarlak pencere köşeleri.**
+**CarlUI 1.5.2: Carl Dosyalar dosya yöneticisi, pürüzsüz pencere köşeleri (deneysel).**
 
 **Yeni**
-- **2FA kodu otomatik:** Kasadaki bir kayıtta 2FA anahtarı (TOTP) varsa, o siteye ya da uygulamaya giriş yaparken kod kutusunun yanında "Vault: 123456" çıkar. Basınca o anki kod yazılır; Gmail beklenmez, kod panoya konmaz. Aynı sitede birden çok 2FA'lı hesap varsa az önce giriş bilgisi verilen hesabın kodu seçilir.
-- **Pencere köşeleri ve kenar boşluğu (Windows 10):** Ayarlar → Araçlar → Köşeler ve boşluk. Köşe yarıçapı 0-20 px, uygulamaya özel yarıçap ve hariç tutma listesi; ekran kenarına boşluk bırakılabilir. Kapanışta ve onarımda her şey eski haline döner.
+- **Carl Dosyalar:** Yan yana iki panelli dosya yöneticisi. Sürükleyince taşır, Ctrl ile sürükleyince kopyalar; F2 ad değiştir, F5 kopyala, F6 taşı, F7 yeni klasör, Del Geri Dönüşüm Kutusu'na gönderir. Büyük kopyalamalarda ilerleme çubuğu ve iptal (yarım kalan dosya silinir). Bu klasörde ya da her yerde arama. Başlatıcıda "dosyalar" yazınca açılır.
+- **Arşivler:** zip, rar ve 7z içine klasör gibi girilir; dışarı sürüklenen dosyalar çıkarılır, zip'e dosya eklenebilir. Çıkarırken klasör dışına yazma, ayrılmış adlar (CON, NUL…), ad ters çeviren görünmez karakterler, bağlantılar ve zip bombası engellenir; boş alan denetlenir. İnternetten inen arşivlerin "internetten indirildi" işareti çıkan dosyalara da geçer; çalıştırılabilir ve `fatura.pdf.exe` gibi çift uzantılı dosyalarda uyarı çıkar.
+- **Köşeler → Gelişmiş kip (deneysel):** Windows 11 gibi dört köşesi eşit, kenarı yumuşatılmış pencere köşeleri. Yönetici izni ister; yönetici değilken kendiliğinden Güvenli kipe döner. Henüz yönetici olarak uçtan uca sınanmadı.
 
-**Güvenlik**
-- Kasa anahtarları artık kilitli bellekte tutulur; sayfa dosyasına ya da çökme dökümüne düşmez.
-- Office dosya okuyucusu bozuk dosyalara karşı sınandı; tarih biçiminde bir taşma düzeltildi.
+**Düzeltmeler**
+- Köşeler açıkken CarlUI Ayarlar penceresi sürüklenemiyordu; CarlUI'nin kendi pencereleri artık köşelemenin dışında.
 
 ---
 
 ## English
 
-**CarlUI 1.5.1: Automatic 2FA codes, rounded window corners.**
+**CarlUI 1.5.2: Carl Files file manager, smooth window corners (experimental).**
 
 **New**
-- **Automatic 2FA codes:** if a vault item has a 2FA key (TOTP), "Vault: 123456" shows up next to the code box when you sign in to that site or app. Clicking it types the current code; no waiting for Gmail, and the code never touches the clipboard. If a site has several accounts with 2FA, the code of the account you just filled is used.
-- **Window corners and screen gap (Windows 10):** Settings → Tools → Corners and gaps. Corner radius 0-20 px, per-app radius and an exclusion list; a gap can be left around the screen edges. Everything is restored on exit and repair.
+- **Carl Files:** a dual-pane file manager. Drag to move, Ctrl+drag to copy; F2 rename, F5 copy, F6 move, F7 new folder, Del sends to the Recycle Bin. Progress bar and cancel for large copies (the partial file is removed). Search in this folder or everywhere. Type "files" in the launcher to open it.
+- **Archives:** browse into zip, rar and 7z like folders; files dragged out are extracted, and files can be added to zip. Extraction blocks writing outside the target folder, reserved names (CON, NUL…), invisible name-reversing characters, links and zip bombs, and checks free space. The "downloaded from the internet" mark carries over to extracted files; executables and double extensions like `invoice.pdf.exe` show a warning.
+- **Corners → Advanced mode (experimental):** Windows 11-style corners, equal on all four sides and anti-aliased. Needs administrator rights; falls back to Safe mode otherwise. Not yet tested end to end as administrator.
 
-**Security**
-- Vault keys are now kept in locked memory, so they never end up in the page file or a crash dump.
-- The Office file reader was fuzz-tested against broken files; an overflow in date formatting was fixed.
+**Fixes**
+- With corners on, the CarlUI Settings window could not be dragged; CarlUI's own windows are now excluded from corner rounding.
