@@ -70,11 +70,12 @@ pub enum A {
     Row(usize, usize),
     List(usize),
     ClearFilter(usize),
-    Key(u16),
     Cancel,
     ModalField,
     ModalOk,
     ModalCancel,
+    /// Sol menü ile liste arasındaki ayırıcı (sürüklenir).
+    Splitter,
 }
 
 /// Aktarımın gideceği yer.
@@ -211,6 +212,8 @@ struct Saved {
     pins: Vec<PathBuf>,
     #[serde(default)]
     preview: bool,
+    #[serde(default)]
+    side_w: Option<f32>,
 }
 
 fn saved_file() -> PathBuf {
@@ -230,6 +233,12 @@ pub struct Ui {
     pub drives: Vec<Entry>,
     pub side_rect: R,
     pub side_scroll: f32,
+    /// Sol menünün istenen genişliği (ayırıcıyla değişir).
+    pub side_w: f32,
+    /// Ayırıcı sürükleniyor: (başlangıç x, başlangıç genişliği).
+    pub side_drag: Option<(f32, f32)>,
+    /// Son çizimdeki pencere genişliği (mantıksal piksel).
+    pub win_w: f32,
     pub focus: Focus,
     pub search: Field,
     /// 0 bu klasörde, 1 her yerde.
@@ -1171,7 +1180,7 @@ impl Ui {
             Loc::Zip(f, _) => f.parent().map(Path::to_path_buf),
             _ => None,
         };
-        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone(), preview: self.preview };
+        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone(), preview: self.preview, side_w: Some(self.side_w) };
         if let Ok(j) = serde_json::to_string_pretty(&s) {
             let _ = std::fs::write(saved_file(), j);
         }
@@ -1211,7 +1220,7 @@ impl View for Ui {
             return;
         }
         match a {
-            A::Nothing => {}
+            A::Nothing | A::Splitter => {}
             A::Search => self.focus = Focus::Search,
             A::Scope(s) => {
                 self.scope = s;
@@ -1280,10 +1289,6 @@ impl View for Ui {
                 self.panels[s].filter.clear();
                 self.panels[s].refilter_keep(show_hidden());
             }
-            A::Key(vk) => {
-                self.focus = Focus::Panel;
-                self.panel_key(vk);
-            }
             A::Cancel => {
                 if let Some(j) = &self.job {
                     j.prog.cancel.store(true, Ordering::Relaxed);
@@ -1324,6 +1329,11 @@ impl View for Ui {
     fn press(&mut self, a: &A, at: (f32, f32), _ctx: &mut Ctx) -> bool {
         if self.modal.is_some() {
             return false;
+        }
+        if matches!(a, A::Splitter) {
+            self.side_w = draw::side_width(self.side_w, self.win_w);
+            self.side_drag = Some((at.0, self.side_w));
+            return true;
         }
         let (side, pos) = match *a {
             A::Row(s, p) => (s, Some(p)),
@@ -1367,7 +1377,15 @@ impl View for Ui {
         true
     }
 
+    fn sizing(&self, a: &A) -> bool {
+        matches!(a, A::Splitter)
+    }
+
     fn drag(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        if let Some((x0, w0)) = self.side_drag {
+            self.side_w = draw::side_width(w0 + at.0 - x0, self.win_w);
+            return;
+        }
         self.drag_at = at;
         if let Some(b) = self.band.as_mut() {
             if !b.moved && ((at.0 - b.start.0).powi(2) + (at.1 - b.start.1).powi(2)).sqrt() > 4.0 {
@@ -1414,6 +1432,10 @@ impl View for Ui {
     }
 
     fn release(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+        if self.side_drag.take().is_some() {
+            self.save();
+            return;
+        }
         self.drag_at = at;
         if let Some(b) = self.band.take() {
             // Satırın boş yerine tek tıklama: o satır seçilir (Gezgin gibi).
@@ -1757,6 +1779,9 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         drives: Vec::new(),
         side_rect: R::default(),
         side_scroll: 0.0,
+        side_w: saved.side_w.unwrap_or(draw::SIDE_W),
+        side_drag: None,
+        win_w: 1240.0,
         focus: Focus::Panel,
         search: Field::default(),
         scope: 0,

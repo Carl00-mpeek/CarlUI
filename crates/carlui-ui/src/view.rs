@@ -68,6 +68,10 @@ pub trait View: 'static {
     fn press(&mut self, _a: &Self::A, _at: (f32, f32), _ctx: &mut Ctx) -> bool {
         false
     }
+    /// Fare bu alanın üstündeyken yatay boyutlandırma imleci (↔) gösterilsin mi.
+    fn sizing(&self, _a: &Self::A) -> bool {
+        false
+    }
     fn drag(&mut self, _at: (f32, f32), _ctx: &mut Ctx) {}
     fn release(&mut self, _at: (f32, f32), _ctx: &mut Ctx) {}
     /// `poke` ile uyandırıldı ya da zamanlayıcı.
@@ -214,6 +218,23 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
+        WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => {
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let _ = ScreenToClient(hwnd, &mut p);
+            let size = with::<V, _>(|h| {
+                let pt = (p.x as f32 / h.scale, p.y as f32 / h.scale);
+                h.hit_at(pt).is_some_and(|a| h.view.sizing(&a))
+            })
+            .unwrap_or(false);
+            if size {
+                if let Ok(c) = LoadCursorW(None, IDC_SIZEWE) {
+                    SetCursor(c);
+                }
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         // Açılır pencere: kalın çerçeve yalnızca akrilik zemin ve gölge için
         // vardır; istemci alanı tüm pencereyi kaplar, kenardan boyutlanmaz.
         WM_NCCALCSIZE if wp.0 != 0 && with::<V, _>(|h| h.popup).unwrap_or(false) => LRESULT(0),

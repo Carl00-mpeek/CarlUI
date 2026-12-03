@@ -12,10 +12,15 @@ use carlui_ui::{
 use std::path::Path;
 use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
 
-const PAD: f32 = 12.0;
+const PAD: f32 = 8.0;
+/// Bölümler arası boşluk.
+const GAP: f32 = 6.0;
 const ROW: f32 = 26.0;
 const BAR: f32 = 36.0;
-const SIDE_W: f32 = 210.0;
+/// Sol menünün varsayılan, en dar ve en geniş hâli.
+pub const SIDE_W: f32 = 200.0;
+pub const SIDE_MIN: f32 = 140.0;
+pub const SIDE_MAX: f32 = 480.0;
 const SEARCH_W: f32 = 250.0;
 
 type P<'a, 'b> = Painter<'a, A>;
@@ -23,33 +28,38 @@ type P<'a, 'b> = Painter<'a, A>;
 pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     ui.icons.frame(p.rt, 24);
     ui.hover_thumb = None;
+    ui.win_w = w;
     top(ui, p, w);
-    let y0 = 56.0;
-    let bottom = h - PAD - BAR - 8.0;
+    let y0 = 8.0 + 34.0 + GAP;
+    // Alt çubuk yalnız bir iş (kopyalama, silme…) sürerken görünür.
+    let bottom = if ui.job.is_some() { h - PAD - BAR - GAP } else { h - PAD };
     let ph = (bottom - y0).max(120.0);
-    let side_w = if w < 760.0 { 0.0 } else { SIDE_W };
+    let side_w = if w < 760.0 { 0.0 } else { side_width(ui.side_w, w) };
     if side_w > 0.0 {
         sidebar(ui, p, R::new(PAD, y0, side_w, ph));
     } else {
         ui.side_rect = R::default();
     }
-    let x0 = PAD + if side_w > 0.0 { side_w + 10.0 } else { 0.0 };
+    let x0 = PAD + if side_w > 0.0 { side_w + GAP } else { 0.0 };
     let aw = (w - PAD - x0).max(120.0);
     // Alt basılıyken bırakmak klasörü yan panelde açar: hedef gösterilmez.
     let target = if alt() { None } else { ui.drop_target() };
     if ui.split {
-        let pw = ((aw - 10.0) / 2.0).max(120.0);
+        let pw = ((aw - GAP) / 2.0).max(120.0);
         for side in 0..2 {
-            panel(ui, p, side, R::new(x0 + side as f32 * (pw + 10.0), y0, pw, ph), target);
+            panel(ui, p, side, R::new(x0 + side as f32 * (pw + GAP), y0, pw, ph), target);
         }
     } else {
         // Önizleme paneli yalnız yer varken (tek panelde) gösterilir.
         let vw = if ui.preview && aw >= 640.0 { (aw * 0.34).clamp(240.0, 380.0) } else { 0.0 };
-        panel(ui, p, 0, R::new(x0, y0, aw - if vw > 0.0 { vw + 10.0 } else { 0.0 }, ph), target);
+        panel(ui, p, 0, R::new(x0, y0, aw - if vw > 0.0 { vw + GAP } else { 0.0 }, ph), target);
         ui.geo[1] = Geo::default();
         if vw > 0.0 {
             preview(ui, p, R::new(x0 + aw - vw, y0, vw, ph));
         }
+    }
+    if side_w > 0.0 {
+        splitter(ui, p, R::new(PAD + side_w - 3.0, y0, GAP + 6.0, ph));
     }
     band(ui, p);
     bottom_bar(ui, p, R::new(PAD, h - PAD - BAR, w - PAD * 2.0, BAR));
@@ -62,7 +72,7 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
 /// Üst çubuk: geri/ileri/yukarı/yenile, adres, küçük arama kutusu ve
 /// görünüm düğmeleri (Gezgin düzeni).
 fn top(ui: &mut Ui, p: &mut P, w: f32) {
-    let (y, bh) = (11.0, 34.0);
+    let (y, bh) = (8.0, 34.0);
     let s = ui.side;
     let pn = &ui.panels[s];
     let mut x = PAD;
@@ -513,32 +523,28 @@ fn bottom_bar(ui: &mut Ui, p: &mut P, r: R) {
         p.text(&pct, R::new(bx + bw + 8.0, r.y, 48.0, r.h), 12.0, false, TEXT, 0.8, Align::Left);
         p.text(&cur, R::new(bx + bw + 58.0, r.y, r.right() - (bx + bw + 58.0) - 110.0, r.h), 12.0, false, TEXT, 0.55, Align::Left);
         p.button(R::new(r.right() - 100.0, r.y + 4.0, 94.0, r.h - 8.0), Some('\u{E711}'), t!("İptal", "Cancel"), A::Cancel, !j.prog.cancelled(), true);
-        return;
     }
-    let keys: [(&str, u16); 6] = [
-        (t!("F2 Ad değiştir", "F2 Rename"), 0x71),
-        (t!("F5 Kopyala", "F5 Copy"), 0x74),
-        (t!("F6 Taşı", "F6 Move"), 0x75),
-        (t!("F7 Yeni klasör", "F7 New folder"), 0x76),
-        (t!("Del Sil", "Del Delete"), 0x2E),
-        (t!("Ctrl+F Ara", "Ctrl+F Search"), 0),
-    ];
-    let mut x = r.x;
-    for (label, vk) in keys {
-        let bw = p.fonts.width(label, 13.0, false) + 24.0;
-        let a = if vk == 0 { A::Search } else { A::Key(vk) };
-        p.button(R::new(x, r.y + 2.0, bw, r.h - 4.0), None, label, a, true, vk == 0x2E);
-        x += bw + 6.0;
+}
+
+/// Sol menünün pencereye göre sınırlanmış genişliği.
+pub fn side_width(want: f32, win_w: f32) -> f32 {
+    want.clamp(SIDE_MIN, SIDE_MAX.min(win_w * 0.45).max(SIDE_MIN))
+}
+
+/// Sol menü ile liste arasındaki ayırıcı: sürüklenince menü genişler/daralır.
+fn splitter(ui: &mut Ui, p: &mut P, r: R) {
+    if ui.side_drag.is_some() || p.hover(r) {
+        p.round(R::new(r.x + r.w / 2.0 - 1.5, r.y + 10.0, 3.0, (r.h - 20.0).max(0.0)), 1.5, p.accent, 0.8);
     }
-    let hint = t!("Sürükle/Shift: taşı · Ctrl: kopyala · Alt: yan yana aç · Ctrl+D: böl", "Drag/Shift: move · Ctrl: copy · Alt: side by side · Ctrl+D: split");
-    p.text(hint, R::new(x + 8.0, r.y, (r.right() - x - 8.0).max(0.0), r.h), 12.0, false, TEXT, 0.45, Align::Right);
+    p.hit(r, A::Splitter);
 }
 
 fn toast(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     let Some((lines, _, bad)) = &ui.toast else { return };
     let tw = lines.iter().enumerate().map(|(i, l)| p.fonts.width(l, 13.0, i == 0)).fold(0.0f32, f32::max).min(w * 0.6) + 32.0;
     let th = lines.len() as f32 * 20.0 + 16.0;
-    let r = R::new(w - PAD - tw, h - PAD - BAR - 14.0 - th, tw, th);
+    let foot = if ui.job.is_some() { BAR + GAP } else { 0.0 };
+    let r = R::new(w - PAD - tw, h - PAD - foot - 8.0 - th, tw, th);
     p.round(r, 8.0, 0x1C1C22, 0.96);
     p.outline(r, 8.0, if *bad { RED } else { p.accent }, 0.7);
     for (i, l) in lines.iter().enumerate() {
