@@ -1,8 +1,9 @@
-//! Çizim: üst çubuk (arama), iki panel, alt çubuk (işlev tuşları ya da
-//! ilerleme), bildirim, ad kutusu ve sürükleme etiketi. Yalnızca görünen
-//! satırlar çizilir; simgeler kare başına sınırlı sayıda okunur.
+//! Çizim: üst çubuk (gezinme, adres, küçük arama), sol menü (hızlı erişim,
+//! sürücüler), bir ya da iki panel, alt çubuk, bildirim, ad kutusu ve
+//! sürükleme etiketi. Yalnızca görünen satırlar çizilir; simgeler kare
+//! başına sınırlı sayıda okunur.
 
-use super::{panel::Loc, panel::Panel, Focus, Geo, ModalKind, Ui, A};
+use super::{alt, panel::Loc, panel::Panel, Focus, Geo, ModalKind, Ui, A};
 use crate::fsx::{self, Entry};
 use carlui_ui::{
     paint::{Align, Painter, R, RED, TEXT},
@@ -14,6 +15,8 @@ use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
 const PAD: f32 = 12.0;
 const ROW: f32 = 26.0;
 const BAR: f32 = 36.0;
+const SIDE_W: f32 = 210.0;
+const SEARCH_W: f32 = 250.0;
 
 type P<'a, 'b> = Painter<'a, A>;
 
@@ -22,31 +25,198 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     top(ui, p, w);
     let y0 = 56.0;
     let bottom = h - PAD - BAR - 8.0;
-    let pw = ((w - PAD * 2.0 - 10.0) / 2.0).max(120.0);
-    let target = ui.drop_target();
-    for side in 0..2 {
-        let r = R::new(PAD + side as f32 * (pw + 10.0), y0, pw, (bottom - y0).max(120.0));
-        panel(ui, p, side, r, target);
+    let ph = (bottom - y0).max(120.0);
+    let side_w = if w < 760.0 { 0.0 } else { SIDE_W };
+    if side_w > 0.0 {
+        sidebar(ui, p, R::new(PAD, y0, side_w, ph));
+    } else {
+        ui.side_rect = R::default();
     }
+    let x0 = PAD + if side_w > 0.0 { side_w + 10.0 } else { 0.0 };
+    let aw = (w - PAD - x0).max(120.0);
+    // Alt basılıyken bırakmak klasörü yan panelde açar: hedef gösterilmez.
+    let target = if alt() { None } else { ui.drop_target() };
+    if ui.split {
+        let pw = ((aw - 10.0) / 2.0).max(120.0);
+        for side in 0..2 {
+            panel(ui, p, side, R::new(x0 + side as f32 * (pw + 10.0), y0, pw, ph), target);
+        }
+    } else {
+        panel(ui, p, 0, R::new(x0, y0, aw, ph), target);
+        ui.geo[1] = Geo::default();
+    }
+    band(ui, p);
     bottom_bar(ui, p, R::new(PAD, h - PAD - BAR, w - PAD * 2.0, BAR));
     toast(ui, p, w, h);
     ghost(ui, p, target);
     modal(ui, p, w, h);
 }
 
+/// Üst çubuk: geri/ileri/yukarı/yenile, adres, küçük arama kutusu ve
+/// görünüm düğmeleri (Gezgin düzeni).
 fn top(ui: &mut Ui, p: &mut P, w: f32) {
-    let y = 12.0;
-    let seg_w = 230.0;
-    let tog_w = 36.0 + 10.0 + p.fonts.width(t!("Gizli dosyalar", "Hidden files"), 13.0, false) + 4.0;
-    let fw = (w - PAD * 2.0 - seg_w - tog_w - 36.0 - 36.0).max(160.0);
-    let fr = R::new(PAD, y, fw, 34.0);
-    ui.search.paint(p, fr, ui.focus == Focus::Search, t!("Ara: ad, *.pdf, rapor 2024… ya da bir yol yazıp Enter  (Ctrl+F)", "Search: name, *.pdf, report 2024… or type a path and Enter  (Ctrl+F)"), A::Search);
-    let mut x = fr.right() + 12.0;
-    p.segments(R::new(x, y, seg_w, 34.0), &[(t!("Bu klasörde", "This folder"), A::Scope(0)), (t!("Her yerde", "Everywhere"), A::Scope(1))], ui.scope as usize);
-    x += seg_w + 12.0;
-    p.toggle(x, y + 4.0, t!("Gizli dosyalar", "Hidden files"), super::show_hidden(), A::Hidden);
-    x += tog_w + 12.0;
-    p.button(R::new(x, y, 34.0, 34.0), Some('\u{E8AB}'), "", A::Swap, true, false);
+    let (y, bh) = (11.0, 34.0);
+    let s = ui.side;
+    let pn = &ui.panels[s];
+    let mut x = PAD;
+    let nav = [
+        ('\u{E72B}', A::Back(s), !pn.back.is_empty()),
+        ('\u{E72A}', A::Fwd(s), !pn.fwd.is_empty()),
+        ('\u{E74A}', A::Up(s), pn.parent().is_some() || matches!(pn.loc, Loc::Search(..))),
+        ('\u{E72C}', A::Refresh(s), true),
+    ];
+    for (g, a, en) in nav {
+        p.button(R::new(x, y, 32.0, bh), Some(g), "", a, en, false);
+        x += 35.0;
+    }
+    x += 4.0;
+    let nb = if ui.split { 3.0 } else { 2.0 };
+    let bx0 = w - PAD - nb * 37.0 + 3.0;
+    let sw = SEARCH_W.min((w * 0.26).max(150.0));
+    let sx = bx0 - 10.0 - sw - 37.0;
+    // Adres kutusu.
+    let ar = R::new(x, y, (sx - 10.0 - x).max(80.0), bh);
+    p.round(ar, 6.0, 0xFFFFFF, 0.05);
+    p.outline(ar, 6.0, 0xFFFFFF, 0.10);
+    p.glyph(if matches!(pn.loc, Loc::Drives) { '\u{EDA2}' } else if matches!(pn.loc, Loc::Search(..)) { '\u{E721}' } else { '\u{E8B7}' }, R::new(ar.x + 6.0, y, 20.0, bh), 13.0, TEXT, 0.7);
+    crumb_row(ui, p, s, R::new(ar.x + 28.0, y + 3.0, ar.w - 32.0, bh - 6.0));
+    // Arama kapsamı düğmesi + küçük arama kutusu.
+    let scope = ui.scope.min(1);
+    p.button(R::new(sx, y, 34.0, bh), Some(if scope == 0 { '\u{E8B7}' } else { '\u{E774}' }), "", A::Scope(1 - scope), true, false);
+    let here = match &ui.panels[s].loc {
+        Loc::Drives => t!("Bu bilgisayar", "This PC").to_string(),
+        Loc::Search(..) => t!("sonuçlar", "results").to_string(),
+        _ => crumbs(&ui.panels[s]).pop().map(|c| c.0).unwrap_or_default(),
+    };
+    let hint = if scope == 0 { t!(format!("{here} içinde ara"), format!("Search {here}")) } else { t!("Her yerde ara", "Search everywhere").to_string() };
+    let fr = R::new(sx + 37.0, y, sw, bh);
+    ui.search.paint(p, fr, ui.focus == Focus::Search, &hint, A::Search);
+    // Gizli dosyalar, bölme, yer değiştir.
+    let mut x = bx0;
+    let hr = R::new(x, y, 34.0, bh);
+    p.button(hr, Some('\u{E7B3}'), "", A::Hidden, true, false);
+    if super::show_hidden() {
+        p.outline(hr, 6.0, p.accent, 0.9);
+    }
+    x += 37.0;
+    let spr = R::new(x, y, 34.0, bh);
+    p.button(spr, Some('\u{E8A0}'), "", A::Split, true, false);
+    if ui.split {
+        p.outline(spr, 6.0, p.accent, 0.9);
+        x += 37.0;
+        p.button(R::new(x, y, 34.0, bh), Some('\u{E8AB}'), "", A::Swap, true, false);
+    }
+}
+
+/// Sol menü: hızlı erişim (bilinen klasörler + sabitlenenler) ve sürücüler.
+fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
+    enum It {
+        Head(String),
+        Link(String, char, Loc, f32, bool),
+    }
+    p.card(r);
+    ui.side_rect = r;
+    let mut v = vec![It::Head(t!("Hızlı erişim", "Quick access").into())];
+    v.push(It::Link(t!("Ev", "Home").into(), '\u{E80F}', Loc::Dir(fsx::home()), 0.0, false));
+    for (n, g, pth) in &ui.places {
+        v.push(It::Link(n.clone(), *g, Loc::Dir(pth.clone()), 0.0, false));
+    }
+    for pin in &ui.pins {
+        if ui.places.iter().any(|(_, _, q)| fsx::same(q, pin)) {
+            continue;
+        }
+        let name = pin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| pin.display().to_string());
+        v.push(It::Link(name, '\u{E8B7}', Loc::Dir(pin.clone()), 0.0, true));
+    }
+    v.push(It::Head(String::new()));
+    v.push(It::Link(t!("Bu bilgisayar", "This PC").into(), '\u{EC4E}', Loc::Drives, 0.0, false));
+    for d in &ui.drives {
+        v.push(It::Link(d.name.clone(), '\u{EDA2}', Loc::Dir(d.path.clone()), 14.0, false));
+    }
+    let hgt = |it: &It| match it {
+        It::Head(s) if s.is_empty() => 12.0,
+        It::Head(_) => 30.0,
+        It::Link(..) => 28.0,
+    };
+    let content: f32 = v.iter().map(hgt).sum::<f32>() + 12.0;
+    ui.side_scroll = ui.side_scroll.clamp(0.0, (content - r.h).max(0.0));
+    let cur = ui.panels[ui.side].loc.clone();
+    let mut y = r.y + 6.0 - ui.side_scroll;
+    for it in &v {
+        let ih = hgt(it);
+        let visible = y >= r.y + 2.0 && y + ih <= r.bottom() - 2.0;
+        if visible {
+            match it {
+                It::Head(s) if s.is_empty() => p.fill(R::new(r.x + 12.0, y + 5.0, r.w - 24.0, 1.0), 0xFFFFFF, 0.08),
+                It::Head(s) => p.text(s, R::new(r.x + 14.0, y + 4.0, r.w - 28.0, 24.0), 12.0, true, TEXT, 0.55, Align::Left),
+                It::Link(name, g, loc, ind, pinned) => {
+                    let row = R::new(r.x + 6.0, y, r.w - 12.0, 28.0);
+                    let on = match (&cur, loc) {
+                        (Loc::Dir(a), Loc::Dir(b)) => fsx::same(a, b),
+                        (a, b) => a == b,
+                    };
+                    if on {
+                        p.round(row, 5.0, p.accent, 0.28);
+                    } else if p.hover(row) {
+                        p.round(row, 5.0, 0xFFFFFF, 0.07);
+                    }
+                    p.glyph(*g, R::new(row.x + 8.0 + ind, y, 18.0, 28.0), 13.0, TEXT, 0.8);
+                    let tw = row.w - 34.0 - ind - if *pinned { 20.0 } else { 0.0 };
+                    p.text(name, R::new(row.x + 32.0 + ind, y, tw, 28.0), 13.0, false, TEXT, 0.9, Align::Left);
+                    if *pinned {
+                        p.glyph('\u{E718}', R::new(row.right() - 22.0, y, 16.0, 28.0), 10.0, TEXT, 0.4);
+                    }
+                    p.hit(row, A::Nav(loc.clone()));
+                }
+            }
+        }
+        y += ih;
+    }
+}
+
+/// Yol parçalarını bir satıra sığdırır (sığmayan baş "…" olur).
+fn crumb_row(ui: &Ui, p: &mut P, side: usize, r: R) {
+    let pn = &ui.panels[side];
+    let cr = crumbs(pn);
+    let widths: Vec<f32> = cr.iter().enumerate().map(|(i, (s, _))| p.fonts.width(s, 13.0, i + 1 == cr.len()) + 16.0).collect();
+    let sep = 14.0;
+    let mut first = 0;
+    while first + 1 < cr.len() && widths[first..].iter().sum::<f32>() + sep * (cr.len() - first) as f32 + 20.0 > r.w {
+        first += 1;
+    }
+    let mut cx = r.x;
+    if first > 0 {
+        p.text("…", R::new(cx, r.y, 14.0, r.h), 13.0, false, TEXT, 0.5, Align::Left);
+        cx += 16.0;
+    }
+    let last = cr.len().saturating_sub(1);
+    for (i, ((s, loc), wd)) in cr.iter().zip(&widths).enumerate().skip(first) {
+        let wd = wd.min(r.right() - cx).max(0.0);
+        let cell = R::new(cx, r.y, wd, r.h);
+        if p.hover(cell) {
+            p.round(cell, 5.0, 0xFFFFFF, 0.08);
+        }
+        p.text(s, R::new(cx + 7.0, r.y, wd - 10.0, r.h), 13.0, i == last, TEXT, if i == last { 0.95 } else { 0.65 }, Align::Left);
+        p.hit(cell, A::Go(side, loc.clone()));
+        cx += wd;
+        if i != last {
+            p.glyph('\u{E76C}', R::new(cx, r.y, sep, r.h), 9.0, TEXT, 0.4);
+            cx += sep;
+        }
+    }
+}
+
+/// Fareyle çizilen seçim çerçevesi.
+fn band(ui: &Ui, p: &mut P) {
+    let Some(b) = ui.band.as_ref().filter(|b| b.moved) else { return };
+    let g = ui.geo[b.side];
+    let l = g.list;
+    let ay = l.y + (b.anchor - ui.panels[b.side].scroll as f32) * g.row_h;
+    let (x0, y0) = (b.start.0.clamp(l.x, l.right()), ay.clamp(l.y, l.bottom()));
+    let (x1, y1) = (ui.drag_at.0.clamp(l.x, l.right()), ui.drag_at.1.clamp(l.y, l.bottom()));
+    let rr = R::new(x0.min(x1), y0.min(y1), (x1 - x0).abs().max(1.0), (y1 - y0).abs().max(1.0));
+    p.fill(rr, p.accent, 0.16);
+    p.outline(rr, 2.0, p.accent, 0.85);
 }
 
 /// Yol parçaları (tıklanınca oraya gidilir).
@@ -121,7 +291,7 @@ fn bitmap(p: &P, b: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap, r: R) {
 fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Option<usize>)>) {
     let active = ui.side == side && ui.focus == Focus::Panel;
     p.card(r);
-    if ui.side == side {
+    if ui.split && ui.side == side {
         p.outline(r, 8.0, p.accent, if active { 0.55 } else { 0.25 });
     }
     let whole_drop = target == Some((side, None));
@@ -132,67 +302,18 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
     // Panelin boş yerine tıklamak onu etkinleştirir.
     p.hit(r, A::List(side));
 
-    // Üst sıra: geri, yukarı, yenile, yol.
-    let hy = r.y + 8.0;
-    let pn = &ui.panels[side];
-    let mut x = r.x + 8.0;
-    for (g, a, en) in [('\u{E72B}', A::Back(side), !pn.back.is_empty()), ('\u{E74A}', A::Up(side), pn.parent().is_some() || matches!(pn.loc, Loc::Search(..))), ('\u{E72C}', A::Refresh(side), true)] {
-        p.button(R::new(x, hy, 30.0, 28.0), Some(g), "", a, en, false);
-        x += 34.0;
+    // Yan yanayken her panel kendi yolunu gösterir; tekken yol üst çubukta.
+    let mut hy = r.y + 6.0;
+    if ui.split {
+        crumb_row(ui, p, side, R::new(r.x + 8.0, hy, r.w - 16.0, 28.0));
+        hy += 32.0;
     }
-    let cr = crumbs(pn);
-    let avail = r.right() - 10.0 - x - 4.0;
-    let widths: Vec<f32> = cr.iter().enumerate().map(|(i, (s, _))| p.fonts.width(s, 13.0, i + 1 == cr.len()) + 16.0).collect();
-    let sep = 14.0;
-    let mut first = 0;
-    while first + 1 < cr.len() && widths[first..].iter().sum::<f32>() + sep * (cr.len() - first) as f32 + 20.0 > avail {
-        first += 1;
-    }
-    let mut cx = x + 4.0;
-    if first > 0 {
-        p.text("…", R::new(cx, hy, 14.0, 28.0), 13.0, false, TEXT, 0.5, Align::Left);
-        cx += 16.0;
-    }
-    let last = cr.len().saturating_sub(1);
-    for (i, ((s, loc), wd)) in cr.iter().zip(&widths).enumerate().skip(first) {
-        let wd = wd.min(r.right() - 10.0 - cx).max(0.0);
-        let cell = R::new(cx, hy, wd, 28.0);
-        if p.hover(cell) {
-            p.round(cell, 5.0, 0xFFFFFF, 0.08);
-        }
-        p.text(s, R::new(cx + 7.0, hy, wd - 10.0, 28.0), 13.0, i == last, TEXT, if i == last { 0.95 } else { 0.65 }, Align::Left);
-        p.hit(cell, A::Go(side, loc.clone()));
-        cx += wd;
-        if i != last {
-            p.glyph('\u{E76C}', R::new(cx, hy, sep, 28.0), 9.0, TEXT, 0.4);
-            cx += sep;
-        }
-    }
-
-    // Hızlı erişim.
-    let cy = hy + 34.0;
-    let mut chips: Vec<(String, char, Loc)> = vec![(t!("Bu bilgisayar", "This PC").into(), '\u{EDA2}', Loc::Drives), (t!("Ev", "Home").into(), '\u{E80F}', Loc::Dir(fsx::home()))];
-    chips.extend(ui.places.iter().map(|(n, g, pth)| (n.clone(), *g, Loc::Dir(pth.clone()))));
-    let mut x = r.x + 8.0;
-    for (name, g, loc) in chips {
-        let cw = p.fonts.width(&name, 12.0, false) + 34.0;
-        if x + cw > r.right() - 8.0 {
-            break;
-        }
-        let c = R::new(x, cy, cw, 24.0);
-        let on = ui.panels[side].loc == loc;
-        p.round(c, 12.0, if on { p.accent } else { 0xFFFFFF }, if on { 0.30 } else if p.hover(c) { 0.12 } else { 0.06 });
-        p.glyph(g, R::new(x + 6.0, cy, 18.0, 24.0), 11.0, TEXT, 0.8);
-        p.text(&name, R::new(x + 26.0, cy, cw - 28.0, 24.0), 12.0, false, TEXT, 0.85, Align::Left);
-        p.hit(c, A::Go(side, loc));
-        x += cw + 6.0;
-    }
+    let hy2 = hy;
 
     // Sütun başlıkları.
     let pn = &ui.panels[side];
     let searching = matches!(pn.loc, Loc::Search(..));
     let drives = matches!(pn.loc, Loc::Drives);
-    let hy2 = cy + 32.0;
     let inner = R::new(r.x + 6.0, hy2, r.w - 12.0, 22.0);
     let size_w = if drives { 170.0 } else { 86.0 };
     let date_w = if inner.w < 460.0 { 0.0 } else if searching { (inner.w * 0.34).min(260.0) } else { 128.0 };
@@ -231,6 +352,7 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
     p.hit(list, A::List(side));
     let real = !matches!(ui.panels[side].loc, Loc::Zip(..));
     let (scroll, n) = (ui.panels[side].scroll, ui.panels[side].view.len());
+    let mut ends = Vec::with_capacity(rows);
     for pos in scroll..(scroll + rows).min(n) {
         let pn = &ui.panels[side];
         let i = pn.view[pos];
@@ -257,6 +379,20 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
         }
         let dim = if e.hidden { 0.55 } else { 0.92 };
         p.text(&e.name, R::new(rr.x + 30.0, rr.y, name_w - 4.0, ROW), 13.0, false, TEXT, dim, Align::Left);
+        let nw = p.fonts.width(&e.name, 13.0, false).min(name_w - 4.0);
+        let mut end = 30.0 + nw + 8.0;
+        if e.inside {
+            // Ad değil içerik eşleşti.
+            let label = t!("içerikte", "in contents");
+            let bw = p.fonts.width(label, 11.0, false) + 14.0;
+            if 30.0 + nw + 8.0 + bw < name_w {
+                let br = R::new(rr.x + 30.0 + nw + 8.0, rr.y + 5.0, bw, ROW - 10.0);
+                p.round(br, 8.0, p.accent, 0.22);
+                p.text(label, br, 11.0, false, TEXT, 0.8, Align::Center);
+                end += bw + 4.0;
+            }
+        }
+        ends.push(end);
         let sr = R::new(rr.x + 30.0 + name_w, rr.y, size_w - 8.0, ROW);
         if drives {
             if e.size > 0 {
@@ -278,6 +414,7 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
         }
         p.hit(rr, A::Row(side, pos));
     }
+    ui.panels[side].name_end = ends;
     let pn = &ui.panels[side];
     // Kaydırma göstergesi.
     if n > rows {
@@ -372,7 +509,7 @@ fn bottom_bar(ui: &mut Ui, p: &mut P, r: R) {
         p.button(R::new(x, r.y + 2.0, bw, r.h - 4.0), None, label, a, true, vk == 0x2E);
         x += bw + 6.0;
     }
-    let hint = t!("Sürükle: taşı · Ctrl+sürükle: kopyala · Tab: panel değiştir", "Drag: move · Ctrl+drag: copy · Tab: switch panel");
+    let hint = t!("Sürükle/Shift: taşı · Ctrl: kopyala · Alt: yan yana aç · Ctrl+D: böl", "Drag/Shift: move · Ctrl: copy · Alt: side by side · Ctrl+D: split");
     p.text(hint, R::new(x + 8.0, r.y, (r.right() - x - 8.0).max(0.0), r.h), 12.0, false, TEXT, 0.45, Align::Right);
 }
 
@@ -394,8 +531,11 @@ fn ghost(ui: &mut Ui, p: &mut P, target: Option<(usize, Option<usize>)>) {
     let (x, y) = ui.drag_at;
     let to_zip = target.is_some_and(|(s, _)| matches!(ui.panels[s].loc, Loc::Zip(..)));
     let from_ro = ui.drag.as_ref().is_some_and(|d| ui.panels[d.side].read_only() || matches!(ui.panels[d.side].loc, Loc::Zip(..)));
+    let side_by_side = alt();
     let copy = view::ctrl() || to_zip || from_ro;
+    let ok = target.is_some() || side_by_side;
     let (g, verb) = match target {
+        _ if side_by_side => ('\u{E8A0}', t!("Yan yana aç", "Open side by side")),
         None => ('\u{E711}', t!("Buraya bırakılamaz", "Can't drop here")),
         Some(_) if copy => ('\u{E8C8}', t!("Kopyala", "Copy")),
         Some(_) => ('\u{E8DE}', t!("Taşı", "Move")),
@@ -403,9 +543,9 @@ fn ghost(ui: &mut Ui, p: &mut P, target: Option<(usize, Option<usize>)>) {
     let label = t!(format!("{n} öğe · {verb}"), format!("{n} items · {verb}"));
     let wd = p.fonts.width(&label, 13.0, true) + 40.0;
     let r = R::new(x + 16.0, y + 14.0, wd, 28.0);
-    p.round(r, 14.0, if target.is_some() { p.accent } else { 0x303036 }, 0.95);
-    p.glyph(g, R::new(r.x + 8.0, r.y, 18.0, r.h), 12.0, if target.is_some() { 0x000000 } else { TEXT }, 0.9);
-    p.text(&label, R::new(r.x + 30.0, r.y, wd - 34.0, r.h), 13.0, true, if target.is_some() { 0x000000 } else { TEXT }, 0.9, Align::Left);
+    p.round(r, 14.0, if ok { p.accent } else { 0x303036 }, 0.95);
+    p.glyph(g, R::new(r.x + 8.0, r.y, 18.0, r.h), 12.0, if ok { 0x000000 } else { TEXT }, 0.9);
+    p.text(&label, R::new(r.x + 30.0, r.y, wd - 34.0, r.h), 13.0, true, if ok { 0x000000 } else { TEXT }, 0.9, Align::Left);
 }
 
 fn modal(ui: &mut Ui, p: &mut P, w: f32, h: f32) {

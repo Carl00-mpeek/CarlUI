@@ -58,6 +58,11 @@ pub trait View: 'static {
     }
     fn char(&mut self, _c: char, _ctx: &mut Ctx) {}
     fn wheel(&mut self, _delta: f32, _at: (f32, f32), _ctx: &mut Ctx) {}
+    /// Farenin yan tuşu: `forward` false = geri (X1), true = ileri (X2);
+    /// `true` = işlendi.
+    fn side_button(&mut self, _forward: bool, _at: (f32, f32), _ctx: &mut Ctx) -> bool {
+        false
+    }
     /// Sol tuş bir alanın üstünde basıldı; `true` = sürükleme başlasın
     /// (bırakınca `click` yerine `release` çağrılır).
     fn press(&mut self, _a: &Self::A, _at: (f32, f32), _ctx: &mut Ctx) -> bool {
@@ -296,6 +301,19 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             });
             after(hwnd, ctx);
             LRESULT(0)
+        }
+        WM_XBUTTONUP => {
+            let forward = (wp.0 >> 16) & 0xFFFF == 2;
+            let done = with::<V, _>(|h| {
+                let at = ((lp.0 & 0xFFFF) as i16 as f32 / h.scale, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / h.scale);
+                h.view.side_button(forward, at, &mut ctx)
+            })
+            .unwrap_or(false);
+            if done {
+                after(hwnd, ctx);
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_MOUSEWHEEL => {
             let d = ((wp.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0;

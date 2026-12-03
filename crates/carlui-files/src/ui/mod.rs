@@ -43,6 +43,11 @@ pub fn show_hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
 }
 
+/// Alt basılı mı (Alt+sürükle: klasörü yan panelde aç).
+pub fn alt() -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x12) < 0 }
+}
+
 #[derive(Clone, Debug)]
 pub enum A {
     Nothing,
@@ -50,7 +55,11 @@ pub enum A {
     Scope(u8),
     Hidden,
     Swap,
+    Split,
     Back(usize),
+    Fwd(usize),
+    /// Sol menü: etkin panelde aç.
+    Nav(Loc),
     Up(usize),
     Refresh(usize),
     Go(usize, Loc),
@@ -94,6 +103,7 @@ enum Msg {
     Listed { side: usize, gen: u64, res: std::result::Result<Vec<Entry>, String>, zip: Option<Arc<Vec<arc::Item>>>, stamp: u64, note: Option<String> },
     Found { side: usize, gen: u64, items: Vec<Entry>, done: bool },
     Done(Report, After),
+    Drives(Vec<Entry>),
 }
 
 #[derive(Clone)]
@@ -156,6 +166,19 @@ struct Drag {
     pos: usize,
     start: (f32, f32),
     moved: bool,
+    /// Basınca satır zaten seçiliydi (Ctrl+tık bırakınca çıkarır).
+    was_sel: bool,
+}
+
+/// Fareyle çizilen seçim çerçevesi.
+pub struct Band {
+    pub side: usize,
+    /// Başlangıç: liste içindeki satır konumu (kesirli, kaydırmadan bağımsız).
+    pub anchor: f32,
+    base: std::collections::HashSet<usize>,
+    moved: bool,
+    start: (f32, f32),
+    row: Option<usize>,
 }
 
 /// Paneller ve satırları: çizimde ölçülür, fare olaylarında kullanılır.
@@ -179,6 +202,10 @@ struct Saved {
     right: Option<PathBuf>,
     hidden: bool,
     sort: [(u8, bool); 2],
+    #[serde(default)]
+    split: bool,
+    #[serde(default)]
+    pins: Vec<PathBuf>,
 }
 
 fn saved_file() -> PathBuf {
@@ -188,6 +215,14 @@ fn saved_file() -> PathBuf {
 pub struct Ui {
     pub panels: [Panel; 2],
     pub side: usize,
+    /// Yan yana iki panel mi (varsayılan tek panel).
+    pub split: bool,
+    /// Hızlı erişime sabitlenen klasörler (sol menü).
+    pub pins: Vec<PathBuf>,
+    /// Sol menüdeki sürücüler.
+    pub drives: Vec<Entry>,
+    pub side_rect: R,
+    pub side_scroll: f32,
     pub focus: Focus,
     pub search: Field,
     /// 0 bu klasörde, 1 her yerde.
@@ -199,6 +234,7 @@ pub struct Ui {
     pub modal: Option<Modal>,
     pub toast: Option<(Vec<String>, Instant, bool)>,
     drag: Option<Drag>,
+    pub band: Option<Band>,
     pub drag_at: (f32, f32),
     last_click: Option<(usize, usize, Instant)>,
     pub geo: [Geo; 2],
@@ -289,7 +325,7 @@ impl Ui {
                 work(&mail, move |m| {
                     let query = search::Query::new(&q);
                     let mut sent = false;
-                    search::run(roots, &query, stop, |items, done| {
+                    search::run(roots, &query, 1, stop, |items, done| {
                         sent |= done;
                         m.send(Msg::Found { side, gen, items, done })
                     });
@@ -325,8 +361,11 @@ impl Ui {
         let p = &mut self.panels[side];
         let Some(l) = p.back.pop() else { return };
         let keep = p.loc.clone();
+        let mut fwd = std::mem::take(&mut p.fwd);
         p.go(l);
         p.back.pop();
+        fwd.push(keep.clone());
+        p.fwd = fwd;
         // Geri dönülen yerde az önce çıkılan klasör seçili olsun.
         if let (Loc::Dir(d), Loc::Dir(old)) = (&p.loc, &keep) {
             if let Ok(rel) = old.strip_prefix(d) {
@@ -335,6 +374,16 @@ impl Ui {
                 }
             }
         }
+        self.attach_unpacked(side);
+        self.load(side);
+    }
+
+    fn forward(&mut self, side: usize) {
+        let p = &mut self.panels[side];
+        let Some(l) = p.fwd.pop() else { return };
+        let fwd = std::mem::take(&mut p.fwd);
+        p.go(l);
+        p.fwd = fwd;
         self.attach_unpacked(side);
         self.load(side);
     }
@@ -382,6 +431,7 @@ impl Ui {
                 p.refilter_keep(show_hidden());
             }
             Msg::Done(rep, after) => self.finished(rep, after),
+            Msg::Drives(d) => self.drives = d,
         }
     }
 
@@ -722,6 +772,16 @@ impl Ui {
             if !zip {
                 rows.push(item(9, t!("Yolu kopyala", "Copy path"), '\u{E71B}'));
                 rows.push(item(10, t!("Gezgin'de göster", "Show in Explorer"), '\u{EC50}'));
+                if e.dir && p.unpacked.is_none() && !matches!(p.loc, Loc::Drives) {
+                    if self.pinned(&e.path) {
+                        rows.push(item(14, t!("Hızlı erişimden kaldır", "Unpin from Quick access"), '\u{E77A}'));
+                    } else {
+                        rows.push(item(13, t!("Hızlı erişime sabitle", "Pin to Quick access"), '\u{E718}'));
+                    }
+                }
+                if e.dir {
+                    rows.push(item(15, if self.split { t!("Karşı panelde aç", "Open in other panel") } else { t!("Yan yana aç   Alt+sürükle", "Open side by side   Alt+drag") }, '\u{E8A0}'));
+                }
             }
             if !ro && !zip {
                 rows.push(Row::Sep);
@@ -740,6 +800,10 @@ impl Ui {
             rows.push(item(21, t!("Yenile   Ctrl+R", "Refresh   Ctrl+R"), '\u{E72C}'));
             if p.loc.dir().is_some() {
                 rows.push(item(22, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
+                if p.unpacked.is_none() {
+                    let here = p.loc.dir().is_some_and(|d| self.pinned(d));
+                    rows.push(if here { item(25, t!("Bu klasörü hızlı erişimden kaldır", "Unpin this folder"), '\u{E77A}') } else { item(24, t!("Bu klasörü hızlı erişime sabitle", "Pin this folder to Quick access"), '\u{E718}') });
+                }
                 rows.push(item(9, t!("Yolu kopyala", "Copy path"), '\u{E71B}'));
             }
         }
@@ -783,9 +847,28 @@ impl Ui {
             }
             20 => self.new_dir(),
             21 => self.refresh(side),
+            13 | 14 => {
+                if let Some(e) = one {
+                    self.pin(e.path, id == 13);
+                }
+            }
+            15 => {
+                if let Some(e) = one {
+                    let loc = match &self.panels[side].loc {
+                        Loc::Zip(f, _) => Loc::Zip(f.clone(), e.path.to_string_lossy().into_owned()),
+                        _ => Loc::Dir(e.path),
+                    };
+                    self.open_beside(side, loc);
+                }
+            }
+            24 | 25 => {
+                if let Some(d) = self.panels[side].loc.dir().map(Path::to_path_buf) {
+                    self.pin(d, id == 24);
+                }
+            }
             22 => {
                 if let Some(d) = self.panels[side].loc.dir() {
-                    fsx::open(d);
+                    fsx::explore(d);
                 }
             }
             23 => self.paste(),
@@ -935,7 +1018,7 @@ impl Ui {
     }
 
     fn panel_at(&self, at: (f32, f32)) -> Option<usize> {
-        (0..2).find(|&s| self.geo[s].card.contains(at))
+        (0..1 + self.split as usize).find(|&s| self.geo[s].card.contains(at))
     }
 
     fn row_at(&self, side: usize, at: (f32, f32)) -> Option<usize> {
@@ -966,13 +1049,118 @@ impl Ui {
         self.drag.as_ref().filter(|d| d.moved).map(|_| self.panels[self.drag.as_ref().unwrap().side].picked().len())
     }
 
+    /// Alt ile sürüklenen klasör: yan panelde açılacak yer.
+    pub fn drag_folder(&self) -> Option<Loc> {
+        let d = self.drag.as_ref().filter(|d| d.moved)?;
+        let p = &self.panels[d.side];
+        let under = p.view.get(d.pos).map(|&i| &p.all[i]).filter(|e| e.dir);
+        let e = under.cloned().or_else(|| p.picked().into_iter().find(|e| e.dir))?;
+        Some(match &p.loc {
+            Loc::Zip(f, _) => Loc::Zip(f.clone(), e.path.to_string_lossy().into_owned()),
+            _ => Loc::Dir(e.path),
+        })
+    }
+
+    fn set_split(&mut self, on: bool) {
+        if on == self.split {
+            return;
+        }
+        if !on && self.side == 1 {
+            // Kapanırken etkin panel tek panel olarak kalsın.
+            self.swap();
+        }
+        self.split = on;
+        if !on {
+            self.side = 0;
+            self.geo[1] = Geo::default();
+        }
+        self.save();
+    }
+
+    /// Klasörü karşı panelde açar (gerekirse bölerek).
+    fn open_beside(&mut self, side: usize, loc: Loc) {
+        self.set_split(true);
+        let other = 1 - side;
+        self.navigate(other, loc);
+        self.side = other;
+        self.focus = Focus::Panel;
+    }
+
+    pub fn pinned(&self, p: &Path) -> bool {
+        self.pins.iter().any(|q| fsx::same(q, p))
+    }
+
+    fn pin(&mut self, p: PathBuf, on: bool) {
+        self.pins.retain(|q| !fsx::same(q, &p));
+        if on {
+            self.pins.push(p);
+        }
+        self.save();
+    }
+
+    fn scan_drives(&self) {
+        work(&self.mail, |m| m.send(Msg::Drives(fsx::drives())));
+    }
+
+    /// Sol menüde sağ tık.
+    fn nav_menu(&mut self, loc: Loc) {
+        let dir = loc.dir().map(Path::to_path_buf);
+        let mut rows = vec![item(1, t!("Aç", "Open"), '\u{E8E5}')];
+        if self.split {
+            rows.push(item(2, t!("Karşı panelde aç", "Open in other panel"), '\u{E8A0}'));
+        } else {
+            rows.push(item(2, t!("Yan yana aç", "Open side by side"), '\u{E8A0}'));
+        }
+        if let Some(d) = &dir {
+            rows.push(Row::Sep);
+            if self.pinned(d) {
+                rows.push(item(3, t!("Hızlı erişimden kaldır", "Unpin from Quick access"), '\u{E77A}'));
+            } else {
+                rows.push(item(4, t!("Hızlı erişime sabitle", "Pin to Quick access"), '\u{E718}'));
+            }
+            rows.push(item(5, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
+        }
+        let Some(id) = glassmenu::run(self.hwnd, rows, None, cursor()) else { return };
+        match id {
+            1 => self.click(A::Nav(loc), &mut Ctx { hwnd: self.hwnd, close: false }),
+            2 => {
+                let s = self.side;
+                self.open_beside(s, loc);
+            }
+            3 | 4 => {
+                if let Some(d) = dir {
+                    self.pin(d, id == 4);
+                }
+            }
+            5 => {
+                if let Some(d) = dir {
+                    fsx::explore(&d);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn swap(&mut self) {
+        self.panels.swap(0, 1);
+        self.roots.swap(0, 1);
+        self.stops.swap(0, 1);
+        for s in 0..2 {
+            // Bekleyen yanıtlar yanlış panele düşmesin.
+            if self.panels[s].loading {
+                self.load(s);
+            }
+        }
+        self.side = 1 - self.side;
+    }
+
     fn save(&self) {
         let path = |s: usize| match &self.panels[s].loc {
             Loc::Dir(d) if self.panels[s].unpacked.is_none() => Some(d.clone()),
             Loc::Zip(f, _) => f.parent().map(Path::to_path_buf),
             _ => None,
         };
-        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort] };
+        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone() };
         if let Ok(j) = serde_json::to_string_pretty(&s) {
             let _ = std::fs::write(saved_file(), j);
         }
@@ -1027,16 +1215,19 @@ impl View for Ui {
                 }
             }
             A::Swap => {
-                self.panels.swap(0, 1);
-                self.roots.swap(0, 1);
-                self.stops.swap(0, 1);
-                for s in 0..2 {
-                    // Bekleyen yanıtlar yanlış panele düşmesin.
-                    if self.panels[s].loading {
-                        self.load(s);
-                    }
+                if self.split {
+                    self.swap();
                 }
-                self.side = 1 - self.side;
+            }
+            A::Split => self.set_split(!self.split),
+            A::Fwd(s) => {
+                self.side = s;
+                self.forward(s);
+            }
+            A::Nav(loc) => {
+                self.focus = Focus::Panel;
+                let s = self.side;
+                self.navigate(s, loc);
             }
             A::Back(s) => {
                 self.side = s;
@@ -1099,6 +1290,7 @@ impl View for Ui {
         let (side, row) = match a {
             A::Row(s, r) => (s, Some(r)),
             A::List(s) => (s, None),
+            A::Nav(loc) => return self.nav_menu(loc),
             _ => return,
         };
         self.side = side;
@@ -1115,28 +1307,79 @@ impl View for Ui {
     }
 
     fn press(&mut self, a: &A, at: (f32, f32), _ctx: &mut Ctx) -> bool {
-        let A::Row(side, pos) = *a else { return false };
         if self.modal.is_some() {
             return false;
         }
+        let (side, pos) = match *a {
+            A::Row(s, p) => (s, Some(p)),
+            A::List(s) => (s, None),
+            _ => return false,
+        };
         self.side = side;
         self.focus = Focus::Panel;
-        let p = &mut self.panels[side];
         let (ctrl, shift) = (view::ctrl(), view::shift());
-        // Seçili olmayan satırdan sürükleme başlarsa önce o seçilir.
-        let selected = p.view.get(pos).is_some_and(|&i| p.is_selected(i));
-        if shift || (!selected && !ctrl) {
+        // Adın dışındaki boşluktan (ya da listenin boş yerinden) basılırsa
+        // çerçeveyle seçim başlar.
+        let on_name = pos.is_some_and(|r| {
+            let p = &self.panels[side];
+            let g = self.geo[side];
+            let end = r.checked_sub(p.scroll).and_then(|k| p.name_end.get(k)).copied().unwrap_or(f32::MAX);
+            at.0 <= g.list.x + end
+        });
+        if !on_name {
+            let g = self.geo[side];
+            let p = &mut self.panels[side];
+            if !ctrl && !shift {
+                p.sel.clear();
+            }
+            let anchor = p.scroll as f32 + ((at.1 - g.list.y) / g.row_h.max(1.0)).max(0.0);
+            self.band = Some(Band { side, anchor, base: p.sel.clone(), moved: false, start: at, row: pos });
+            self.drag_at = at;
+            return true;
+        }
+        let pos = pos.unwrap_or(0);
+        let p = &mut self.panels[side];
+        let was_sel = p.view.get(pos).is_some_and(|&i| p.is_selected(i));
+        // Ctrl: seçili değilse hemen eklenir; seçiliyse bırakınca çıkar
+        // (sürükleme başlarsa seçim bozulmasın diye).
+        if shift || !was_sel {
             p.click_row(pos, ctrl, shift);
         } else {
             p.cursor = pos;
         }
-        self.drag = Some(Drag { side, pos, start: at, moved: false });
+        self.drag = Some(Drag { side, pos, start: at, moved: false, was_sel });
         self.drag_at = at;
         true
     }
 
     fn drag(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
         self.drag_at = at;
+        if let Some(b) = self.band.as_mut() {
+            if !b.moved && ((at.0 - b.start.0).powi(2) + (at.1 - b.start.1).powi(2)).sqrt() > 4.0 {
+                b.moved = true;
+            }
+            let (side, moved, anchor) = (b.side, b.moved, b.anchor);
+            let g = self.geo[side];
+            let p = &mut self.panels[side];
+            if at.1 < g.list.y + 8.0 && p.scroll > 0 {
+                p.scroll -= 1;
+            } else if at.1 > g.list.bottom() - 8.0 {
+                p.scroll += 1;
+                p.clamp_scroll();
+            }
+            if moved {
+                let cur = p.scroll as f32 + ((at.1.clamp(g.list.y, g.list.bottom() - 1.0) - g.list.y) / g.row_h.max(1.0));
+                let (a, c) = (anchor.floor() as usize, cur.max(0.0).floor() as usize);
+                let base = self.band.as_ref().map(|b| b.base.clone()).unwrap_or_default();
+                let p = &mut self.panels[side];
+                if a.min(c) < p.view.len() {
+                    p.select_band(&base, a, c);
+                } else {
+                    p.sel = base;
+                }
+            }
+            return;
+        }
         if let Some(d) = self.drag.as_mut() {
             if !d.moved && ((at.0 - d.start.0).powi(2) + (at.1 - d.start.1).powi(2)).sqrt() > 6.0 && !matches!(self.panels[d.side].loc, Loc::Drives) {
                 d.moved = true;
@@ -1157,6 +1400,24 @@ impl View for Ui {
 
     fn release(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
         self.drag_at = at;
+        if let Some(b) = self.band.take() {
+            // Satırın boş yerine tek tıklama: o satır seçilir (Gezgin gibi).
+            if !b.moved {
+                if let Some(r) = b.row {
+                    let (ctrl, shift) = (view::ctrl(), view::shift());
+                    self.panels[b.side].click_row(r, ctrl, shift);
+                    let dbl = unsafe { GetDoubleClickTime() } as u128;
+                    let double = self.last_click.as_ref().is_some_and(|&(s, rr, t)| s == b.side && rr == r && t.elapsed().as_millis() <= dbl);
+                    if double && !ctrl && !shift {
+                        self.last_click = None;
+                        self.open_current(b.side);
+                    } else {
+                        self.last_click = Some((b.side, r, Instant::now()));
+                    }
+                }
+            }
+            return;
+        }
         let target = self.drop_target();
         let Some(d) = self.drag.take() else { return };
         if !d.moved {
@@ -1164,8 +1425,8 @@ impl View for Ui {
             let p = &mut self.panels[d.side];
             if !ctrl && !shift {
                 p.click_row(d.pos, false, false);
-            } else if ctrl && p.view.get(d.pos).is_some_and(|&i| p.is_selected(i)) && p.sel.len() > 1 {
-                // Seçiliydi; Ctrl ile tıklama çıkarır (press'te dokunulmadı).
+            } else if ctrl && d.was_sel {
+                // Seçiliydi: Ctrl ile tıklama seçimden çıkarır.
                 p.click_row(d.pos, true, false);
             }
             let dbl = unsafe { GetDoubleClickTime() } as u128;
@@ -1178,21 +1439,51 @@ impl View for Ui {
             }
             return;
         }
+        if alt() {
+            self.drag = Some(d);
+            let folder = self.drag_folder();
+            let side = self.drag.take().map_or(0, |d| d.side);
+            match folder {
+                Some(loc) => self.open_beside(side, loc),
+                None => self.say(vec![t!("Yan yana açmak için bir klasör sürükleyin.", "Drag a folder to open it side by side.").into()], false),
+            }
+            return;
+        }
         let Some((side, row)) = target else { return };
         let Some(to) = self.target_of(side, row) else { return };
         let src = &self.panels[d.side];
         let items = src.picked();
+        // Ctrl: kopyala; Shift ya da tuşsuz: taşı (kes).
         let mv = !view::ctrl();
         self.later(Op::Transfer { items, src: src.loc.clone(), ro: src.unpacked.is_some(), to, mv });
     }
 
     fn wheel(&mut self, delta: f32, at: (f32, f32), _ctx: &mut Ctx) {
+        if self.side_rect.contains(at) {
+            self.side_scroll = (self.side_scroll - delta * 48.0).max(0.0);
+            return;
+        }
         if let Some(s) = self.panel_at(at) {
             let p = &mut self.panels[s];
             let n = (-delta * 3.0).round() as isize;
             p.scroll = (p.scroll as isize + n).max(0) as usize;
             p.clamp_scroll();
         }
+    }
+
+    fn side_button(&mut self, forward: bool, at: (f32, f32), _ctx: &mut Ctx) -> bool {
+        if self.modal.is_some() || self.drag.is_some() {
+            return true;
+        }
+        // İmlecin altındaki panel (yoksa etkin panel) geri/ileri gider.
+        let side = self.panel_at(at).unwrap_or(self.side);
+        self.side = side;
+        if forward {
+            self.forward(side);
+        } else {
+            self.back(side);
+        }
+        true
     }
 
     fn char(&mut self, c: char, _ctx: &mut Ctx) {
@@ -1259,6 +1550,10 @@ impl View for Ui {
                 true
             }
             Focus::Panel => {
+                if vk == 0x12 {
+                    // Alt tek başına menü kipine geçmesin (Alt+sürükle için).
+                    return true;
+                }
                 if vk == ESC {
                     if self.panel().filter.is_empty() && self.panel().sel.is_empty() {
                         if let Some(j) = &self.job {
@@ -1294,6 +1589,9 @@ impl View for Ui {
             }
         }
         self.ticks = self.ticks.wrapping_add(1);
+        if self.ticks.is_multiple_of(40) {
+            self.scan_drives();
+        }
         if self.ticks.is_multiple_of(4) {
             self.watch();
         }
@@ -1311,6 +1609,7 @@ impl View for Ui {
         self.mail.hwnd = hwnd.0 as isize;
         self.load(0);
         self.load(1);
+        self.scan_drives();
     }
 
     fn closing(&mut self) -> bool {
@@ -1338,7 +1637,7 @@ impl Ui {
         let (ctrl, shift) = (view::ctrl(), view::shift());
         let rows = self.panels[self.side].rows.max(1) as isize;
         match vk {
-            0x09 => {
+            0x09 if self.split => {
                 self.side = 1 - self.side;
             }
             0x0D => self.open_current(self.side),
@@ -1362,6 +1661,14 @@ impl Ui {
             0x22 => self.panel().step(rows - 1, shift),
             0x24 => self.panel().step(-1_000_000, shift),
             0x23 => self.panel().step(1_000_000, shift),
+            0x25 if alt() => {
+                let s = self.side;
+                self.back(s);
+            }
+            0x27 if alt() => {
+                let s = self.side;
+                self.forward(s);
+            }
             0x25 if !ctrl => {
                 let s = self.side;
                 self.up(s);
@@ -1373,8 +1680,13 @@ impl Ui {
             }
             0x2D => self.panel().toggle_current(),
             0x71 => self.rename(),
+            0x74 | 0x75 if !self.split => {
+                self.set_split(true);
+                self.say(vec![t!("Hedef panel açıldı: sağda hedefe gidip yeniden F5/F6.", "Target panel opened: go to the target on the right, then F5/F6 again.").into()], false);
+            }
             0x74 => self.transfer_to_other(false),
             0x75 => self.transfer_to_other(true),
+            0x44 if ctrl => self.click(A::Split, &mut Ctx { hwnd: self.hwnd, close: false }),
             0x76 => self.new_dir(),
             0x2E => self.delete(shift),
             0x41 if ctrl => self.panel().select_all(),
@@ -1423,6 +1735,11 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
     let ui = Ui {
         panels: [left, right],
         side: 0,
+        split: saved.split || args.len() >= 2,
+        pins: saved.pins.clone(),
+        drives: Vec::new(),
+        side_rect: R::default(),
+        side_scroll: 0.0,
         focus: Focus::Panel,
         search: Field::default(),
         scope: 0,
@@ -1433,6 +1750,7 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         modal: None,
         toast: None,
         drag: None,
+        band: None,
         drag_at: (0.0, 0.0),
         last_click: None,
         geo: [Geo::default(); 2],

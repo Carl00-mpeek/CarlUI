@@ -39,6 +39,8 @@ pub struct Entry {
     pub free: u64,
     /// Yalnızca sürücülerde: türü (3 sabit, 2 çıkarılabilir, 4 ağ, 5 CD).
     pub drive: u32,
+    /// Aramada: ad değil, dosyanın içeriği eşleşti.
+    pub inside: bool,
 }
 
 impl Entry {
@@ -511,6 +513,20 @@ pub fn properties(path: &Path) {
 pub fn bad_name(s: &str) -> bool {
     let t = s.trim();
     t.is_empty() || t == "." || t == ".." || t.chars().any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
+}
+
+/// Klasörü her zaman Windows Gezgini'nde açar (Carl varsayılan olsa bile).
+pub fn explore(path: &Path) {
+    let arg = HSTRING::from(format!("\"{}\"", path.display()));
+    unsafe {
+        ShellExecuteW(HWND::default(), w!("open"), w!("explorer.exe"), &arg, PCWSTR::null(), windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+    }
+}
+
+/// İki yol aynı klasörü mü gösteriyor (büyük/küçük harf, sondaki ayraç önemsiz).
+pub fn same(a: &Path, b: &Path) -> bool {
+    let n = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
+    n(a) == n(b)
 }
 
 #[cfg(test)]

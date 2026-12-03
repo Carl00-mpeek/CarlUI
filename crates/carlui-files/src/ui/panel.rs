@@ -52,6 +52,8 @@ pub struct Panel {
     pub sort: (u8, bool),
     pub filter: String,
     pub back: Vec<Loc>,
+    /// İleri geçmişi (geri gidilince dolar, yeni gezintide boşalır).
+    pub fwd: Vec<Loc>,
     pub loading: bool,
     pub error: Option<String>,
     /// Yükleme kuşağı: eski yanıtlar yok sayılır.
@@ -62,6 +64,8 @@ pub struct Panel {
     pub stamp: u64,
     /// Yeniden yüklenince seçilecek adlar.
     pub keep: Vec<String>,
+    /// Görünen satırlarda adın bittiği yer (listeye göre x; çizimde ölçülür).
+    pub name_end: Vec<f32>,
     pub search_done: bool,
 }
 
@@ -140,6 +144,7 @@ impl Panel {
             sort: (0, false),
             filter: String::new(),
             back: Vec::new(),
+            fwd: Vec::new(),
             loading: false,
             error: None,
             gen: 0,
@@ -147,6 +152,7 @@ impl Panel {
             unpacked: None,
             stamp: 0,
             keep: Vec::new(),
+            name_end: Vec::new(),
             search_done: true,
         }
     }
@@ -154,6 +160,7 @@ impl Panel {
     /// Yeni yere geçer (geri geçmişine eklenir); içerik `Ui` tarafından yüklenir.
     pub fn go(&mut self, loc: Loc) {
         if loc != self.loc {
+            self.fwd.clear();
             let old = std::mem::replace(&mut self.loc, loc);
             if !matches!(old, Loc::Search(..)) {
                 self.back.push(old);
@@ -338,13 +345,6 @@ impl Panel {
         if shift {
             self.select_range(self.anchor.min(self.view.len() - 1), pos);
         } else if ctrl {
-            if self.sel.is_empty() {
-                if let Some(&c) = self.view.get(self.cursor) {
-                    if c != i {
-                        self.sel.insert(c);
-                    }
-                }
-            }
             if !self.sel.remove(&i) {
                 self.sel.insert(i);
             }
@@ -365,6 +365,18 @@ impl Panel {
         }
         self.step(1, false);
         // `step` seçimi temizler; Insert ile seçim korunmalı.
+    }
+
+    /// Fareyle çizilen çerçeve: `base` (Ctrl ile korunan seçim) ile
+    /// `a..=b` satırları.
+    pub fn select_band(&mut self, base: &HashSet<usize>, a: usize, b: usize) {
+        let (lo, hi) = (a.min(b), a.max(b));
+        self.sel = base.clone();
+        if let Some(rows) = self.view.get(lo..=hi.min(self.view.len().saturating_sub(1))) {
+            self.sel.extend(rows.iter().copied());
+        }
+        self.cursor = b.min(self.view.len().saturating_sub(1));
+        self.anchor = a.min(self.view.len().saturating_sub(1));
     }
 
     pub fn select_all(&mut self) {
