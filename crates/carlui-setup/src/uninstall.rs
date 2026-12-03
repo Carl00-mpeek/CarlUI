@@ -103,6 +103,8 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
         }
     }
     photos::unregister();
+    // Klasörler Carl Dosyalar'a yönlendirildiyse Gezgin'e geri ver.
+    carlui_core::folders::set_default(std::path::Path::new(""), false);
     office::unregister();
     shell::reg_delete_key(shell::UNINSTALL_KEY);
 

@@ -517,9 +517,11 @@ pub fn bad_name(s: &str) -> bool {
 
 /// Klasörü her zaman Windows Gezgini'nde açar (Carl varsayılan olsa bile).
 pub fn explore(path: &Path) {
-    let arg = HSTRING::from(format!("\"{}\"", path.display()));
+    // "explore" fiili: klasörler Carl Dosyalar'a yönlendirilmiş olsa da
+    // Gezgin açılır (varsayılan fiil kullanılsaydı kendimize dönerdik).
+    let arg = HSTRING::from(path.as_os_str());
     unsafe {
-        ShellExecuteW(HWND::default(), w!("open"), w!("explorer.exe"), &arg, PCWSTR::null(), windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+        ShellExecuteW(HWND::default(), w!("explore"), &arg, PCWSTR::null(), PCWSTR::null(), windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
     }
 }
 

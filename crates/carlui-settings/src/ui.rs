@@ -345,6 +345,12 @@ impl Flow {
         self.pending.push(Pending { label: label.to_string(), info: info.to_string(), sub: sub.to_string(), color, on, act: edit(f) });
     }
 
+    /// `toggle` gibi; ama tıklama ayarı değil verilen eylemi çalıştırır
+    /// (durumu Config dışında tutulan ayarlar için).
+    pub fn toggle_act(&mut self, _p: &mut P, label: &str, info: &str, on: bool, act: Act) {
+        self.pending.push(Pending { label: label.to_string(), info: info.to_string(), sub: String::new(), color: None, on, act });
+    }
+
     /// Sayısal ayar: `min..max`, `step` adımla; `fmt` değerin yazısı.
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, p: &mut P, label: &str, info: &str, value: f32, min: f32, max: f32, step: f32, fmt: impl Fn(f32) -> String, set: impl Fn(&mut Config, f32) + 'static) {

@@ -35,6 +35,18 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     );
 
     f.section(p, t!("Dosyalar", "Files"));
+    if carlui_core::paths::sibling_exe("carlui-files.exe").exists() {
+        f.toggle_act(
+            p,
+            t!("Klasörleri Carl Dosyalar'da aç", "Open folders in Carl Files"),
+            t!(
+                "Klasörlere ve sürücülere çift tıklayınca Gezgin yerine Carl Dosyalar açılır. Yalnız bu kullanıcı için geçerlidir; kapatınca Gezgin eski hâline döner. Carl Dosyalar'daki “Gezgin'de aç” her zaman Gezgin'i açar.",
+                "Double-clicking folders and drives opens Carl Files instead of Explorer. Applies to this user only; turning it off restores Explorer. “Open in Explorer” inside Carl Files always opens Explorer."
+            ),
+            carlui_core::folders::is_default(),
+            Act::FilesDefault,
+        );
+    }
     f.toggle_sub(
         p,
         t!("Toplu yeniden adlandırma", "Batch rename"),
