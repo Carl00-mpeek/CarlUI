@@ -169,15 +169,7 @@ pub fn sha256(data: &[u8]) -> String {
 }
 
 pub fn download(url: &str) -> Option<Vec<u8>> {
-    download_as(url, "CarlUI")
-}
-
-/// Belirtilen User-Agent ile indirir (Microsoft sembol sunucusu kendi
-/// istemci adını bekler).
-pub fn download_as(url: &str, user_agent: &str) -> Option<Vec<u8>> {
-    let c = HttpClient::new().ok()?;
-    c.DefaultRequestHeaders().ok()?.UserAgent().ok()?.TryParseAdd(&HSTRING::from(user_agent)).ok()?;
-    let buf = c.GetBufferAsync(&Uri::CreateUri(&HSTRING::from(url)).ok()?).ok()?.get().ok()?;
+    let buf = client()?.GetBufferAsync(&Uri::CreateUri(&HSTRING::from(url)).ok()?).ok()?.get().ok()?;
     let n = buf.Length().ok()? as usize;
     let reader = DataReader::FromBuffer(&buf).ok()?;
     let mut out = vec![0u8; n];

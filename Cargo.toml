@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/carlui-dock", "crates/carlui-tray", "crates/carlui-island", "crates/carlui-launcher", "crates/carlui-clip", "crates/carlui-sys", "crates/carlui-sensors", "crates/carlui-taskmgr", "crates/carlui-convert", "crates/carlui-settings", "crates/carlui-start", "crates/carlui-setup", "crates/carlui-vault",
-    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-dwm", "crates/carlui-files"]
+    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files"]
 
 [workspace.package]
 version = "1.5.2"
@@ -66,8 +66,6 @@ features = [
     "Win32_Graphics_DirectWrite",
     "Win32_System_SystemInformation",
     "Win32_System_Diagnostics_ToolHelp",
-    "Win32_System_Diagnostics_Debug",
-    "Win32_System_RemoteDesktop",
     "Win32_System_DataExchange",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",

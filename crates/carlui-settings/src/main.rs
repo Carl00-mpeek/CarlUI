@@ -334,8 +334,6 @@ impl App {
                 7 => self.input = Some(input::Input::new(input::Form::ClipApp)),
                 8 => self.input = Some(input::Input::new(input::Form::ExpandApp)),
                 11 => self.input = Some(input::Input::new(input::Form::GameApp)),
-                12 => self.input = Some(input::Input::new(input::Form::CornerSkip)),
-                13 => self.input = Some(input::Input::new(input::Form::CornerApp)),
                 9 => {
                     let mut i = input::Input::new(input::Form::ShotName);
                     i.name = self.cfg.shots.name.clone();
