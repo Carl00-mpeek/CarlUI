@@ -373,6 +373,24 @@ pub fn run(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)) -> 
     run_side(owner, rows, accent, at, 0)
 }
 
+/// Windows bağlam menüsü gibi açar: sol üst köşe `at` noktasında, sağa ve
+/// aşağı doğru. Çalışma alanının sağına/altına sığmazsa sola/yukarı döner.
+pub fn run_popup(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)) -> Option<usize> {
+    run_side(owner, rows, accent, at, POPUP)
+}
+
+const POPUP: i32 = 2;
+
+/// Windows bağlam menüsü konumu: `at` sol üst köşe; sığmayan yönde çevrilir,
+/// yine de `area` dışına taşmaz.
+fn popup_origin(at: (i32, i32), size: (i32, i32), area: RECT) -> (i32, i32) {
+    let flip = |p: i32, len: i32, lo: i32, hi: i32| {
+        let p = if p + len > hi && p - len >= lo { p - len } else { p };
+        p.min(hi - len).max(lo)
+    };
+    (flip(at.0, size.0, area.left, area.right), flip(at.1, size.1, area.top, area.bottom))
+}
+
 /// `run` gibi; `side` 0: noktanın üstünde ortalı, 1: noktanın sağında,
 /// -1: noktanın solunda (dikeyde ortalı) — yan dock için.
 pub fn run_side(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), side: i32) -> Option<usize> {
@@ -408,6 +426,7 @@ pub fn run_side(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)
     }
     let mr = mi.rcMonitor;
     let (x, y) = match side {
+        POPUP => popup_origin(at, (pw, ph), mi.rcWork),
         0 => ((at.0 - pw / 2).clamp(mr.left + 4, mr.right - pw - 4), (at.1 - ph).max(mr.top + 4)),
         s => {
             let x = if s > 0 { at.0 } else { at.0 - pw };
@@ -445,4 +464,27 @@ pub fn run_side(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)
         let _ = DestroyWindow(hwnd);
     }
     STATE.with(|s| s.borrow_mut().take()).and_then(|s| s.result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: RECT = RECT { left: 1920, top: 0, right: 3840, bottom: 1040 };
+
+    #[test]
+    fn popup_opens_down_right() {
+        assert_eq!(popup_origin((2000, 100), (240, 300), AREA), (2000, 100));
+    }
+
+    #[test]
+    fn popup_flips_at_right_and_bottom_edges() {
+        assert_eq!(popup_origin((3800, 1000), (240, 300), AREA), (3560, 700));
+    }
+
+    #[test]
+    fn popup_stays_inside_when_too_big() {
+        assert_eq!(popup_origin((1950, 50), (240, 1200), AREA), (1950, 0));
+        assert_eq!(popup_origin((3700, 500), (240, 600), AREA), (3460, 440));
+    }
 }

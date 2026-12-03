@@ -609,7 +609,7 @@ impl Ui {
             Row::Sep,
             item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
         ];
-        match glassmenu::run(self.hwnd, rows, None, cursor()) {
+        match glassmenu::run_popup(self.hwnd, rows, None, cursor()) {
             Some(1) => Some(Clash::Overwrite),
             Some(2) => Some(Clash::Skip),
             Some(3) => Some(Clash::KeepBoth),
@@ -637,7 +637,7 @@ impl Ui {
                 item(1, t!("Kalıcı olarak sil", "Delete permanently"), '\u{E74D}'),
                 item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
             ];
-            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+            if glassmenu::run_popup(self.hwnd, rows, None, cursor()) != Some(1) {
                 return;
             }
         }
@@ -702,7 +702,7 @@ impl Ui {
                 t!(format!("“{}” arşivden gelen bir program ya da betik. Kaynağına güveniyor musunuz?", e.name), format!("“{}” is a program or script from an archive. Do you trust its source?", e.name))
             };
             let rows = vec![Row::Header(head), item(0, t!("Açma", "Don't open"), '\u{E711}'), item(1, t!("Yine de aç", "Open anyway"), '\u{E7BA}')];
-            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+            if glassmenu::run_popup(self.hwnd, rows, None, cursor()) != Some(1) {
                 return;
             }
         }
@@ -821,7 +821,7 @@ impl Ui {
         while matches!(rows.last(), Some(Row::Sep)) {
             rows.pop();
         }
-        let Some(id) = glassmenu::run(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
         let path_of = |e: &Entry| e.path.clone();
         match id {
             1 => {
@@ -1131,7 +1131,7 @@ impl Ui {
             }
             rows.push(item(5, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
         }
-        let Some(id) = glassmenu::run(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
         match id {
             1 => self.click(A::Nav(loc), &mut Ctx { hwnd: self.hwnd, close: false }),
             2 => {
@@ -1634,7 +1634,7 @@ impl View for Ui {
                 item(1, t!("Durdur ve kapat", "Stop and close"), '\u{E711}'),
                 item(0, t!("Bekle", "Keep running"), '\u{E768}'),
             ];
-            if glassmenu::run(self.hwnd, rows, None, cursor()) != Some(1) {
+            if glassmenu::run_popup(self.hwnd, rows, None, cursor()) != Some(1) {
                 return false;
             }
             j.prog.cancel.store(true, Ordering::Relaxed);
