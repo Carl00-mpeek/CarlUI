@@ -12,7 +12,7 @@
 //! Görev Yöneticisi'nde grubu "Görevi sonlandır" ile kapatmak bu pencereye
 //! WM_CLOSE gönderir; o da CarlUI'yi düzgünce kapatır (görev çubuğu geri gelir).
 
-use carlui_core::{t, warn};
+use carlui_core::warn;
 use windows::{
     core::*,
     Win32::{
@@ -50,8 +50,11 @@ pub fn create(host: HWND) {
     unsafe {
         let Ok(inst) = GetModuleHandleW(None) else { return };
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() });
-        let title = HSTRING::from(t!("CarlUI Bileşenleri", "CarlUI Components"));
-        let hwnd = match CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, CLASS, &title, WS_POPUP, -32000, -32000, 1, 1, None, None, inst, None) {
+        // Grup başlığı exe açıklamasından ("CarlUI Bileşenleri") gelir; bu
+        // başlık grubun içindeki ana süreç satırının adıdır. Koruyucu süreç
+        // (carlui.exe --guard) penceresiz olduğundan açıklamayla listelenir.
+        let title = w!("CarlUI");
+        let hwnd = match CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, CLASS, title, WS_POPUP, -32000, -32000, 1, 1, None, None, inst, None) {
             Ok(h) => h,
             Err(e) => {
                 warn!("görev yöneticisi penceresi oluşturulamadı: {e}");
