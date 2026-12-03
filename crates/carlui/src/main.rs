@@ -22,6 +22,7 @@ mod hotkey;
 mod layouts;
 mod pointer;
 mod shake;
+mod presence;
 mod supervisor;
 mod taskbar;
 mod wallpaper;
@@ -638,6 +639,8 @@ fn run() -> Result<()> {
             None,
         )?;
         let host_raw = hwnd.0 as isize;
+        // Görev Yöneticisi modülleri "CarlUI Bileşenleri" altında gruplasın.
+        presence::create(hwnd);
 
         // `carlui.exe --quit` ve kaldırıcı bu olayı tetikleyerek düzgün kapanış ister.
         let quit_ev = CreateEventW(None, false, false, QUIT_EVENT)?.0 as isize;
