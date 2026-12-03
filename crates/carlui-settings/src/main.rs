@@ -74,6 +74,8 @@ pub enum Act {
     Tool(&'static str),
     /// Klasörleri Gezgin yerine Carl Dosyalar'da aç (kayıt defteri, aç/kapat).
     FilesDefault,
+    /// Arşivleri (zip, rar, 7z…) Carl Dosyalar'da aç (kayıt defteri, aç/kapat).
+    ArchivesDefault,
     /// Alan kaydı videolarının klasörünü Gezgin'de aç.
     RecordFolder,
     /// Ses stüdyosunu (`carlui-convert --studio`) aç.
@@ -313,6 +315,10 @@ impl App {
             Act::FilesDefault => {
                 let on = !carlui_core::folders::is_default();
                 carlui_core::folders::set_default(&carlui_core::paths::sibling_exe("carlui-files.exe"), on);
+            }
+            Act::ArchivesDefault => {
+                let on = !carlui_core::folders::archives_default();
+                carlui_core::folders::set_archives(&carlui_core::paths::sibling_exe("carlui-files.exe"), on);
             }
             Act::Tool(arg) => unsafe {
                 ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(carlui_core::paths::sibling_exe("carlui-tools.exe").as_os_str()), &HSTRING::from(arg), PCWSTR::null(), SW_SHOWNORMAL);

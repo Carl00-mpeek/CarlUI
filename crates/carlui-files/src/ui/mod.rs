@@ -5,6 +5,7 @@
 
 mod draw;
 mod icons;
+pub use icons::is_image;
 mod panel;
 
 use crate::{
@@ -56,6 +57,8 @@ pub enum A {
     Hidden,
     Swap,
     Split,
+    /// Önizleme panelini aç/kapat.
+    Preview,
     Back(usize),
     Fwd(usize),
     /// Sol menü: etkin panelde aç.
@@ -206,6 +209,8 @@ struct Saved {
     split: bool,
     #[serde(default)]
     pins: Vec<PathBuf>,
+    #[serde(default)]
+    preview: bool,
 }
 
 fn saved_file() -> PathBuf {
@@ -217,6 +222,8 @@ pub struct Ui {
     pub side: usize,
     /// Yan yana iki panel mi (varsayılan tek panel).
     pub split: bool,
+    /// Sağda seçili öğenin önizleme paneli (tek panelde).
+    pub preview: bool,
     /// Hızlı erişime sabitlenen klasörler (sol menü).
     pub pins: Vec<PathBuf>,
     /// Sol menüdeki sürücüler.
@@ -243,6 +250,10 @@ pub struct Ui {
     clip: Option<Clip>,
     mail: Mail,
     pub icons: Icons,
+    /// Fare üstündeki küçük resim (yol, zaman, satırdaki yeri): büyütülerek gösterilir.
+    pub hover_thumb: Option<(PathBuf, u64, R)>,
+    /// Farenin aynı küçük resimde beklemeye başladığı an.
+    pub hover_since: Option<(PathBuf, Instant)>,
     hwnd: HWND,
     ticks: u32,
 }
@@ -1160,7 +1171,7 @@ impl Ui {
             Loc::Zip(f, _) => f.parent().map(Path::to_path_buf),
             _ => None,
         };
-        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone() };
+        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone(), preview: self.preview };
         if let Ok(j) = serde_json::to_string_pretty(&s) {
             let _ = std::fs::write(saved_file(), j);
         }
@@ -1220,6 +1231,10 @@ impl View for Ui {
                 }
             }
             A::Split => self.set_split(!self.split),
+            A::Preview => {
+                self.preview = !self.preview;
+                self.save();
+            }
             A::Fwd(s) => {
                 self.side = s;
                 self.forward(s);
@@ -1687,6 +1702,7 @@ impl Ui {
             0x74 => self.transfer_to_other(false),
             0x75 => self.transfer_to_other(true),
             0x44 if ctrl => self.click(A::Split, &mut Ctx { hwnd: self.hwnd, close: false }),
+            0x50 if alt() => self.click(A::Preview, &mut Ctx { hwnd: self.hwnd, close: false }),
             0x76 => self.new_dir(),
             0x2E => self.delete(shift),
             0x41 if ctrl => self.panel().select_all(),
@@ -1736,6 +1752,7 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         panels: [left, right],
         side: 0,
         split: saved.split || args.len() >= 2,
+        preview: saved.preview,
         pins: saved.pins.clone(),
         drives: Vec::new(),
         side_rect: R::default(),
@@ -1759,6 +1776,8 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         clip: None,
         mail: Mail { queue: Arc::new(Mutex::new(Vec::new())), hwnd: 0 },
         icons: Icons::new()?,
+        hover_thumb: None,
+        hover_since: None,
         hwnd: HWND::default(),
         ticks: 0,
     };

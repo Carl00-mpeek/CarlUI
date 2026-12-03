@@ -488,10 +488,37 @@ pub fn delete(paths: &[PathBuf], permanent: bool) -> Report {
     rep
 }
 
+/// Dosyayı varsayılan uygulamasıyla açar. Windows'ta türün uygulaması yoksa
+/// ya da kayıtlı uygulama kaldırılmışsa (ör. silinmiş Fotoğraflar): resimler
+/// CarlUI Fotoğraflar'da, ötekiler "Birlikte aç" penceresiyle açılır.
 pub fn open(path: &Path) {
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let file = HSTRING::from(path.as_os_str());
     unsafe {
-        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(path.as_os_str()), PCWSTR::null(), PCWSTR::null(), windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+        // Varsayılan fiil (açık değilse ilk fiil) kullanılır.
+        if ShellExecuteW(HWND::default(), PCWSTR::null(), &file, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32 {
+            return;
+        }
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let photos = carlui_core::paths::sibling_exe("carlui-photos.exe");
+        if crate::ui::is_image(&ext) && photos.exists() {
+            let arg = HSTRING::from(format!("\"{}\"", path.display()));
+            if ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(photos.as_os_str()), &arg, PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32 {
+                return;
+            }
+        }
     }
+    // Hiçbir uygulama bağlı değil (ör. Fotoğraflar kaldırılmış): Windows'un
+    // "Birlikte aç" penceresi. Pencere kapanana dek beklediği için ayrı iş parçacığında.
+    let file = path.as_os_str().to_owned();
+    std::thread::spawn(move || {
+        use windows::Win32::UI::Shell::{SHOpenWithDialog, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO};
+        let file = HSTRING::from(file);
+        let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC };
+        unsafe {
+            let _ = SHOpenWithDialog(HWND::default(), &info);
+        }
+    });
 }
 
 pub fn reveal(path: &Path) {

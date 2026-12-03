@@ -43,8 +43,28 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
                 "Klasörlere ve sürücülere çift tıklayınca Gezgin yerine Carl Dosyalar açılır. Yalnız bu kullanıcı için geçerlidir; kapatınca Gezgin eski hâline döner. Carl Dosyalar'daki “Gezgin'de aç” her zaman Gezgin'i açar.",
                 "Double-clicking folders and drives opens Carl Files instead of Explorer. Applies to this user only; turning it off restores Explorer. “Open in Explorer” inside Carl Files always opens Explorer."
             ),
+            "",
             carlui_core::folders::is_default(),
             Act::FilesDefault,
+        );
+        let on = carlui_core::folders::archives_default();
+        let blocked = if on { carlui_core::folders::archives_blocked() } else { Vec::new() };
+        let sub = if blocked.is_empty() {
+            String::new()
+        } else {
+            let list = blocked.join(", ");
+            t!(format!("{list} için Windows'ta başka bir uygulama seçili; Varsayılan uygulamalar'dan değiştirin."), format!("Another app is chosen in Windows for {list}; change it in Default apps."))
+        };
+        f.toggle_act(
+            p,
+            t!("Arşivleri Carl Dosyalar'da aç", "Open archives in Carl Files"),
+            t!(
+                "ZIP, RAR, 7z, TAR, GZ, BZ2 ve XZ dosyalarına çift tıklayınca Carl Dosyalar içlerini açar. Dosya simgeleri Windows'taki gibi kalır. Kapatınca önceki uygulama geri gelir.",
+                "Double-clicking ZIP, RAR, 7z, TAR, GZ, BZ2 and XZ files opens them in Carl Files. File icons stay as in Windows. Turning it off restores the previous app."
+            ),
+            &sub,
+            on,
+            Act::ArchivesDefault,
         );
     }
     f.toggle_sub(

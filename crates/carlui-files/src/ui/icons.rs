@@ -5,11 +5,18 @@
 //! bitmap'ler çizim hedefine bağlı olduğundan hedef değişince önbellek boşalır.
 
 use crate::fsx::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use windows::{
     core::*,
     Win32::{
-        Graphics::{Direct2D::*, Imaging::*},
+        Foundation::GENERIC_READ,
+        Graphics::{
+            Direct2D::{Common::*, *},
+            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Imaging::*,
+        },
         Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES},
         System::Com::*,
         UI::{Shell::*, WindowsAndMessaging::DestroyIcon},
@@ -23,6 +30,7 @@ pub struct Icons {
     budget: u32,
     pub missed: bool,
     rt: usize,
+    thumbs: Thumbs,
 }
 
 fn own_icon(ext: &str) -> bool {
@@ -31,7 +39,7 @@ fn own_icon(ext: &str) -> bool {
 
 impl Icons {
     pub fn new() -> Result<Self> {
-        Ok(Self { wic: unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? }, cache: HashMap::new(), drives: HashMap::new(), budget: 0, missed: false, rt: 0 })
+        Ok(Self { wic: unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? }, cache: HashMap::new(), drives: HashMap::new(), budget: 0, missed: false, rt: 0, thumbs: Thumbs::new() })
     }
 
     pub fn frame(&mut self, rt: &ID2D1RenderTarget, n: u32) {
@@ -39,9 +47,15 @@ impl Icons {
         if raw != self.rt {
             self.rt = raw;
             self.cache.clear();
+            self.thumbs.reset();
         }
         self.budget = n;
         self.missed = false;
+    }
+
+    /// Resim dosyasının küçük resmi (en uzun kenar `px`) ve resmin asıl boyutu.
+    pub fn thumb(&mut self, rt: &ID2D1RenderTarget, path: &Path, mtime: u64, px: u32) -> Option<(ID2D1Bitmap, (u32, u32))> {
+        self.thumbs.get(rt, path, mtime, px, &mut self.missed)
     }
 
     fn drive_type(&mut self, path: &str) -> u32 {
@@ -92,5 +106,130 @@ impl Icons {
         };
         self.cache.insert(key, bmp.clone());
         bmp
+    }
+}
+
+// ---------------------------------------------------------------- küçük resimler
+
+/// WIC'in (kurulu kodeklerle) çözebildiği resim türleri. Önizleme, dosyayı
+/// hangi uygulama açarsa açsın doğrudan dosyadan çıkarılır.
+pub fn is_image(ext: &str) -> bool {
+    matches!(ext, "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "bmp" | "dib" | "gif" | "tif" | "tiff" | "ico" | "webp" | "heic" | "heif" | "avif" | "jxr" | "wdp" | "hdp" | "dds" | "jxl")
+}
+
+/// Çözülmüş küçük resim: önceden çarpılmış BGRA ve resmin asıl boyutu.
+struct Pixels {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+    full: (u32, u32),
+}
+
+type Job = (String, PathBuf, u32);
+
+/// Arka planda çözen iş parçacığı. En son istenen önce çözülür (kaydırınca
+/// eski istekler beklemesin); kuyruk sınırlıdır.
+pub struct Thumbs {
+    queue: Arc<(Mutex<Vec<Job>>, Condvar)>,
+    done: Arc<Mutex<Vec<(String, Option<Pixels>)>>>,
+    raw: HashMap<String, Option<Pixels>>,
+    wanted: HashSet<String>,
+    bitmaps: HashMap<String, Option<(ID2D1Bitmap, (u32, u32))>>,
+}
+
+impl Thumbs {
+    pub fn new() -> Self {
+        let queue: Arc<(Mutex<Vec<Job>>, Condvar)> = Arc::default();
+        let done: Arc<Mutex<Vec<(String, Option<Pixels>)>>> = Arc::default();
+        let (q, d) = (queue.clone(), done.clone());
+        std::thread::spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let Ok(wic) = CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) else { return };
+            loop {
+                let job = {
+                    let mut v = q.0.lock().unwrap_or_else(|e| e.into_inner());
+                    while v.is_empty() {
+                        v = q.1.wait(v).unwrap_or_else(|e| e.into_inner());
+                    }
+                    v.pop()
+                };
+                let Some((key, path, px)) = job else { continue };
+                let px = decode(&wic, &path, px);
+                d.lock().unwrap_or_else(|e| e.into_inner()).push((key, px));
+            }
+        });
+        Self { queue, done, raw: HashMap::new(), wanted: HashSet::new(), bitmaps: HashMap::new() }
+    }
+
+    /// Çizim hedefi değişti: bitmap'ler yeniden yapılır (pikseller kalır).
+    pub fn reset(&mut self) {
+        self.bitmaps.clear();
+    }
+
+    /// Hazırsa küçük resim ve resmin asıl boyutu. Hazır değilse istenir;
+    /// `pending` true olur (çizim sürsün diye).
+    pub fn get(&mut self, rt: &ID2D1RenderTarget, path: &Path, mtime: u64, px: u32, pending: &mut bool) -> Option<(ID2D1Bitmap, (u32, u32))> {
+        let key = format!("{px}|{mtime}|{}", path.to_string_lossy().to_lowercase());
+        if let Some(b) = self.bitmaps.get(&key) {
+            return b.clone();
+        }
+        let fresh: Vec<_> = std::mem::take(&mut *self.done.lock().unwrap_or_else(|e| e.into_inner()));
+        for (k, v) in fresh {
+            self.wanted.remove(&k);
+            self.raw.insert(k, v);
+        }
+        if self.raw.len() > 3000 {
+            self.raw.clear();
+            self.bitmaps.clear();
+        }
+        match self.raw.get(&key) {
+            Some(Some(px)) => {
+                let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+                let b = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: px.w, height: px.h }, Some(px.data.as_ptr() as _), px.w * 4, &props) }.ok().map(|b| (b, px.full));
+                self.bitmaps.insert(key, b.clone());
+                b
+            }
+            Some(None) => {
+                self.bitmaps.insert(key, None);
+                None
+            }
+            None => {
+                if self.wanted.insert(key.clone()) {
+                    let mut v = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+                    if v.len() >= 200 {
+                        if let Some((k, ..)) = v.first().cloned() {
+                            self.wanted.remove(&k);
+                        }
+                        v.remove(0);
+                    }
+                    v.push((key, path.to_path_buf(), px));
+                    self.queue.1.notify_one();
+                }
+                *pending = true;
+                None
+            }
+        }
+    }
+}
+
+/// Resmi en uzun kenarı `max` piksel olacak biçimde çözer.
+fn decode(wic: &IWICImagingFactory, path: &Path, max: u32) -> Option<Pixels> {
+    unsafe {
+        let dec = wic.CreateDecoderFromFilename(&HSTRING::from(path.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = dec.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let s = (max as f32 / w.max(h) as f32).min(1.0);
+        let (tw, th) = (((w as f32 * s).round() as u32).max(1), ((h as f32 * s).round() as u32).max(1));
+        let scaler = wic.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&frame, tw, th, WICBitmapInterpolationModeFant).ok()?;
+        let conv = wic.CreateFormatConverter().ok()?;
+        conv.Initialize(&scaler, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
+        let mut data = vec![0u8; (tw * th * 4) as usize];
+        conv.CopyPixels(std::ptr::null(), tw * 4, &mut data).ok()?;
+        Some(Pixels { w: tw, h: th, data, full: (w, h) })
     }
 }

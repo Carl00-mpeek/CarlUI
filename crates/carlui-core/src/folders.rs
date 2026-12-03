@@ -17,9 +17,13 @@ const VERB: &str = "CarlFiles";
 const CLASSES: [&str; 2] = [r"Software\Classes\Directory\shell", r"Software\Classes\Drive\shell"];
 
 fn get(key: &str, name: &str) -> Option<String> {
+    get_in(HKEY_CURRENT_USER, key, name)
+}
+
+fn get_in(root: HKEY, key: &str, name: &str) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut size = (buf.len() * 2) as u32;
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) };
+    let r = unsafe { RegGetValueW(root, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) };
     if r.is_err() {
         return None;
     }
@@ -68,6 +72,85 @@ pub fn set_default(exe: &Path, on: bool) -> bool {
     ok
 }
 
+// ------------------------------------------------------------------ arşivler
+
+/// Carl Dosyalar'a yönlendirilebilen arşiv türleri.
+pub const ARCHIVES: [&str; 8] = [".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz"];
+const ARC_PROG: &str = "CarlUI.Files.Archive";
+/// Açmadan önce uzantının HKCU'daki varsayılanı (kapatınca geri yazılır).
+const PREV: &str = r"Software\CarlUI\Files\PrevAssoc";
+
+fn prog(ext: &str) -> String {
+    format!("{ARC_PROG}{ext}")
+}
+
+/// Uzantı için Windows'ta kullanıcının "Her zaman bununla aç" seçimi.
+fn user_choice(ext: &str) -> Option<String> {
+    get(&format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice"), "ProgId").filter(|p| !p.is_empty())
+}
+
+/// Arşivler şu an Carl Dosyalar'da mı açılıyor (.zip ile bakılır)?
+pub fn archives_default() -> bool {
+    get(r"Software\Classes\.zip", "").as_deref() == Some(prog(".zip").as_str())
+}
+
+/// Windows'ta başka bir uygulama "her zaman" seçilmiş olduğu için bu ayarın
+/// geçemediği uzantılar. Bunlar Varsayılan uygulamalar'dan elle değiştirilir.
+pub fn archives_blocked() -> Vec<&'static str> {
+    ARCHIVES.iter().copied().filter(|e| user_choice(e).is_some_and(|p| p != prog(e))).collect()
+}
+
+/// Arşivleri Carl Dosyalar'a yönlendirir ya da eski hâline getirir. Simge,
+/// uzantının Windows'taki simgesi olarak kalır (yoksa sıkıştırılmış klasör).
+pub fn set_archives(exe: &Path, on: bool) -> bool {
+    let mut ok = true;
+    let zipfldr = format!(r"{}\System32\zipfldr.dll", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+    for ext in ARCHIVES {
+        let p = prog(ext);
+        let own = format!(r"Software\Classes\{ext}");
+        if on {
+            let cur = get(&own, "");
+            if cur.as_deref() != Some(p.as_str()) {
+                ok &= set(PREV, ext, cur.as_deref().unwrap_or(""));
+            }
+            // Şimdiki türün adı ve simgesi korunur.
+            let old = user_choice(ext).or_else(|| get_in(HKEY_CLASSES_ROOT, ext, "")).filter(|o| !o.is_empty() && *o != p);
+            let icon = old.as_deref().and_then(|o| get_in(HKEY_CLASSES_ROOT, &format!(r"{o}\DefaultIcon"), "")).filter(|i| !i.is_empty() && !i.contains("%1")).unwrap_or_else(|| zipfldr.clone());
+            let name = old.as_deref().and_then(|o| get_in(HKEY_CLASSES_ROOT, o, "")).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::t!("Arşiv", "Archive").into());
+            let key = format!(r"Software\Classes\{p}");
+            let exe = exe.display();
+            ok &= set(&key, "", &name);
+            ok &= set(&format!(r"{key}\DefaultIcon"), "", &icon);
+            ok &= set(&format!(r"{key}\shell\open"), "", crate::t!("Carl Dosyalar'da aç", "Open in Carl Files"));
+            ok &= set(&format!(r"{key}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
+            ok &= set(&format!(r"{own}\OpenWithProgids"), &p, "");
+            ok &= set(&own, "", &p);
+        } else {
+            if get(&own, "").as_deref() == Some(p.as_str()) {
+                match get(PREV, ext).filter(|v| !v.is_empty()) {
+                    Some(v) => ok &= set(&own, "", &v),
+                    None => unsafe {
+                        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(own.as_str()), w!(""));
+                    },
+                }
+            }
+            unsafe {
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{own}\OpenWithProgids")), &HSTRING::from(p.as_str()));
+                let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"Software\Classes\{p}")));
+            }
+        }
+    }
+    if !on {
+        unsafe {
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(PREV));
+        }
+        ok = !archives_default();
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    crate::info!("arşiv varsayılanı Carl Dosyalar: {on} (ok={ok})");
+    ok
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +166,18 @@ mod tests {
         assert!(set_default(exe, false));
         assert!(!is_default());
         assert_eq!(get(CLASSES[0], ""), None);
+    }
+
+    #[test]
+    #[ignore]
+    fn archives_on_then_off() {
+        let exe = Path::new(r"C:\X\carlui-files.exe");
+        assert!(set_archives(exe, true));
+        assert!(archives_default());
+        assert!(get(r"Software\Classes\CarlUI.Files.Archive.zip\DefaultIcon", "").is_some_and(|i| i.to_lowercase().contains("zipfldr")));
+        assert!(set_archives(exe, false));
+        assert!(!archives_default());
+        assert_eq!(get(r"Software\Classes\.zip", ""), None);
+        assert_eq!(get(r"Software\Classes\CarlUI.Files.Archive.zip", ""), None);
     }
 }

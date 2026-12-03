@@ -3,7 +3,7 @@
 //! sürükleme etiketi. Yalnızca görünen satırlar çizilir; simgeler kare
 //! başına sınırlı sayıda okunur.
 
-use super::{alt, panel::Loc, panel::Panel, Focus, Geo, ModalKind, Ui, A};
+use super::{alt, icons, panel::Loc, panel::Panel, Focus, Geo, ModalKind, Ui, A};
 use crate::fsx::{self, Entry};
 use carlui_ui::{
     paint::{Align, Painter, R, RED, TEXT},
@@ -22,6 +22,7 @@ type P<'a, 'b> = Painter<'a, A>;
 
 pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     ui.icons.frame(p.rt, 24);
+    ui.hover_thumb = None;
     top(ui, p, w);
     let y0 = 56.0;
     let bottom = h - PAD - BAR - 8.0;
@@ -42,13 +43,19 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
             panel(ui, p, side, R::new(x0 + side as f32 * (pw + 10.0), y0, pw, ph), target);
         }
     } else {
-        panel(ui, p, 0, R::new(x0, y0, aw, ph), target);
+        // Önizleme paneli yalnız yer varken (tek panelde) gösterilir.
+        let vw = if ui.preview && aw >= 640.0 { (aw * 0.34).clamp(240.0, 380.0) } else { 0.0 };
+        panel(ui, p, 0, R::new(x0, y0, aw - if vw > 0.0 { vw + 10.0 } else { 0.0 }, ph), target);
         ui.geo[1] = Geo::default();
+        if vw > 0.0 {
+            preview(ui, p, R::new(x0 + aw - vw, y0, vw, ph));
+        }
     }
     band(ui, p);
     bottom_bar(ui, p, R::new(PAD, h - PAD - BAR, w - PAD * 2.0, BAR));
     toast(ui, p, w, h);
     ghost(ui, p, target);
+    hover_thumb(ui, p, w, h);
     modal(ui, p, w, h);
 }
 
@@ -70,7 +77,7 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
         x += 35.0;
     }
     x += 4.0;
-    let nb = if ui.split { 3.0 } else { 2.0 };
+    let nb = if ui.split { 4.0 } else { 3.0 };
     let bx0 = w - PAD - nb * 37.0 + 3.0;
     let sw = SEARCH_W.min((w * 0.26).max(150.0));
     let sx = bx0 - 10.0 - sw - 37.0;
@@ -91,8 +98,14 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
     let hint = if scope == 0 { t!(format!("{here} içinde ara"), format!("Search {here}")) } else { t!("Her yerde ara", "Search everywhere").to_string() };
     let fr = R::new(sx + 37.0, y, sw, bh);
     ui.search.paint(p, fr, ui.focus == Focus::Search, &hint, A::Search);
-    // Gizli dosyalar, bölme, yer değiştir.
+    // Önizleme, gizli dosyalar, bölme, yer değiştir.
     let mut x = bx0;
+    let pr = R::new(x, y, 34.0, bh);
+    p.button(pr, Some('\u{E8FF}'), "", A::Preview, !ui.split, false);
+    if ui.preview && !ui.split {
+        p.outline(pr, 6.0, p.accent, 0.9);
+    }
+    x += 37.0;
     let hr = R::new(x, y, 34.0, bh);
     p.button(hr, Some('\u{E7B3}'), "", A::Hidden, true, false);
     if super::show_hidden() {
@@ -373,9 +386,17 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
             p.outline(rr, 5.0, 0xFFFFFF, 0.35);
         }
         let ir = R::new(rr.x + 6.0, rr.y + 4.0, 18.0, 18.0);
-        match ui.icons.get(p.rt, &e, real) {
-            Some(b) => bitmap(p, &b, ir),
-            None => p.glyph(if e.dir { '\u{E8B7}' } else { '\u{E7C3}' }, ir, 14.0, TEXT, 0.6),
+        let thumb = if real && !e.dir && icons::is_image(&e.ext()) { ui.icons.thumb(p.rt, &e.path, e.mtime, 40) } else { None };
+        if let Some((b, _)) = thumb {
+            fit(p, &b, ir);
+            if ui.dragging().is_none() && ui.band.is_none() && p.hover(R::new(rr.x, rr.y, 30.0, ROW)) {
+                ui.hover_thumb = Some((e.path.clone(), e.mtime, ir));
+            }
+        } else {
+            match ui.icons.get(p.rt, &e, real) {
+                Some(b) => bitmap(p, &b, ir),
+                None => p.glyph(if e.dir { '\u{E8B7}' } else { '\u{E7C3}' }, ir, 14.0, TEXT, 0.6),
+            }
         }
         let dim = if e.hidden { 0.55 } else { 0.92 };
         p.text(&e.name, R::new(rr.x + 30.0, rr.y, name_w - 4.0, ROW), 13.0, false, TEXT, dim, Align::Left);
@@ -567,4 +588,125 @@ fn modal(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     }
     p.button(R::new(r.right() - 218.0, r.bottom() - 48.0, 100.0, 32.0), None, t!("Vazgeç", "Cancel"), A::ModalCancel, true, false);
     p.button(R::new(r.right() - 112.0, r.bottom() - 48.0, 94.0, 32.0), Some('\u{E8FB}'), t!("Tamam", "OK"), A::ModalOk, true, false);
+}
+
+/// Bitmap'i en-boy oranını koruyarak kutuya sığdırır (ortalar).
+fn fit(p: &P, b: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap, r: R) -> R {
+    let s = unsafe { b.GetSize() };
+    let k = (r.w / s.width.max(1.0)).min(r.h / s.height.max(1.0));
+    let (w, h) = (s.width * k, s.height * k);
+    let fr = R::new(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h);
+    bitmap(p, b, fr);
+    fr
+}
+
+/// Sağdaki önizleme paneli: seçili resmin büyük hâli (WIC ile, dosyayı hangi
+/// uygulama açarsa açsın), değilse büyük simge; altında ad ve bilgiler.
+fn preview(ui: &mut Ui, p: &mut P, r: R) {
+    p.card(r);
+    let inner = r.inset(14.0);
+    let pn = &ui.panels[0];
+    let real = !matches!(pn.loc, Loc::Zip(..));
+    let Some(e) = pn.current().cloned().filter(|_| !pn.view.is_empty()) else {
+        p.glyph('\u{E8FF}', R::new(inner.x, inner.y + inner.h / 2.0 - 60.0, inner.w, 48.0), 32.0, TEXT, 0.25);
+        p.text(t!("Önizlemek için bir öğe seçin", "Select an item to preview"), R::new(inner.x, inner.y + inner.h / 2.0, inner.w, 22.0), 13.0, false, TEXT, 0.5, Align::Center);
+        return;
+    };
+    let img_h = (inner.h * 0.62).min(inner.w * 1.25).max(80.0);
+    let ir = R::new(inner.x, inner.y, inner.w, img_h);
+    let mut dims = None;
+    // Resim yoksa simge için daha kısa bir kutu.
+    let mut bottom = inner.y + 140.0;
+    let thumb = if real && !e.dir && icons::is_image(&e.ext()) { ui.icons.thumb(p.rt, &e.path, e.mtime, 640) } else { None };
+    if let Some((b, full)) = thumb {
+        let s = unsafe { b.GetSize() };
+        let k = (ir.w / s.width.max(1.0)).min(ir.h / s.height.max(1.0));
+        let fr = R::new(ir.x + (ir.w - s.width * k) / 2.0, ir.y, s.width * k, s.height * k);
+        bitmap(p, &b, fr);
+        p.outline(fr, 2.0, 0xFFFFFF, 0.08);
+        bottom = fr.bottom();
+        dims = Some(full);
+    } else if real && !e.dir && icons::is_image(&e.ext()) && ui.icons.missed {
+        p.text(t!("Yükleniyor…", "Loading…"), R::new(ir.x, ir.y, ir.w, 140.0), 13.0, false, TEXT, 0.45, Align::Center);
+    } else {
+        let big = R::new(ir.x + ir.w / 2.0 - 32.0, ir.y + 38.0, 64.0, 64.0);
+        match ui.icons.get(p.rt, &e, real) {
+            Some(b) => {
+                fit(p, &b, big);
+            }
+            None => p.glyph(if e.dir { '\u{E8B7}' } else { '\u{E7C3}' }, big, 44.0, TEXT, 0.6),
+        }
+    }
+    let mut y = bottom + 14.0;
+    let lines = carlui_ui::paint::wrap(&e.name, inner.w, |s| p.fonts.width(s, 14.0, true));
+    for l in lines.iter().take(3) {
+        p.text(l, R::new(inner.x, y, inner.w, 20.0), 14.0, true, TEXT, 0.95, Align::Left);
+        y += 20.0;
+    }
+    y += 6.0;
+    let mut info: Vec<(String, String)> = Vec::new();
+    if let Some((w, h)) = dims {
+        info.push((t!("Boyutlar", "Dimensions").into(), format!("{w} × {h}")));
+    }
+    if !e.dir {
+        info.push((t!("Boyut", "Size").into(), fsx::human(e.size)));
+        let ext = e.ext();
+        if !ext.is_empty() {
+            info.push((t!("Tür", "Type").into(), ext.to_uppercase()));
+        }
+    } else {
+        info.push((t!("Tür", "Type").into(), t!("Klasör", "Folder").into()));
+    }
+    if e.mtime != 0 {
+        info.push((t!("Değiştirilme", "Modified").into(), fsx::date(e.mtime)));
+    }
+    for (k, v) in info {
+        if y + 20.0 > inner.bottom() {
+            break;
+        }
+        p.text(&k, R::new(inner.x, y, 110.0, 20.0), 12.0, false, TEXT, 0.55, Align::Left);
+        p.text(&v, R::new(inner.x + 110.0, y, inner.w - 110.0, 20.0), 12.0, false, TEXT, 0.85, Align::Left);
+        y += 20.0;
+    }
+}
+
+/// Satırdaki küçük resmin üstüne gelince yanında büyük hâli açılır.
+fn hover_thumb(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
+    /// Büyük önizlemenin gelmesi için farenin beklemesi gereken süre.
+    const DELAY: f32 = 1.3;
+    /// Büyüme animasyonunun süresi.
+    const ANIM: f32 = 0.14;
+    let Some((path, mtime, ir)) = ui.hover_thumb.take() else {
+        ui.hover_since = None;
+        return;
+    };
+    let since = match &ui.hover_since {
+        Some((p0, t)) if *p0 == path => *t,
+        _ => {
+            let t = std::time::Instant::now();
+            ui.hover_since = Some((path.clone(), t));
+            t
+        }
+    };
+    let el = since.elapsed().as_secs_f32();
+    // Beklerken büyük hâli şimdiden çözülsün.
+    let thumb = ui.icons.thumb(p.rt, &path, mtime, 440);
+    if el < DELAY + ANIM {
+        ui.icons.missed = true; // süre dolana dek çizim sürsün
+    }
+    let Some((b, _)) = thumb.filter(|_| el >= DELAY) else { return };
+    let t = ((el - DELAY) / ANIM).clamp(0.0, 1.0);
+    let k = 1.0 - (1.0 - t).powi(3);
+    let s = unsafe { b.GetSize() };
+    let f = (220.0 / s.width.max(1.0)).min(220.0 / s.height.max(1.0));
+    let (bw, bh) = (s.width * f, s.height * f);
+    let x = (ir.right() + 12.0).min(w - bw - 20.0);
+    let y = (ir.y + ir.h / 2.0 - bh / 2.0).clamp(8.0, (h - bh - 20.0).max(8.0));
+    // Küçük resmin yerinden büyüyerek gelir.
+    let lerp = |a: f32, b: f32| a + (b - a) * k;
+    let r = R::new(lerp(ir.x, x), lerp(ir.y, y), lerp(ir.w, bw), lerp(ir.h, bh));
+    let card = R::new(r.x - 6.0, r.y - 6.0, r.w + 12.0, r.h + 12.0);
+    p.round(card, 8.0, 0x000000, 0.35 * k);
+    p.card(card);
+    unsafe { p.rt.DrawBitmap(&b, Some(&r.d2d()), 0.25 + 0.75 * k, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
 }
