@@ -1,25 +1,33 @@
 ## Türkçe
 
-**CarlUI 1.5.1: 2FA kodunu kendiliğinden girme, yuvarlak pencere köşeleri.**
+**CarlUI 1.5.3: yeni simgeler, Carl Dosyalar'da Gezgin düzeni, resim önizlemesi ve varsayılan uygulama ayarları.**
 
 **Yeni**
-- **2FA kodu otomatik:** Kasadaki bir kayıtta 2FA anahtarı (TOTP) varsa, o siteye ya da uygulamaya giriş yaparken kod kutusunun yanında "Vault: 123456" çıkar. Basınca o anki kod yazılır; Gmail beklenmez, kod panoya konmaz. Aynı sitede birden çok 2FA'lı hesap varsa az önce giriş bilgisi verilen hesabın kodu seçilir.
-- **Pencere köşeleri ve kenar boşluğu (Windows 10):** Ayarlar → Araçlar → Köşeler ve boşluk. Köşe yarıçapı 0-20 px, uygulamaya özel yarıçap ve hariç tutma listesi; ekran kenarına boşluk bırakılabilir. Kapanışta ve onarımda her şey eski haline döner.
+- **Yeni simgeler:** Tüm CarlUI simgeleri ve eklenti logoları yeni mavi tarza geçti; Carl Dosyalar simgesi yenilendi, Carl Fotoğraflar'ın eksik simgesi eklendi.
+- **Carl Dosyalar – Gezgin düzeni:** Sol tarafta Hızlı erişim ve sürücüler, tekli görünüm (Ctrl+D ile ikiye böl), Ctrl/Shift ve sürükleyerek çoklu seçim, farenin geri/ileri tuşları.
+- **Resim önizlemesi:** Listede resimlerin küçük hâli görünür; resim hangi uygulamayla açılırsa açılsın. Alt+P önizleme panelini açar. Küçük resmin üstünde fare 1,3 sn bekleyince büyük önizleme açılır.
+- **Varsayılan olarak aç:** Ayarlar > Araçlar > Dosyalar'dan klasörler ve zip/rar/7z arşivleri Carl Dosyalar'da açılabilir. Dosya simgeleri Windows'taki gibi kalır; kapatınca her şey eski hâline döner. Bu durumda Gezgin'e geçmek için "Gezgin'de aç" kullanılır.
 
-**Güvenlik**
-- Kasa anahtarları artık kilitli bellekte tutulur; sayfa dosyasına ya da çökme dökümüne düşmez.
-- Office dosya okuyucusu bozuk dosyalara karşı sınandı; tarih biçiminde bir taşma düzeltildi.
+**Değişiklikler**
+- **Pencere köşesi yuvarlama kaldırıldı.** Windows 10'da üst köşeler düzgün yuvarlanmıyordu, gelişmiş kip de yönetici izni istiyordu. Köşeler bölümünde yalnızca kenar boşluğu kaldı; eski sürümden kalan köşe kırpmaları açılışta temizlenir.
+
+**Düzeltmeler**
+- Resme bağlı uygulama yoksa (ör. Fotoğraflar kaldırılmışsa) çift tıklayınca hiçbir şey olmuyordu. Artık Carl Fotoğraflar'da ya da "Birlikte aç" penceresinde açılır.
 
 ---
 
 ## English
 
-**CarlUI 1.5.1: Automatic 2FA codes, rounded window corners.**
+**CarlUI 1.5.3: new icons, an Explorer-style layout in Carl Files, image previews and default-app settings.**
 
 **New**
-- **Automatic 2FA codes:** if a vault item has a 2FA key (TOTP), "Vault: 123456" shows up next to the code box when you sign in to that site or app. Clicking it types the current code; no waiting for Gmail, and the code never touches the clipboard. If a site has several accounts with 2FA, the code of the account you just filled is used.
-- **Window corners and screen gap (Windows 10):** Settings → Tools → Corners and gaps. Corner radius 0-20 px, per-app radius and an exclusion list; a gap can be left around the screen edges. Everything is restored on exit and repair.
+- **New icons:** all CarlUI icons and the extension logos use a new blue style. The Carl Files icon was redrawn, and the missing Carl Photos icon was added.
+- **Carl Files Explorer layout:** Quick access and drives on the left, a single view (Ctrl+D splits it), multi-select with Ctrl/Shift or by dragging, and mouse back/forward buttons.
+- **Image preview:** thumbnails in the list, no matter which app opens images. Alt+P toggles a preview pane. Resting the mouse on a thumbnail for 1.3 s shows a large preview.
+- **Open by default:** in Settings > Tools > Files, folders and zip/rar/7z archives can open in Carl Files. File icons stay as in Windows, and turning it off restores everything. Use "Open in Explorer" to switch to Explorer while it is on.
 
-**Security**
-- Vault keys are now kept in locked memory, so they never end up in the page file or a crash dump.
-- The Office file reader was fuzz-tested against broken files; an overflow in date formatting was fixed.
+**Changes**
+- **Window corner rounding was removed.** On Windows 10 the top corners could not be rounded properly, and advanced mode needed administrator rights. Only the gap setting remains in the Corners section. Corner clipping left over from older versions is cleared at startup.
+
+**Fixes**
+- Double-clicking an image did nothing when no app was associated with it (e.g. Photos removed). It now opens in Carl Photos or in the "Open with" dialog.

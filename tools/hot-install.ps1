@@ -37,6 +37,7 @@ foreach ($f in Get-ChildItem $Dest -Filter *.exe) {
     }
     $changed += $f.BaseName
 }
+
 if (-not $changed) { 'Değişen exe yok.'; return }
 "Kopyalandı: $($changed -join ', ')"
 

@@ -8,7 +8,7 @@ use crate::{
     ui::{edit, Flow, LeadRow, P},
     Act, App,
 };
-use carlui_core::config::{ColorFormat, CornerMode, ExpandTrigger, ShotAction, ShotFormat, CORNER_MAX, GAP_MAX};
+use carlui_core::config::{ColorFormat, ExpandTrigger, ShotAction, ShotFormat, GAP_MAX};
 use carlui_core::{tools::ToolsConfig, zones::ZoneLayout};
 use carlui_ui::paint::{Align, R, TEXT};
 
@@ -302,38 +302,11 @@ fn zone_layouts(p: &mut P, f: &mut Flow, c: &ToolsConfig) {
     );
 }
 
-/// Pencere köşeleri (Windows 10) ve ekran kenarındaki boşluk.
+/// Ekran kenarındaki boşluk. (Pencere köşesi yuvarlama kaldırıldı: Win10'da
+/// güvenilir çalışmıyordu.)
 fn corners(app: &App, p: &mut P, f: &mut Flow) {
     let c = &app.cfg.corners;
-    let win11 = carlui_core::os::is_win11();
-    f.section(p, t!("Köşeler ve boşluk", "Corners and gaps"));
-    if win11 {
-        f.note(p, t!("Windows 11 pencere köşelerini kendisi yuvarlar; burada yalnızca kenar boşluğu çalışır.", "Windows 11 rounds window corners itself; only the edge gap works here."));
-    } else {
-        let sel = match c.mode {
-            CornerMode::Off => 0,
-            CornerMode::Safe => 1,
-            CornerMode::Advanced => 2,
-        };
-        f.choice(
-            p,
-            t!("Yuvarlak pencere köşeleri", "Rounded window corners"),
-            t!(
-                "Güvenli: yönetici gerektirmez, pencerenin görünen kenarı kırpılır (gölge kalkar). Gelişmiş (deneysel): köşeleri DWM çizer, yönetici gerekir; desteklenmeyen sistemde ya da DWM çökünce kendiliğinden güvenli kipe döner.",
-                "Safe: no admin needed, the visible edge of the window is clipped (no shadow). Advanced (experimental): DWM draws the corners and admin is needed; on unsupported systems or if DWM crashes it falls back to Safe."
-            ),
-            &[
-                (t!("Kapalı", "Off"), edit(|c| c.corners.mode = CornerMode::Off)),
-                (t!("Güvenli", "Safe"), edit(|c| c.corners.mode = CornerMode::Safe)),
-                (t!("Gelişmiş", "Advanced"), edit(|c| c.corners.mode = CornerMode::Advanced)),
-            ],
-            sel,
-            84.0,
-        );
-        if c.mode != CornerMode::Off {
-            f.slider(p, t!("Köşe yarıçapı", "Corner radius"), t!("Ekran ölçeğiyle büyür; 0 köşeyi düz bırakır.", "Grows with display scaling; 0 leaves corners square."), c.base_radius() as f32, 0.0, CORNER_MAX as f32, 1.0, |v| format!("{v:.0} px"), |c, v| c.corners.radius = v as u32);
-        }
-    }
+    f.section(p, t!("Kenar boşluğu", "Edge gap"));
     f.slider(
         p,
         t!("Kenar boşluğu", "Edge gap"),
@@ -345,39 +318,4 @@ fn corners(app: &App, p: &mut P, f: &mut Flow) {
         |v| format!("{v:.0} px"),
         |c, v| c.corners.gap = v as u32,
     );
-    if win11 || c.mode == CornerMode::Off {
-        return;
-    }
-    super::applist::draw(
-        app,
-        p,
-        f,
-        &c.excluded,
-        |c| &mut c.corners.excluded,
-        Form::CornerSkip,
-        12,
-        t!("Köşesine dokunulmayacak uygulamalar", "Apps left square"),
-        t!("Kendi şeklini çizen ya da bölgeyle sorun çıkaran uygulamalar.", "Apps that draw their own shape or misbehave with clipping."),
-        t!("exe adı, ör. mstsc.exe", "exe name, e.g. mstsc.exe"),
-    );
-    let r = f.row(p, t!("Uygulamaya özel yarıçap", "Per-app radius"), t!("Bu uygulamalarda genel değerin yerine kullanılır.", "Used instead of the general value for these apps."), 120.0);
-    p.button(R::new(r.right() - 16.0 - 104.0, r.y + (r.h - 32.0) / 2.0, 104.0, 32.0), Some('\u{E710}'), t!("Ekle", "Add"), Act::Input(13), app.input.is_none(), false);
-    super::form::draw(app, p, f, Form::CornerApp, &[(t!("Uygulama", "App"), t!("exe adı, ör. code.exe", "exe name, e.g. code.exe")), (t!("Yarıçap (0-20 px)", "Radius (0-20 px)"), "12")]);
-    for (i, a) in c.apps.iter().enumerate() {
-        let r = f.row_sub(p, &a.app, "", &format!("{} px", a.radius), None, 60.0);
-        let del = R::new(r.right() - 12.0 - 32.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
-        if p.hover(del) {
-            p.round(del, 6.0, 0xFFFFFF, 0.10);
-        }
-        p.glyph('\u{E74D}', del, 13.0, TEXT, 0.75);
-        p.hit(
-            del,
-            edit(move |c| {
-                if i < c.corners.apps.len() {
-                    c.corners.apps.remove(i);
-                }
-            }),
-        );
-    }
-    f.flush(p);
 }
