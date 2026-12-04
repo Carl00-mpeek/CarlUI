@@ -1,21 +1,25 @@
 ## Türkçe
 
-**CarlUI 1.5.4: Carl Dosyalar'da daha sade ve rahat bir pencere.**
+**CarlUI 1.5.5: pencere başlıklarında simge ve ad, Carl Dosyalar'da sürükle-bırak, yeni duvar kâğıdı.**
 
 **Değişiklikler**
-- **Sağ tık menüsü** artık Windows'taki gibi imlecin sağ altında açılır; ekrana sığmazsa sola/yukarı döner.
-- **Alt çubuk kaldırıldı:** F2/F5 düğmeleri ve ipucu satırı gitti; alt çubuk yalnızca kopyalama gibi bir iş sürerken görünür.
-- **Daha dar boşluklar:** kenar ve bölüm boşlukları kısıldı, listeye daha çok yer kaldı.
-- **Sol menü boyutlanır:** sol menü ile liste arasındaki ayırıcıyı sürükleyerek genişliği ayarlayabilirsiniz; genişlik hatırlanır.
+- **Başlık çubuğu:** CarlUI pencerelerinin sol üstünde artık uygulama simgesi ve adı görünür (Windows 11 düzeni, Windows 10 camında da).
+- **Görev Yöneticisi:** CarlUI modülleri Windows'un ve CarlUI'nin Görev Yöneticisi'nde tek grupta, Türkçe adlarıyla toplanır.
+- **Carl Dosyalar sürükle-bırak:** dosyaları masaüstüne veya Gezgin'e sürükleyebilir, sol menüdeki klasörlere bırakabilirsiniz.
+- **Shift+Delete:** kalıcı silme onayında Enter doğrudan "Sil"i seçer.
+- **Yeniden adlandırma** dosya uzantısını korur.
+- **Yeni duvar kâğıdı:** kurulumdaki duvar kâğıdı seçeneği artık önizlemesiyle gösterilir.
 
 ---
 
 ## English
 
-**CarlUI 1.5.4: a cleaner, roomier Carl Files window.**
+**CarlUI 1.5.5: window title icons and names, drag and drop in Carl Files, a new wallpaper.**
 
 **Changes**
-- **Context menu** now opens to the bottom right of the cursor like in Windows, flipping left/up when it would not fit on screen.
-- **Bottom bar removed:** the F2/F5 buttons and hint line are gone; the bottom bar only shows while a task such as copying is running.
-- **Tighter spacing:** smaller margins and section gaps leave more room for the list.
-- **Resizable sidebar:** drag the divider between the sidebar and the list to change its width; the width is remembered.
+- **Title bar:** CarlUI windows now show the app icon and name at the top left (Windows 11 layout, also on Windows 10 glass).
+- **Task Manager:** CarlUI modules are grouped together in Windows' and CarlUI's Task Manager, with localized names.
+- **Carl Files drag and drop:** drag files to the desktop or Explorer, and drop them on folders in the sidebar.
+- **Shift+Delete:** Enter now picks "Delete" in the permanent delete prompt.
+- **Rename** keeps the file extension.
+- **New wallpaper:** the setup's wallpaper option now shows a preview.
