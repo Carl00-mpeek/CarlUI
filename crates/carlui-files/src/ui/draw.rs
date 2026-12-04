@@ -29,6 +29,7 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     ui.icons.frame(p.rt, 24);
     ui.hover_thumb = None;
     ui.win_w = w;
+    ui.win_h = h;
     top(ui, p, w);
     let y0 = 8.0 + 34.0 + GAP;
     // Alt çubuk yalnız bir iş (kopyalama, silme…) sürerken görünür.
@@ -39,6 +40,7 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
         sidebar(ui, p, R::new(PAD, y0, side_w, ph));
     } else {
         ui.side_rect = R::default();
+        ui.side_hits.clear();
     }
     let x0 = PAD + if side_w > 0.0 { side_w + GAP } else { 0.0 };
     let aw = (w - PAD - x0).max(120.0);
@@ -164,6 +166,9 @@ fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
     let content: f32 = v.iter().map(hgt).sum::<f32>() + 12.0;
     ui.side_scroll = ui.side_scroll.clamp(0.0, (content - r.h).max(0.0));
     let cur = ui.panels[ui.side].loc.clone();
+    // Sürüklenenler bırakılırsa gidecekleri klasör (önceki çizimin satırlarıyla).
+    let drop = ui.side_target();
+    ui.side_hits.clear();
     let mut y = r.y + 6.0 - ui.side_scroll;
     for it in &v {
         let ih = hgt(it);
@@ -178,9 +183,16 @@ fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
                         (Loc::Dir(a), Loc::Dir(b)) => fsx::same(a, b),
                         (a, b) => a == b,
                     };
-                    if on {
+                    let drop_here = matches!((loc, &drop), (Loc::Dir(a), Some(b)) if fsx::same(a, b)) && row.contains(ui.drag_at);
+                    if let Loc::Dir(d) = loc {
+                        ui.side_hits.push((row, d.clone()));
+                    }
+                    if drop_here {
+                        p.round(row, 5.0, p.accent, 0.55);
+                        p.outline(row, 5.0, p.accent, 0.95);
+                    } else if on {
                         p.round(row, 5.0, p.accent, 0.28);
-                    } else if p.hover(row) {
+                    } else if p.hover(row) && ui.dragging().is_none() {
                         p.round(row, 5.0, 0xFFFFFF, 0.07);
                     }
                     p.glyph(*g, R::new(row.x + 8.0 + ind, y, 18.0, 28.0), 13.0, TEXT, 0.8);
@@ -560,10 +572,14 @@ fn ghost(ui: &mut Ui, p: &mut P, target: Option<(usize, Option<usize>)>) {
     let from_ro = ui.drag.as_ref().is_some_and(|d| ui.panels[d.side].read_only() || matches!(ui.panels[d.side].loc, Loc::Zip(..)));
     let side_by_side = alt();
     let copy = view::ctrl() || to_zip || from_ro;
-    let ok = target.is_some() || side_by_side;
+    // Sol menüdeki bir klasörün (Masaüstü, İndirilenler…) üstünde.
+    let to_side = !side_by_side && ui.side_target().is_some();
+    let ok = target.is_some() || to_side || side_by_side;
     let (g, verb) = match target {
         _ if side_by_side => ('\u{E8A0}', t!("Yan yana aç", "Open side by side")),
-        None => ('\u{E711}', t!("Buraya bırakılamaz", "Can't drop here")),
+        None if to_side && (view::ctrl() || from_ro) => ('\u{E8C8}', t!("Kopyala", "Copy")),
+        None if to_side => ('\u{E8DE}', t!("Taşı", "Move")),
+        None =>('\u{E711}', t!("Buraya bırakılamaz", "Can't drop here")),
         Some(_) if copy => ('\u{E8C8}', t!("Kopyala", "Copy")),
         Some(_) => ('\u{E8DE}', t!("Taşı", "Move")),
     };

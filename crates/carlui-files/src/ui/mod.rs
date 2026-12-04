@@ -33,8 +33,12 @@ use windows::{
     core::*,
     Win32::{
         Foundation::*,
-        System::Com::*,
-        UI::{Input::KeyboardAndMouse::GetDoubleClickTime, WindowsAndMessaging::*},
+        System::{Com::*, Ole::*},
+        UI::{
+            Input::KeyboardAndMouse::{GetDoubleClickTime, ReleaseCapture},
+            Shell::{Common::ITEMIDLIST, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, BHID_DataObject},
+            WindowsAndMessaging::*,
+        },
     },
 };
 
@@ -232,6 +236,10 @@ pub struct Ui {
     /// Sol menüdeki sürücüler.
     pub drives: Vec<Entry>,
     pub side_rect: R,
+    /// Sol menüdeki klasör satırları (son çizim): sürüklenenler bunlara bırakılabilir.
+    pub side_hits: Vec<(R, PathBuf)>,
+    /// Son çizimdeki pencere yüksekliği (mantıksal piksel).
+    pub win_h: f32,
     pub side_scroll: f32,
     /// Sol menünün istenen genişliği (ayırıcıyla değişir).
     pub side_w: f32,
@@ -646,7 +654,8 @@ impl Ui {
                 item(1, t!("Kalıcı olarak sil", "Delete permanently"), '\u{E74D}'),
                 item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
             ];
-            if glassmenu::run_popup(self.hwnd, rows, None, cursor()) != Some(1) {
+            // Enter onaylar (Shift+Delete → Enter), Esc vazgeçer.
+            if glassmenu::run_popup_default(self.hwnd, rows, None, cursor(), 1) != Some(1) {
                 return;
             }
         }
@@ -904,7 +913,7 @@ impl Ui {
             return;
         }
         let Some(e) = p.current().cloned() else { return };
-        self.modal = Some(Modal { kind: ModalKind::Rename, side: self.side, field: Field::new(&e.name), old: Some(e.path), error: None });
+        self.modal = Some(Modal { kind: ModalKind::Rename, side: self.side, field: Field::rename(&e.name, e.dir), old: Some(e.path), error: None });
         self.focus = Focus::Modal;
     }
 
@@ -1067,6 +1076,64 @@ impl Ui {
 
     pub fn dragging(&self) -> Option<usize> {
         self.drag.as_ref().filter(|d| d.moved).map(|_| self.panels[self.drag.as_ref().unwrap().side].picked().len())
+    }
+
+    /// Sürükleme şu an sol menüdeki bir klasörün (Masaüstü, İndirilenler,
+    /// sabitlenen, sürücü) üstünde bırakılsa gideceği yer.
+    pub fn side_target(&self) -> Option<PathBuf> {
+        let d = self.drag.as_ref().filter(|d| d.moved)?;
+        if !self.side_rect.contains(self.drag_at) {
+            return None;
+        }
+        let (_, dir) = self.side_hits.iter().find(|(r, _)| r.contains(self.drag_at))?;
+        let src = &self.panels[d.side];
+        // Zaten orada duranlar ya da klasörü kendi içine bırakmak: yok sayılır.
+        if src.unpacked.is_none() && src.loc.dir().is_some_and(|s| fsx::same(s, dir)) {
+            return None;
+        }
+        if !matches!(src.loc, Loc::Zip(..)) && src.selected().any(|e| fsx::same(&e.path, dir) || (e.dir && dir.starts_with(&e.path))) {
+            return None;
+        }
+        Some(dir.clone())
+    }
+
+    /// Seçilenleri pencerenin dışına (masaüstü, Gezgin, başka uygulama)
+    /// Windows'un kendi sürükle-bırakıyla taşır. Gezgin gibi: aynı sürücüde
+    /// taşır, başka sürücüye kopyalar; Ctrl kopyalar, Shift taşır.
+    fn drag_out(&mut self, hwnd: HWND) {
+        let Some(d) = self.drag.as_ref() else { return };
+        let src = &self.panels[d.side];
+        // Arşiv içindekiler diskte yok; yerinde kalır (panel içi sürükleme sürer).
+        if matches!(src.loc, Loc::Zip(..) | Loc::Drives) {
+            return;
+        }
+        let ro = src.read_only() && !matches!(src.loc, Loc::Search(..));
+        let paths: Vec<PathBuf> = src.selected().map(|e| e.path.clone()).collect();
+        self.drag = None;
+        if paths.is_empty() {
+            return;
+        }
+        unsafe {
+            let _ = ReleaseCapture();
+            let pidls: Vec<*mut ITEMIDLIST> = paths.iter().map(|p| ILCreateFromPathW(&HSTRING::from(p.as_os_str()))).filter(|p| !p.is_null()).collect();
+            let list: Vec<*const ITEMIDLIST> = pidls.iter().map(|&p| p as *const _).collect();
+            let res = SHCreateShellItemArrayFromIDLists(&list).and_then(|arr| arr.BindToHandler::<_, IDataObject>(None, &BHID_DataObject)).and_then(|data| {
+                let allow = if ro { DROPEFFECT_COPY } else { DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK };
+                SHDoDragDrop(hwnd, &data, None::<&IDropSource>, allow)
+            });
+            for p in pidls {
+                ILFree(Some(p));
+            }
+            if let Err(e) = res {
+                warn!("files: dışarı sürükleme: {e}");
+            }
+        }
+        // Taşındıysa kaynakta artık yok; panelleri tazele.
+        for side in 0..1 + self.split as usize {
+            if matches!(self.panels[side].loc, Loc::Dir(_) | Loc::Search(..)) {
+                self.refresh(side);
+            }
+        }
     }
 
     /// Alt ile sürüklenen klasör: yan panelde açılacak yer.
@@ -1381,7 +1448,7 @@ impl View for Ui {
         matches!(a, A::Splitter)
     }
 
-    fn drag(&mut self, at: (f32, f32), _ctx: &mut Ctx) {
+    fn drag(&mut self, at: (f32, f32), ctx: &mut Ctx) {
         if let Some((x0, w0)) = self.side_drag {
             self.side_w = draw::side_width(w0 + at.0 - x0, self.win_w);
             return;
@@ -1417,6 +1484,12 @@ impl View for Ui {
             if !d.moved && ((at.0 - d.start.0).powi(2) + (at.1 - d.start.1).powi(2)).sqrt() > 6.0 && !matches!(self.panels[d.side].loc, Loc::Drives) {
                 d.moved = true;
             }
+        }
+        // Pencerenin dışına çıktı: Windows sürükle-bırakına devret (masaüstü, Gezgin…).
+        let outside = at.0 < 0.0 || at.1 < 0.0 || at.0 >= self.win_w || at.1 >= self.win_h;
+        if outside && self.win_h > 0.0 && self.drag.as_ref().is_some_and(|d| d.moved) && !alt() {
+            self.drag_out(ctx.hwnd);
+            return;
         }
         // Kenarda bekleyince liste kayar.
         if let Some(side) = self.panel_at(at).filter(|_| self.drag.as_ref().is_some_and(|d| d.moved)) {
@@ -1456,6 +1529,7 @@ impl View for Ui {
             return;
         }
         let target = self.drop_target();
+        let side_to = self.side_target();
         let Some(d) = self.drag.take() else { return };
         if !d.moved {
             let (ctrl, shift) = (view::ctrl(), view::shift());
@@ -1484,6 +1558,14 @@ impl View for Ui {
                 Some(loc) => self.open_beside(side, loc),
                 None => self.say(vec![t!("Yan yana açmak için bir klasör sürükleyin.", "Drag a folder to open it side by side.").into()], false),
             }
+            return;
+        }
+        // Sol menüdeki klasöre (Masaüstü, İndirilenler…) bırakıldı.
+        if let Some(dir) = side_to {
+            let src = &self.panels[d.side];
+            let items = src.picked();
+            let mv = !view::ctrl();
+            self.later(Op::Transfer { items, src: src.loc.clone(), ro: src.unpacked.is_some(), to: Target::Dir(dir), mv });
             return;
         }
         let Some((side, row)) = target else { return };
@@ -1778,6 +1860,8 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         pins: saved.pins.clone(),
         drives: Vec::new(),
         side_rect: R::default(),
+        side_hits: Vec::new(),
+        win_h: 0.0,
         side_scroll: 0.0,
         side_w: saved.side_w.unwrap_or(draw::SIDE_W),
         side_drag: None,

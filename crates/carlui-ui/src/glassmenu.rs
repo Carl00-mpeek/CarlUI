@@ -61,6 +61,8 @@ struct State {
     width: f32,
     scale: f32,
     hover: Option<usize>,
+    /// Hiçbir satır seçili değilken Enter'ın seçeceği öğe kimliği.
+    default: Option<usize>,
     result: Option<usize>,
     done: bool,
     accent: D2D1_COLOR_F,
@@ -336,6 +338,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     if let Some(Row::Item { id, .. }) = s.hover.map(|h| &s.rows[h]) {
                         s.result = Some(*id);
                         s.done = true;
+                    } else if let Some(id) = s.default {
+                        s.result = Some(id);
+                        s.done = true;
                     }
                 }
                 _ => {}
@@ -379,6 +384,12 @@ pub fn run_popup(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32
     run_side(owner, rows, accent, at, POPUP)
 }
 
+/// `run_popup` gibi; `default` kimlikli öğe baştan seçili gelir ve fare
+/// başka bir öğenin üstünde değilken Enter onu seçer (onay soruları için).
+pub fn run_popup_default(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), default: usize) -> Option<usize> {
+    open(owner, rows, accent, at, POPUP, Some(default))
+}
+
 const POPUP: i32 = 2;
 
 /// Windows bağlam menüsü konumu: `at` sol üst köşe; sığmayan yönde çevrilir,
@@ -394,6 +405,10 @@ fn popup_origin(at: (i32, i32), size: (i32, i32), area: RECT) -> (i32, i32) {
 /// `run` gibi; `side` 0: noktanın üstünde ortalı, 1: noktanın sağında,
 /// -1: noktanın solunda (dikeyde ortalı) — yan dock için.
 pub fn run_side(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), side: i32) -> Option<usize> {
+    open(owner, rows, accent, at, side, None)
+}
+
+fn open(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), side: i32, default: Option<usize>) -> Option<usize> {
     let factory: ID2D1Factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()? };
     let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()? };
     let scale = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
@@ -417,7 +432,8 @@ pub fn run_side(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)
         };
         tops.push(tops.last().unwrap() + h);
     }
-    let st = State { rows, tops, width, scale, hover: None, result: None, done: false, accent: accent.map(|c| pen(c, 1.0)).unwrap_or(pen(0xFFFFFF, 0.55)), factory, dw, rt: None, bitmaps: Vec::new() };
+    let hover = default.and_then(|d| rows.iter().position(|r| matches!(r, Row::Item { id, .. } if *id == d)));
+    let st = State { rows, tops, width, scale, hover, default, result: None, done: false, accent: accent.map(|c| pen(c, 1.0)).unwrap_or(pen(0xFFFFFF, 0.55)), factory, dw, rt: None, bitmaps: Vec::new() };
     let (pw, ph) = ((st.width * scale).ceil() as i32, (st.height() * scale).ceil() as i32);
     // Ekrana sığdır.
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };

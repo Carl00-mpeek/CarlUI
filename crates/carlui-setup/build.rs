@@ -55,8 +55,8 @@ fn payload(root: &Path, out: &Path) {
     }
     // Mozilla'nın imzaladığı paket varsa Firefox'a otomatik tanıtılır.
     add("XPI", "carlui-downloads.xpi".into(), root.join(r"extension\carlui-downloads.xpi"));
-    // İsteğe bağlı CarlUI duvar kâğıdı (tools\make-wallpaper.ps1 üretir).
-    add("WALLPAPER", "carlui.png".into(), root.join(r"assets\wallpaper\carlui-3840x2160.png"));
+    // İsteğe bağlı CarlUI duvar kâğıdı.
+    add("WALLPAPER", "carlui.png".into(), root.join(r"assets\wallpaper\carlui.png"));
     // Küçük kaldırıcı (aynı crate'in `uninstaller` özellikli derlemesi).
     if let Some(u) = std::env::var_os("CARLUI_UNINSTALLER") {
         add("UNINSTALLER", "CarlUI-Uninstall.exe".into(), PathBuf::from(u));
@@ -99,6 +99,9 @@ fn payload(root: &Path, out: &Path) {
     code += &format!("static PACKED: &[u8] = include_bytes!(r\"{}\");\n", plain(&blob));
     let logo = root.join(r"assets\icons\carlui.png");
     code += &format!("pub static LOGO: &[u8] = include_bytes!(r\"{}\");\n", plain(&logo));
+    // Seçenek satırındaki önizleme (sıkıştırılmış akışı açmadan gösterilir).
+    let wall = root.join(r"assets\wallpaper\carlui.png");
+    code += &format!("pub static WALL_PREVIEW: &[u8] = include_bytes!(r\"{}\");\n", plain(&wall));
     code += &format!("pub static NOTES: &str = {:?};\n", if names_only { String::new() } else { notes(root) });
     std::fs::write(out.join("payload.rs"), code).unwrap();
 }

@@ -43,13 +43,13 @@ struct Row<'a>(&'a str, &'a str, bool, bool, Opt, Option<u64>);
 
 /// Başlık + açıklama + anahtar; satırın tamamı tıklanabilir. Boyut verilirse
 /// anahtarın solunda yazar ("+3,7 MB").
-fn option(p: &mut P, r: R, Row(title, desc, on, enabled, opt, size): Row) {
+fn option(p: &mut P, r: R, Row(title, desc, on, enabled, opt, size): Row, thumb: Option<&ID2D1Bitmap>) {
     let hv = tween::to(tween::key(("opt", r.y as i32)), if enabled && p.hover(r) { 1.0 } else { 0.0 }, 18.0);
     if hv > 0.0 {
         p.round(r, 6.0, 0xFFFFFF, 0.04 * hv);
     }
     let a = if enabled { 1.0 } else { 0.45 };
-    let right = if size.is_some() { 160.0 } else { 90.0 };
+    let right = if size.is_some() { 160.0 } else { 90.0 } + if thumb.is_some() { 66.0 } else { 0.0 };
     p.text(title, R::new(r.x + 16.0, r.y + 4.0, r.w - right, 22.0), 13.5, false, TEXT, 0.95 * a, Align::Left);
     p.text(desc, R::new(r.x + 16.0, r.y + 24.0, r.w - right, 18.0), 11.5, false, TEXT, 0.55 * a, Align::Left);
     if let Some(b) = size {
@@ -57,9 +57,29 @@ fn option(p: &mut P, r: R, Row(title, desc, on, enabled, opt, size): Row) {
         p.text(&format!("+{}", payload::mb(b)), R::new(r.right() - 16.0 - 34.0 - 12.0 - 80.0, r.y, 80.0, r.h), 12.0, on, TEXT, if on { 0.85 } else { 0.4 } * a, Align::Right);
     }
     p.switch(r.right() - 16.0 - 34.0, r.y + (r.h - 18.0) / 2.0, on && enabled, enabled, Act::Toggle(opt));
+    if let Some(b) = thumb {
+        // Küçük önizleme; üstüne gelince büyüğü satırın üstünde açılır.
+        let t = R::new(r.right() - 176.0, r.y + (r.h - 32.0) / 2.0, 56.0, 32.0);
+        bitmap(p, b, t, 1.0);
+        p.outline(t, 4.0, 0xFFFFFF, 0.18);
+        let big = tween::to(tween::key("wall-preview"), if p.hover(t) { 1.0 } else { 0.0 }, 16.0);
+        if big > 0.01 {
+            let (w, h) = (352.0, 198.0);
+            let br = R::new(r.right() - 16.0 - w, r.y - 10.0 - h + (1.0 - big) * 8.0, w, h);
+            p.round(R::new(br.x - 6.0, br.y - 6.0, w + 12.0, h + 12.0), 10.0, 0x101014, 0.96 * big);
+            bitmap(p, b, br, big);
+            p.outline(br, 6.0, 0xFFFFFF, 0.16 * big);
+        }
+    }
     if enabled {
         p.hit(r, Act::Toggle(opt));
     }
+}
+
+/// Bitmap'i kutuya sığdırmadan (kutu oranında) çizer.
+fn bitmap(p: &P, b: &ID2D1Bitmap, r: R, alpha: f32) {
+    let d = D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
+    unsafe { p.rt.DrawBitmap(b, Some(&d), alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
 }
 
 fn footer_left(p: &P, s: &str) {
@@ -79,7 +99,7 @@ fn primary_off(p: &P, r: R, label: &str) {
 }
 
 impl App {
-    pub fn draw(&self, p: &mut P, logo: Option<&ID2D1Bitmap>) {
+    pub fn draw(&self, p: &mut P, logo: Option<&ID2D1Bitmap>, wall: Option<&ID2D1Bitmap>) {
         let sub = match self.mode {
             Mode::Install => t!(format!("Sürüm {} · Windows 11 için kabuk", env!("CARGO_PKG_VERSION")), format!("Version {} · a shell for Windows 11", env!("CARGO_PKG_VERSION"))),
             Mode::Uninstall => t!("Kaldırma", "Uninstall").to_string(),
@@ -91,14 +111,14 @@ impl App {
         // anahtarlar açılıp kapanma animasyonu oynatmasın.
         tween::place(self.page as u64 + 1, 0.0, y0);
         match self.page {
-            Page::Welcome => self.welcome(p, y0),
+            Page::Welcome => self.welcome(p, y0, wall),
             Page::Confirm => self.confirm(p, y0),
             Page::Work => self.work(p, y0),
             Page::Done => self.done(p, y0),
         }
     }
 
-    fn welcome(&self, p: &mut P, y: f32) {
+    fn welcome(&self, p: &mut P, y: f32, wall: Option<&ID2D1Bitmap>) {
         let cw = W - PAD * 2.0;
         p.text(t!("Kurulum konumu", "Install location"), R::new(PAD + 2.0, y, cw, 20.0), 12.0, true, TEXT, 0.6, Align::Left);
         let r = R::new(PAD, y + 24.0, cw, 46.0);
@@ -134,14 +154,14 @@ impl App {
             Row(t!("Firefox eklentisi", "Firefox extension"), if xpi { t!("İmzalı eklenti Firefox'a otomatik tanıtılır", "The signed extension is registered with Firefox") } else { t!("İmzalı paket yok · kurulumdan sonra elle yüklenir", "No signed package · load it manually after install") }, self.opts.firefox, xpi, Opt::Firefox, None),
             Row(t!("Carl Office", "Carl Office"), t!("Excel, Word, PowerPoint ve PDF açar · arka planda çalışmaz", "Opens Excel, Word, PowerPoint and PDF · no background process"), self.opts.office, true, Opt::Office, Some(payload::office_bytes())),
             Row(t!("Sesli asistan", "Voice assistant"), t!("Ctrl+Alt+A basılıyken komut söyleyin · model ilk kullanımda indirilir", "Hold Ctrl+Alt+A and speak a command · model downloads on first use"), self.opts.assistant, true, Opt::Assistant, None),
-            Row(t!("CarlUI duvar kâğıdı", "CarlUI wallpaper"), t!("Siyah zeminde CarlUI yazısı · masaüstü arka planı olur", "CarlUI lettering on black · set as desktop background"), self.opts.wallpaper, true, Opt::Wallpaper, Some(payload::wallpaper_bytes())),
+            Row(t!("CarlUI duvar kâğıdı", "CarlUI wallpaper"), t!("Koyu mavi-mor dalgalar · masaüstü arka planı olur", "Dark blue-violet waves · set as desktop background"), self.opts.wallpaper, true, Opt::Wallpaper, Some(payload::wallpaper_bytes())),
         ];
         for (i, row) in rows.into_iter().enumerate() {
             let rr = R::new(card.x, card.y + ROW * i as f32, card.w, ROW);
             if i > 0 {
                 p.fill(R::new(rr.x + 16.0, rr.y, rr.w - 32.0, 1.0), 0xFFFFFF, 0.06);
             }
-            option(p, rr, row);
+            option(p, rr, row, if i == 6 { wall } else { None });
         }
 
         let total = payload::installed_bytes(&self.opts);
@@ -182,7 +202,7 @@ impl App {
         }
         let card = R::new(PAD, y + 160.0, cw, 52.0);
         p.card(card);
-        option(p, card, Row(t!("Ayarları ve verileri de kaldır", "Also remove settings and data"), t!(r"%APPDATA%\CarlUI (Carl Vault kasası dahil) ve %LOCALAPPDATA%\CarlUI · Geri Dönüşüm Kutusu'na", r"%APPDATA%\CarlUI (Carl Vault included) and %LOCALAPPDATA%\CarlUI · to the Recycle Bin"), self.purge, true, Opt::Purge, None));
+        option(p, card, Row(t!("Ayarları ve verileri de kaldır", "Also remove settings and data"), t!(r"%APPDATA%\CarlUI (Carl Vault kasası dahil) ve %LOCALAPPDATA%\CarlUI · Geri Dönüşüm Kutusu'na", r"%APPDATA%\CarlUI (Carl Vault included) and %LOCALAPPDATA%\CarlUI · to the Recycle Bin"), self.purge, true, Opt::Purge, None), None);
 
         p.button(R::new(W - PAD - 120.0 - 12.0 - 100.0, H - 58.0, 100.0, 34.0), None, t!("Vazgeç", "Cancel"), Act::Close, true, false);
         primary(p, R::new(W - PAD - 120.0, H - 58.0, 120.0, 34.0), t!("Kaldır", "Uninstall"), Act::Uninstall, RED);

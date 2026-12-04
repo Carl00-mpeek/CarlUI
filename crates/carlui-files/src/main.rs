@@ -20,14 +20,20 @@ mod search;
 mod ui;
 
 use carlui_core::log;
-use windows::Win32::{System::Com::*, UI::HiDpi::*};
+use windows::Win32::{
+    System::{Com::*, Ole::OleInitialize},
+    UI::HiDpi::*,
+};
 
 fn main() {
     log::init("files");
     carlui_ui::tone::follow(&carlui_core::config::load().theme);
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // OLE: pencere dışına sürükle-bırak (SHDoDragDrop) için; STA COM da açar.
+        if OleInitialize(None).is_err() {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
     }
     let args: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).collect();
     std::thread::spawn(arc::sweep);

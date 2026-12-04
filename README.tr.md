@@ -282,9 +282,9 @@ SHA-256 değerini Releases sayfasındakiyle karşılaştırabilirsin.
   `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads` klasöründe gelir;
   tarayıcının eklentiler sayfasında geliştirici modunu açıp **Paketlenmemiş öğe
   yükle** ile bu klasörü seç. Ayrıntı: **Ayarlar → Arama → Tarayıcı eklentisi**.
-- **Duvar kâğıdı:** Kurucuda "CarlUI duvar kâğıdı" seçeneği. Dosyalar
-  [assets/wallpaper](assets/wallpaper) klasöründe (1920×1080, 2560×1440,
-  3840×2160); `tools\make-wallpaper.ps1` ile yeniden üretilebilir.
+- **Duvar kâğıdı:** Kurucuda "CarlUI duvar kâğıdı" seçeneği. Dosya
+  [assets/wallpaper/carlui.png](assets/wallpaper/carlui.png); kurucuda küçük
+  resmin üstüne gelince önizlemesi açılır.
 
 ### Güncelleme
 

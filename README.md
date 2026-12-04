@@ -277,9 +277,9 @@ compare the SHA-256 of your download with the one on the Releases page.
   It ships in `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads`; turn
   on developer mode on your browser's extensions page and use **Load unpacked**
   on that folder. See **Settings → Search → Browser extension**.
-- **Wallpaper:** The installer's "CarlUI wallpaper" option. Files are in
-  [assets/wallpaper](assets/wallpaper) (1920×1080, 2560×1440, 3840×2160) and
-  can be regenerated with `tools\make-wallpaper.ps1`.
+- **Wallpaper:** The installer's "CarlUI wallpaper" option. The file is
+  [assets/wallpaper/carlui.png](assets/wallpaper/carlui.png); the installer shows
+  a preview when you hover its thumbnail.
 
 ### Updates
 

@@ -114,6 +114,8 @@ pub struct App {
     hwnd: HWND,
     rt: Option<ID2D1HwndRenderTarget>,
     logo: Option<ID2D1Bitmap>,
+    /// Duvar kâğıdı seçeneğinin önizlemesi.
+    wall: Option<ID2D1Bitmap>,
     factory: ID2D1Factory,
     fonts: Fonts,
     scale: f32,
@@ -200,6 +202,7 @@ impl App {
             hwnd,
             rt: None,
             logo: None,
+            wall: None,
             factory: unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? },
             fonts: Fonts::new()?,
             scale: 1.0,
@@ -310,9 +313,10 @@ impl App {
         tween::frame();
         carlui_ui::paint::hover_frame();
         if self.logo.is_none() {
-            self.logo = logo_bitmap(rt);
+            self.logo = png_bitmap(rt, payload::LOGO);
+            self.wall = png_bitmap(rt, payload::WALL_PREVIEW);
         }
-        let logo = self.logo.clone();
+        let (logo, wall) = (self.logo.clone(), self.wall.clone());
         unsafe {
             rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
@@ -323,7 +327,7 @@ impl App {
                 p.fill(R::new(0.0, 0.0, view::W, view::H), 0x202028, 1.0);
             }
             p.fill(R::new(0.0, 0.0, view::W, view::H), 0x101014, 0.30);
-            self.draw(&mut p, logo.as_ref());
+            self.draw(&mut p, logo.as_ref(), wall.as_ref());
         }
         self.hits = hits;
     }
@@ -366,12 +370,12 @@ fn wic() -> Option<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok() }
 }
 
-/// Gömülü logo PNG'si → Direct2D bitmap.
-fn logo_bitmap(rt: &ID2D1RenderTarget) -> Option<ID2D1Bitmap> {
+/// Gömülü PNG (logo, duvar kâğıdı önizlemesi) → Direct2D bitmap.
+fn png_bitmap(rt: &ID2D1RenderTarget, png: &[u8]) -> Option<ID2D1Bitmap> {
     let wic = wic()?;
     unsafe {
         let stream = wic.CreateStream().ok()?;
-        stream.InitializeFromMemory(payload::LOGO).ok()?;
+        stream.InitializeFromMemory(png).ok()?;
         let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad).ok()?;
         let frame = dec.GetFrame(0).ok()?;
         let conv = wic.CreateFormatConverter().ok()?;
