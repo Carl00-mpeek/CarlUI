@@ -41,6 +41,8 @@ pub struct Entry {
     pub drive: u32,
     /// Aramada: ad değil, dosyanın içeriği eşleşti.
     pub inside: bool,
+    /// Geri Dönüşüm Kutusu'nda: öğenin silinmeden önceki yolu.
+    pub orig: Option<PathBuf>,
 }
 
 impl Entry {

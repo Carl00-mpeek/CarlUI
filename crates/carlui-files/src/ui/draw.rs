@@ -97,7 +97,13 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
     let ar = R::new(x, y, (sx - 10.0 - x).max(80.0), bh);
     p.round(ar, 6.0, 0xFFFFFF, 0.05);
     p.outline(ar, 6.0, 0xFFFFFF, 0.10);
-    p.glyph(if matches!(pn.loc, Loc::Drives) { '\u{EDA2}' } else if matches!(pn.loc, Loc::Search(..)) { '\u{E721}' } else { '\u{E8B7}' }, R::new(ar.x + 6.0, y, 20.0, bh), 13.0, TEXT, 0.7);
+    let g = match pn.loc {
+        Loc::Drives => '\u{EDA2}',
+        Loc::Search(..) => '\u{E721}',
+        Loc::Trash => '\u{E74D}',
+        _ => '\u{E8B7}',
+    };
+    p.glyph(g, R::new(ar.x + 6.0, y, 20.0, bh), 13.0, TEXT, 0.7);
     crumb_row(ui, p, s, R::new(ar.x + 28.0, y + 3.0, ar.w - 32.0, bh - 6.0));
     // Arama kapsamı düğmesi + küçük arama kutusu.
     let scope = ui.scope.min(1);
@@ -158,6 +164,8 @@ fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
     for d in &ui.drives {
         v.push(It::Link(d.name.clone(), '\u{EDA2}', Loc::Dir(d.path.clone()), 14.0, false));
     }
+    v.push(It::Head(String::new()));
+    v.push(It::Link(t!("Geri Dönüşüm Kutusu", "Recycle Bin").into(), '\u{E74D}', Loc::Trash, 0.0, false));
     let hgt = |it: &It| match it {
         It::Head(s) if s.is_empty() => 12.0,
         It::Head(_) => 30.0,
@@ -297,7 +305,7 @@ fn crumbs(pn: &Panel) -> Vec<(String, Loc)> {
                 v.push((part.to_string(), Loc::Zip(f.clone(), acc.clone())));
             }
         }
-        Loc::Search(..) => v = vec![(pn.title(), pn.loc.clone())],
+        Loc::Search(..) | Loc::Trash => v = vec![(pn.title(), pn.loc.clone())],
     }
     v
 }
@@ -348,15 +356,27 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
     // Sütun başlıkları.
     let pn = &ui.panels[side];
     let searching = matches!(pn.loc, Loc::Search(..));
+    let trash = matches!(pn.loc, Loc::Trash);
     let drives = matches!(pn.loc, Loc::Drives);
     let inner = R::new(r.x + 6.0, hy2, r.w - 12.0, 22.0);
     let size_w = if drives { 170.0 } else { 86.0 };
-    let date_w = if inner.w < 460.0 { 0.0 } else if searching { (inner.w * 0.34).min(260.0) } else { 128.0 };
+    let date_w = if inner.w < 460.0 { 0.0 } else if searching || trash { (inner.w * 0.34).min(260.0) } else { 128.0 };
     let name_w = inner.w - size_w - date_w - 34.0;
     let cols: [(u8, &str, R, Align); 3] = [
         (0, t!("Ad", "Name"), R::new(inner.x + 30.0, hy2, name_w, 22.0), Align::Left),
         (1, if drives { t!("Boş / Toplam", "Free / Total") } else { t!("Boyut", "Size") }, R::new(inner.x + 30.0 + name_w, hy2, size_w - 8.0, 22.0), Align::Right),
-        (2, if searching { t!("Konum", "Location") } else { t!("Değişme", "Modified") }, R::new(inner.right() - date_w + 8.0, hy2, date_w - 12.0, 22.0), Align::Left),
+        (
+            2,
+            if searching {
+                t!("Konum", "Location")
+            } else if trash {
+                t!("Eski konum · silinme", "Original location · deleted")
+            } else {
+                t!("Değişme", "Modified")
+            },
+            R::new(inner.right() - date_w + 8.0, hy2, date_w - 12.0, 22.0),
+            Align::Left,
+        ),
     ];
     for (c, label, cr, al) in cols {
         if cr.w <= 4.0 {
@@ -451,7 +471,16 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
             }
             if date_w > 0.0 {
                 let dr = R::new(rr.right() - date_w + 8.0, rr.y, date_w - 12.0, ROW);
-                let s = if searching { tail_fit(p, &e.path.parent().map(|d| d.display().to_string()).unwrap_or_default(), dr.w, 12.0) } else { fsx::date(e.mtime) };
+                let s = if searching {
+                    tail_fit(p, &e.path.parent().map(|d| d.display().to_string()).unwrap_or_default(), dr.w, 12.0)
+                } else if let Some(o) = e.orig.as_ref().filter(|_| trash) {
+                    // Tarih sona sabit; yer kalanına sığdırılır.
+                    let when = format!("  ·  {}", fsx::date(e.mtime));
+                    let ww = p.fonts.width(&when, 12.0, false);
+                    format!("{}{when}", tail_fit(p, &o.parent().map(|d| d.display().to_string()).unwrap_or_default(), (dr.w - ww).max(0.0), 12.0))
+                } else {
+                    fsx::date(e.mtime)
+                };
                 p.text(&s, dr, 12.0, false, TEXT, 0.55, Align::Left);
             }
         }
@@ -474,6 +503,8 @@ fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(usize, Optio
             t!("Süzgece uyan öğe yok", "Nothing matches the filter").to_string()
         } else if searching {
             if pn.search_done { t!("Sonuç yok", "No results") } else { t!("Aranıyor…", "Searching…") }.to_string()
+        } else if trash {
+            t!("Geri Dönüşüm Kutusu boş", "The Recycle Bin is empty").to_string()
         } else {
             t!("Bu klasör boş", "This folder is empty").to_string()
         })

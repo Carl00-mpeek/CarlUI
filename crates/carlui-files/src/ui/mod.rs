@@ -96,6 +96,8 @@ enum Op {
     Delete { paths: Vec<PathBuf>, permanent: bool },
     Open { side: usize, entry: Entry },
     Menu { side: usize, row: Option<usize> },
+    /// Geri Dönüşüm Kutusu: seçilileri kalıcı sil.
+    Purge(Vec<Entry>),
 }
 
 /// İş bitince yapılacak.
@@ -320,6 +322,7 @@ impl Ui {
         p.error = None;
         match p.loc.clone() {
             Loc::Drives => work(&mail, move |m| m.send(Msg::Listed { side, gen, res: Ok(fsx::drives()), zip: None, stamp: 0, note: None })),
+            Loc::Trash => work(&mail, move |m| m.send(Msg::Listed { side, gen, res: crate::trash::list(), zip: None, stamp: 0, note: None })),
             Loc::Dir(d) => work(&mail, move |m| {
                 let stamp = dir_stamp(&d);
                 m.send(Msg::Listed { side, gen, res: fsx::list_dir(&d), zip: None, stamp, note: None })
@@ -545,6 +548,7 @@ impl Ui {
             return match &p.loc {
                 Loc::Zip(f, _) => Some(Target::Zip(f.clone(), e.path.to_string_lossy().into_owned())),
                 Loc::Drives => Some(Target::Dir(e.path.clone())),
+                Loc::Trash => None,
                 _ if p.unpacked.is_some() => None,
                 _ => Some(Target::Dir(e.path.clone())),
             };
@@ -563,7 +567,7 @@ impl Ui {
         };
         let p = &self.panels[self.side];
         let items = p.picked();
-        if items.is_empty() || matches!(p.loc, Loc::Drives) {
+        if items.is_empty() || matches!(p.loc, Loc::Drives | Loc::Trash) {
             return;
         }
         self.later(Op::Transfer { items, src: p.loc.clone(), ro: p.unpacked.is_some(), to, mv });
@@ -638,6 +642,13 @@ impl Ui {
 
     fn delete(&mut self, permanent: bool) {
         let p = &self.panels[self.side];
+        if matches!(p.loc, Loc::Trash) {
+            let items = p.picked();
+            if !items.is_empty() {
+                self.later(Op::Purge(items));
+            }
+            return;
+        }
         if p.unpacked.is_some() || matches!(p.loc, Loc::Zip(..) | Loc::Drives) {
             self.say(vec![t!("Burada silinemez (salt okunur).", "Can't delete here (read-only).").into()], true);
             return;
@@ -665,6 +676,76 @@ impl Ui {
         self.start(title.into(), move |_| (fsx::delete(&paths, permanent), After::Refresh));
     }
 
+    /// Kutudaki öğeleri geri yükler ya da (onayla) kalıcı siler.
+    fn run_trash(&mut self, items: Vec<Entry>, purge: bool) {
+        if purge {
+            let n = items.len();
+            let rows = vec![
+                Row::Header(t!(format!("{n} öğe kalıcı olarak silinsin mi? Geri alınamaz."), format!("Permanently delete {n} items? This can't be undone."))),
+                item(1, t!("Kalıcı olarak sil", "Delete permanently"), '\u{E74D}'),
+                item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
+            ];
+            if glassmenu::run_popup_default(self.hwnd, rows, None, cursor(), 1) != Some(1) {
+                return;
+            }
+            self.start(t!("Siliniyor", "Deleting").into(), move |_| (crate::trash::purge(&items), After::Refresh));
+        } else {
+            self.start(t!("Geri yükleniyor", "Restoring").into(), move |_| (crate::trash::restore(&items), After::Refresh));
+        }
+    }
+
+    fn run_empty(&mut self) {
+        let rows = vec![
+            Row::Header(t!("Geri Dönüşüm Kutusu boşaltılsın mı? İçindekiler kalıcı olarak silinir.", "Empty the Recycle Bin? Everything in it is deleted permanently.").into()),
+            item(1, t!("Kutuyu boşalt", "Empty Recycle Bin"), '\u{E74D}'),
+            item(0, t!("Vazgeç", "Cancel"), '\u{E711}'),
+        ];
+        if glassmenu::run_popup_default(self.hwnd, rows, None, cursor(), 1) != Some(1) {
+            return;
+        }
+        self.start(t!("Kutu boşaltılıyor", "Emptying Recycle Bin").into(), move |_| (crate::trash::empty(), After::Refresh));
+    }
+
+    /// Kutudaki öğenin sağ tık menüsü.
+    fn trash_menu(&mut self, side: usize, row: Option<usize>) {
+        let p = &self.panels[side];
+        let picked = p.picked();
+        let mut rows = Vec::new();
+        let one = picked.first().filter(|_| row.is_some()).cloned();
+        if let Some(e) = &one {
+            if !e.dir {
+                rows.push(item(1, t!("Aç", "Open"), '\u{E8E5}'));
+            }
+            rows.push(item(2, t!("Geri yükle", "Restore"), '\u{E7A7}'));
+            rows.push(Row::Sep);
+            rows.push(item(3, t!("Kalıcı olarak sil   Del", "Delete permanently   Del"), '\u{E74D}'));
+        } else {
+            rows.push(item(4, t!("Yenile   Ctrl+R", "Refresh   Ctrl+R"), '\u{E72C}'));
+            if !p.all.is_empty() {
+                rows.push(item(5, t!("Tümünü geri yükle", "Restore all items"), '\u{E7A7}'));
+                rows.push(Row::Sep);
+                rows.push(item(6, t!("Kutuyu boşalt", "Empty Recycle Bin"), '\u{E74D}'));
+            }
+        }
+        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        match id {
+            1 => {
+                if let Some(e) = one {
+                    self.open_entry(side, e);
+                }
+            }
+            2 => self.run_trash(picked, false),
+            3 => self.run_trash(picked, true),
+            4 => self.refresh(side),
+            5 => {
+                let all = self.panels[side].all.clone();
+                self.run_trash(all, false);
+            }
+            6 => self.run_empty(),
+            _ => {}
+        }
+    }
+
     // ------------------------------------------------------------- açmak
 
     fn open_current(&mut self, side: usize) {
@@ -682,6 +763,8 @@ impl Ui {
                     self.later(Op::Open { side, entry: e });
                 }
             }
+            // Kutudaki klasörün içi gezilmez (içinde değişiklik yapılabilirdi).
+            Loc::Trash if e.dir => self.say(vec![t!("Klasörü açmak için önce geri yükleyin.", "Restore the folder first to open it.").into()], false),
             _ => {
                 if e.dir {
                     self.navigate(side, Loc::Dir(e.path));
@@ -772,6 +855,9 @@ impl Ui {
     // ------------------------------------------------------------- menüler
 
     fn run_menu(&mut self, side: usize, row: Option<usize>) {
+        if matches!(self.panels[side].loc, Loc::Trash) {
+            return self.trash_menu(side, row);
+        }
         let p = &self.panels[side];
         let ro = p.read_only();
         let zip = matches!(p.loc, Loc::Zip(..));
@@ -1002,7 +1088,7 @@ impl Ui {
     fn copy_clip(&mut self, cut: bool) {
         let p = &self.panels[self.side];
         let items = p.picked();
-        if items.is_empty() || matches!(p.loc, Loc::Drives) {
+        if items.is_empty() || matches!(p.loc, Loc::Drives | Loc::Trash) {
             return;
         }
         let n = items.len();
@@ -1106,7 +1192,7 @@ impl Ui {
         let Some(d) = self.drag.as_ref() else { return };
         let src = &self.panels[d.side];
         // Arşiv içindekiler diskte yok; yerinde kalır (panel içi sürükleme sürer).
-        if matches!(src.loc, Loc::Zip(..) | Loc::Drives) {
+        if matches!(src.loc, Loc::Zip(..) | Loc::Drives | Loc::Trash) {
             return;
         }
         let ro = src.read_only() && !matches!(src.loc, Loc::Search(..));
@@ -1497,7 +1583,7 @@ impl View for Ui {
             return;
         }
         if let Some(d) = self.drag.as_mut() {
-            if !d.moved && ((at.0 - d.start.0).powi(2) + (at.1 - d.start.1).powi(2)).sqrt() > 6.0 && !matches!(self.panels[d.side].loc, Loc::Drives) {
+            if !d.moved && ((at.0 - d.start.0).powi(2) + (at.1 - d.start.1).powi(2)).sqrt() > 6.0 && !matches!(self.panels[d.side].loc, Loc::Drives | Loc::Trash) {
                 d.moved = true;
             }
         }
@@ -1721,6 +1807,7 @@ impl View for Ui {
                 Op::Delete { paths, permanent } => self.run_delete(paths, permanent),
                 Op::Open { side, entry } => self.run_open(side, entry),
                 Op::Menu { side, row } => self.run_menu(side, row),
+                Op::Purge(items) => self.run_trash(items, true),
             }
         }
         self.ticks = self.ticks.wrapping_add(1);

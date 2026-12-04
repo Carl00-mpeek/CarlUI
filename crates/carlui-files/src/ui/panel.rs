@@ -18,6 +18,8 @@ pub enum Loc {
     Zip(PathBuf, String),
     /// Arama sonuçları: sorgu ve aranan yerin adı.
     Search(String, String),
+    /// Geri Dönüşüm Kutusu (tüm sürücüler).
+    Trash,
 }
 
 impl Loc {
@@ -192,7 +194,7 @@ impl Panel {
     /// Bir üst konum; yoksa None.
     pub fn parent(&self) -> Option<(Loc, String)> {
         match &self.loc {
-            Loc::Drives | Loc::Search(..) => None,
+            Loc::Drives | Loc::Search(..) | Loc::Trash => None,
             Loc::Dir(p) => {
                 // Açılmış arşivin kökünden yukarı: arşivin bulunduğu klasör.
                 if let Some(u) = &self.unpacked {
@@ -396,7 +398,7 @@ impl Panel {
     }
 
     pub fn read_only(&self) -> bool {
-        self.unpacked.is_some() || matches!(self.loc, Loc::Drives | Loc::Search(..))
+        self.unpacked.is_some() || matches!(self.loc, Loc::Drives | Loc::Search(..) | Loc::Trash)
     }
 
     /// Pencere başlığı (Gezgin gibi): tek öğe seçiliyse onun adı, yoksa
@@ -437,6 +439,7 @@ impl Panel {
                 }
             }
             Loc::Search(q, place) => t!(format!("“{q}” · {place}"), format!("“{q}” · {place}")),
+            Loc::Trash => t!("Geri Dönüşüm Kutusu", "Recycle Bin").into(),
         }
     }
 }

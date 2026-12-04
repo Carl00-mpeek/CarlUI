@@ -17,6 +17,7 @@ mod arc;
 mod field;
 mod fsx;
 mod search;
+mod trash;
 mod ui;
 
 use carlui_core::log;
