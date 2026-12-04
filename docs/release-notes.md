@@ -1,25 +1,17 @@
 ## Türkçe
 
-**CarlUI 1.5.5: pencere başlıklarında simge ve ad, Carl Dosyalar'da sürükle-bırak, yeni duvar kâğıdı.**
+**CarlUI 1.5.6: Carl Dosyalar'da Geri Dönüşüm Kutusu, dock'tan açılan klasörler Carl Dosyalar'da.**
 
 **Değişiklikler**
-- **Başlık çubuğu:** CarlUI pencerelerinin sol üstünde artık uygulama simgesi ve adı görünür (Windows 11 düzeni, Windows 10 camında da).
-- **Görev Yöneticisi:** CarlUI modülleri Windows'un ve CarlUI'nin Görev Yöneticisi'nde tek grupta, Türkçe adlarıyla toplanır.
-- **Carl Dosyalar sürükle-bırak:** dosyaları masaüstüne veya Gezgin'e sürükleyebilir, sol menüdeki klasörlere bırakabilirsiniz.
-- **Shift+Delete:** kalıcı silme onayında Enter doğrudan "Sil"i seçer.
-- **Yeniden adlandırma** dosya uzantısını korur.
-- **Yeni duvar kâğıdı:** kurulumdaki duvar kâğıdı seçeneği artık önizlemesiyle gösterilir.
+- **Geri Dönüşüm Kutusu:** Carl Dosyalar'ın sol menüsünden açılır. Öğeler asıl adlarıyla, eski konumları ve silinme tarihleriyle listelenir; sağ tıkla geri yüklenebilir, kalıcı silinebilir ya da kutu boşaltılabilir (kalıcı işlemler onay ister).
+- **Dock:** "Klasörleri Carl Dosyalar'da aç" ayarı açıkken Hızlı Erişim, klasör yığınları ve Geri Dönüşüm Kutusu Carl Dosyalar'da açılır; ayar kapalıyken Gezgin açılır.
 
 ---
 
 ## English
 
-**CarlUI 1.5.5: window title icons and names, drag and drop in Carl Files, a new wallpaper.**
+**CarlUI 1.5.6: the Recycle Bin in Carl Files, and folders opened from the dock go to Carl Files.**
 
 **Changes**
-- **Title bar:** CarlUI windows now show the app icon and name at the top left (Windows 11 layout, also on Windows 10 glass).
-- **Task Manager:** CarlUI modules are grouped together in Windows' and CarlUI's Task Manager, with localized names.
-- **Carl Files drag and drop:** drag files to the desktop or Explorer, and drop them on folders in the sidebar.
-- **Shift+Delete:** Enter now picks "Delete" in the permanent delete prompt.
-- **Rename** keeps the file extension.
-- **New wallpaper:** the setup's wallpaper option now shows a preview.
+- **Recycle Bin:** open it from the Carl Files sidebar. Items are listed by their original names, with their original locations and deletion dates; right-click to restore, delete permanently or empty the bin (permanent actions ask first).
+- **Dock:** with "Open folders in Carl Files" on, Quick Access, folder stacks and the Recycle Bin open in Carl Files; with it off, Explorer opens.
