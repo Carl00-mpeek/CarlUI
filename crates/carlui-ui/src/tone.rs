@@ -60,6 +60,10 @@ pub fn follow_window(t: &carlui_core::config::ThemeConfig, hwnd: windows::Win32:
     caption(hwnd);
     if WIN10_GLASS.load(Ordering::Relaxed) && was != light() {
         win10_tint(hwnd);
+        // Kendi çizdiğimiz başlık yazısı yeni temanın rengine geçsin.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::RedrawWindow(hwnd, None, None, windows::Win32::Graphics::Gdi::RDW_FRAME | windows::Win32::Graphics::Gdi::RDW_INVALIDATE);
+        }
     }
     was != light()
 }
@@ -102,18 +106,39 @@ unsafe extern "system" fn rim_proc(
     use windows::Win32::Foundation::{LRESULT, RECT};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::*;
+    // Başlık şeridi istemci alanındaysa küçült/büyüt/kapat düğmelerinin
+    // üstüne gelme, basma ve isabet testini DWM yürütür.
+    let band = crate::caption::inset(hwnd);
+    if band > 0 {
+        let mut res = LRESULT(0);
+        if windows::Win32::Graphics::Dwm::DwmDefWindowProc(hwnd, msg, wp, lp, &mut res).as_bool() {
+            return res;
+        }
+    }
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    let titled = style & WS_CAPTION.0 == WS_CAPTION.0;
     match msg {
-        WM_NCCALCSIZE if wp.0 != 0 && !IsZoomed(hwnd).as_bool() => {
+        WM_NCCALCSIZE if wp.0 != 0 => {
             let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
             let w = p.rgrc[0];
             let r = DefSubclassProc(hwnd, msg, wp, lp);
             let c = &mut p.rgrc[0];
-            *c = RECT { left: w.left, top: c.top, right: w.right, bottom: w.bottom };
+            let zoomed = IsZoomed(hwnd).as_bool();
+            if titled {
+                // İstemci alanı başlık şeridini de kaplar (bkz. `caption`).
+                // Ekranı kaplayınca kenarlık ekran dışında kalır: şerit onun altından başlar.
+                let top = if zoomed { w.top + (c.left - w.left).max(0) } else { w.top };
+                crate::caption::set_inset(hwnd, c.top - top);
+                c.top = top;
+            }
+            if !zoomed {
+                *c = RECT { left: w.left, top: c.top, right: w.right, bottom: w.bottom };
+            }
             r
         }
         WM_NCHITTEST => {
             let r = DefSubclassProc(hwnd, msg, wp, lp);
-            if r.0 != HTCLIENT as isize || IsZoomed(hwnd).as_bool() {
+            if r.0 != HTCLIENT as isize {
                 return r;
             }
             let mut f = RECT::default();
@@ -122,6 +147,29 @@ unsafe extern "system" fn rim_proc(
             }
             let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
             let b = (8 * windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) / 96) as i32;
+            let zoomed = IsZoomed(hwnd).as_bool();
+            let sizable = style & WS_THICKFRAME.0 != 0 && !zoomed;
+            if band > 0 {
+                let mut o = windows::Win32::Foundation::POINT::default();
+                let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut o);
+                if y < o.y + band {
+                    let hit = if sizable && y < f.top + b {
+                        if x < f.left + b * 2 {
+                            HTTOPLEFT
+                        } else if x >= f.right - b * 2 {
+                            HTTOPRIGHT
+                        } else {
+                            HTTOP
+                        }
+                    } else {
+                        HTCAPTION
+                    };
+                    return LRESULT(hit as isize);
+                }
+            }
+            if zoomed {
+                return r;
+            }
             let (l, rt, bt) = (x < f.left + b, x >= f.right - b, y >= f.bottom - b);
             let hit = match (l, rt, bt) {
                 (true, _, true) => HTBOTTOMLEFT,
@@ -133,7 +181,17 @@ unsafe extern "system" fn rim_proc(
             };
             LRESULT(hit as isize)
         }
+        // Başlık yazısı öndelik ve ad değişince yeniden çizilir.
+        WM_NCACTIVATE | WM_SETTEXT if band > 0 => {
+            let r = DefSubclassProc(hwnd, msg, wp, lp);
+            let mut c = RECT::default();
+            let _ = GetClientRect(hwnd, &mut c);
+            c.bottom = band;
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(hwnd, Some(&c), false);
+            r
+        }
         WM_NCDESTROY => {
+            crate::caption::clear(hwnd);
             let _ = RemoveWindowSubclass(hwnd, Some(rim_proc), RIM_ID);
             DefSubclassProc(hwnd, msg, wp, lp)
         }

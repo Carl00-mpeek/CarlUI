@@ -125,19 +125,21 @@ impl Win {
             }
         }
         let s = self.scale;
-        let (w, h) = (pw as f32 / s, ph as f32 / s);
+        let band = carlui_ui::caption::inset(hwnd);
+        let (w, h) = (pw as f32 / s, (ph as i32 - band).max(1) as f32 / s);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         tween::frame();
         unsafe {
             rt.BeginDraw();
-            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
         {
             let base: ID2D1RenderTarget = rt.cast()?;
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             ui::paint(&mut self.app, &mut p, w, h, s);
+            carlui_ui::caption::band(&base, hwnd);
         }
         self.hits = hits;
         self.app.sync_title();
@@ -163,8 +165,9 @@ impl Win {
     }
 }
 
-fn xy(lp: LPARAM) -> (f32, f32) {
-    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
+/// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
+fn xy(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - carlui_ui::caption::inset(hwnd) as f32)
 }
 
 fn keys() -> Keys {
@@ -177,7 +180,7 @@ fn keys() -> Keys {
 
 fn mouse_event(hwnd: HWND, m: Mouse, lp: LPARAM) {
     with(|a| {
-        let (x, y) = xy(lp);
+        let (x, y) = xy(hwnd, lp);
         a.mouse = (x / a.scale, y / a.scale);
         let k = keys();
         match m {
@@ -273,7 +276,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_MOUSEMOVE => {
             with(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 if !a.captured {
                     a.invalidate();

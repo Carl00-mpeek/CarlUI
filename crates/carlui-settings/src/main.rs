@@ -500,7 +500,9 @@ impl App {
         };
         let rt = &tgt;
         let s = self.scale;
-        let (w, h) = (pw as f32 / s, ph as f32 / s);
+        // Windows 10 camında başlık şeridi istemci alanındadır (bkz. `carlui_ui::caption`).
+        let band = if self.snap.is_some() { 0 } else { carlui_ui::caption::inset(self.hwnd) };
+        let (w, h) = (pw as f32 / s, (ph as f32 - band as f32) / s);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         let cw = (w - SIDEBAR - 64.0).min(ui::W_MAX);
@@ -547,14 +549,19 @@ impl App {
         let info_wake;
         unsafe {
             rt.BeginDraw();
-            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
         {
             let base: ID2D1RenderTarget = rt.cast()?;
             let mut p = P { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: carlui_ui::tone::accent(self.accent) };
-            p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
-            p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
+            // Zemin ve kenar çubuğu başlık şeridine de uzanır: pencere tek parça görünür.
+            let up = band as f32 / s;
+            p.fill(R::new(0.0, -up, w, h + up), 0x101014, 0.30);
+            p.fill(R::new(0.0, -up, SIDEBAR, h + up), 0x000000, 0.12);
+            if band > 0 {
+                carlui_ui::caption::draw(&base, self.hwnd);
+            }
             self.sidebar(&mut p, h);
 
             // Başlık sabit, satırlar kaydırılır ve başlığın altında kırpılır.
@@ -695,8 +702,9 @@ impl App {
     }
 }
 
-fn xy(lp: LPARAM) -> (f32, f32) {
-    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
+/// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
+fn xy(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - carlui_ui::caption::inset(hwnd) as f32)
 }
 
 const JUMP_TAG: usize = 0x4A4D;
@@ -746,7 +754,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_MOUSEMOVE => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
                 // Yalnızca sürükleme varsa ya da bir vurgu değişiyorsa çiz; her
                 // fare hareketinde bütün pencereyi çizmek GPU'yu boşuna yorar.
@@ -766,7 +774,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONDOWN => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 match a.hit_at(a.mouse) {
                     Some(act) => a.act(act),

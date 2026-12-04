@@ -3,6 +3,7 @@
 //! bildirimler, görev yöneticisi ve ayarlar aynı parçaları kullanır; böylece görünüm ve
 //! his her yerde aynı kalır.
 
+pub mod caption;
 pub mod gfx;
 pub mod glass;
 pub mod glassgrid;

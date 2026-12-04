@@ -399,6 +399,21 @@ impl Panel {
         self.unpacked.is_some() || matches!(self.loc, Loc::Drives | Loc::Search(..))
     }
 
+    /// Pencere başlığı (Gezgin gibi): tek öğe seçiliyse onun adı, yoksa
+    /// bulunulan klasörün adı.
+    pub fn caption(&self) -> String {
+        if self.sel.len() == 1 {
+            if let Some(e) = self.sel.iter().next().and_then(|&i| self.all.get(i)) {
+                return e.name.clone();
+            }
+        }
+        let t = self.title();
+        match &self.loc {
+            Loc::Dir(_) | Loc::Zip(..) => t.trim_end_matches('\\').rsplit('\\').next().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or(t),
+            _ => t,
+        }
+    }
+
     pub fn title(&self) -> String {
         match &self.loc {
             Loc::Drives => t!("Bu bilgisayar", "This PC").into(),
