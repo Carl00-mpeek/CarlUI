@@ -25,23 +25,59 @@ const MAX: usize = 15;
 /// Çöp kutusu dolu/boş yoklaması (simge değişsin; Gezgin'den boşaltılsa da).
 pub const TIMER_TRASH: usize = 77;
 
+/// Dosya, klasör ya da kısayol açar. Klasörler (kısayolla gösterilenler de)
+/// "Klasörleri Carl Dosyalar'da aç" ayarı açıksa Carl Dosyalar'a gider:
+/// açık "open" fiili kayıttaki varsayılan fiili atladığından bunu burada
+/// kendimiz yapıyoruz.
 pub fn open(target: &str) {
+    if let Some(dir) = folder_of(target) {
+        if let Some(exe) = carl_files() {
+            // Sondaki "\" kapanış tırnağını kaçırmasın ("C:\" → "C:\\").
+            let arg = if dir.ends_with('\\') { format!("\"{dir}\\\"") } else { format!("\"{dir}\"") };
+            return launch(&exe, &arg);
+        }
+    }
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     }
 }
 
-/// Çöp kutusunu açar: Carl Dosyalar kuruluysa onun kutu görünümünde,
-/// değilse Gezgin'de.
-pub fn open_trash() {
-    let exe = carlui_core::paths::sibling_exe("carlui-files.exe");
-    if !exe.exists() {
-        return open(RECYCLE_BIN);
+/// Hedef bir klasörse (ya da klasöre giden kısayolsa) o klasör.
+fn folder_of(target: &str) -> Option<String> {
+    let p = std::path::Path::new(target);
+    if p.is_dir() {
+        return Some(target.to_string());
     }
+    if target.to_lowercase().ends_with(".lnk") {
+        let (t, _) = crate::apps::resolve_lnk(target)?;
+        return (!t.is_empty() && std::path::Path::new(&t).is_dir()).then_some(t);
+    }
+    None
+}
+
+/// Ayar açık ve Carl Dosyalar kuruluysa onun yolu.
+fn carl_files() -> Option<PathBuf> {
+    if !carlui_core::folders::is_default() {
+        return None;
+    }
+    let exe = carlui_core::paths::sibling_exe("carlui-files.exe");
+    exe.exists().then_some(exe)
+}
+
+fn launch(exe: &std::path::Path, args: &str) {
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(exe.as_os_str()), w!("shell:RecycleBinFolder"), PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(exe.as_os_str()), &HSTRING::from(args), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
+/// Çöp kutusunu açar: ayar açıksa Carl Dosyalar'ın kutu görünümünde,
+/// değilse Gezgin'de.
+pub fn open_trash() {
+    match carl_files() {
+        Some(exe) => launch(&exe, "shell:RecycleBinFolder"),
+        None => open(RECYCLE_BIN),
     }
 }
 

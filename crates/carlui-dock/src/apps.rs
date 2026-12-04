@@ -236,7 +236,7 @@ pub fn display_name(app: &AppId, exe_original_case: &str) -> String {
 }
 
 /// Kısayolun (.lnk) hedef exe'si ve argümanları.
-fn resolve_lnk(path: &str) -> Option<(String, String)> {
+pub(crate) fn resolve_lnk(path: &str) -> Option<(String, String)> {
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         link.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(path), STGM_READ).ok()?;
