@@ -171,7 +171,12 @@ impl<V: View> Host<V> {
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             let (w, h) = (pw as f32 / s, ph as f32 / s);
             p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
-            self.view.paint(&mut p, w, h);
+            // Windows 10 camında başlık şeridi istemci alanındadır (bkz. `caption`):
+            // ad ve simge oraya çizilir, içerik şeridin altından başlar.
+            let top = crate::caption::inset(hwnd);
+            crate::caption::draw(&base, hwnd);
+            unsafe { base.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: top as f32 }) };
+            self.view.paint(&mut p, w, h - top as f32 / s);
         }
         self.hits = hits;
         let r = unsafe { rt.EndDraw(None, None) };
@@ -190,9 +195,9 @@ impl<V: View> Host<V> {
         self.hits.iter().rev().find(|(r, _)| r.contains(pt)).map(|(_, a)| a.clone())
     }
 
-    fn pt(&self, lp: LPARAM) -> (f32, f32) {
+    fn pt(&self, hwnd: HWND, lp: LPARAM) -> (f32, f32) {
         let x = (lp.0 & 0xFFFF) as i16 as f32;
-        let y = ((lp.0 >> 16) & 0xFFFF) as i16 as f32;
+        let y = ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - crate::caption::inset(hwnd) as f32;
         (x / self.scale, y / self.scale)
     }
 }
@@ -252,7 +257,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
         WM_LBUTTONDOWN => {
             let drag = with::<V, _>(|h| {
                 h.pressed = true;
-                let pt = h.pt(lp);
+                let pt = h.pt(hwnd, lp);
                 let a = h.hit_at(pt)?;
                 h.dragging = h.view.press(&a, pt, &mut ctx);
                 Some(h.dragging)
@@ -269,7 +274,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             with::<V, _>(|h| {
                 h.dragging = false;
                 h.pressed = false;
-                let pt = h.pt(lp);
+                let pt = h.pt(hwnd, lp);
                 h.view.release(pt, &mut ctx);
             });
             let _ = ReleaseCapture();
@@ -289,7 +294,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
         }
         WM_MOUSEMOVE => {
             with::<V, _>(|h| {
-                h.mouse = h.pt(lp);
+                h.mouse = h.pt(hwnd, lp);
                 if h.dragging {
                     let pt = h.mouse;
                     h.view.drag(pt, &mut ctx);
@@ -308,7 +313,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
         WM_LBUTTONUP | WM_RBUTTONUP => {
             with::<V, _>(|h| {
                 let pressed = msg == WM_LBUTTONUP && std::mem::take(&mut h.pressed);
-                let pt = h.pt(lp);
+                let pt = h.pt(hwnd, lp);
                 if let Some(a) = h.hit_at(pt) {
                     if msg == WM_LBUTTONUP {
                         if !pressed {
@@ -326,7 +331,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
         WM_XBUTTONUP => {
             let forward = (wp.0 >> 16) & 0xFFFF == 2;
             let done = with::<V, _>(|h| {
-                let at = ((lp.0 & 0xFFFF) as i16 as f32 / h.scale, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / h.scale);
+                let at = h.pt(hwnd, lp);
                 h.view.side_button(forward, at, &mut ctx)
             })
             .unwrap_or(false);
@@ -341,7 +346,7 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             with::<V, _>(|h| {
                 let mut p = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
                 let _ = ScreenToClient(hwnd, &mut p);
-                let at = (p.x as f32 / h.scale, p.y as f32 / h.scale);
+                let at = (p.x as f32 / h.scale, (p.y - crate::caption::inset(hwnd)) as f32 / h.scale);
                 h.view.wheel(d, at, &mut ctx)
             });
             after(hwnd, ctx);

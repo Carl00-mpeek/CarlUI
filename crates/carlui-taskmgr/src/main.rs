@@ -425,18 +425,19 @@ impl App {
             }
         }
         let s = self.scale;
-        let (w, h) = (pw as f32 / s, ph as f32 / s);
+        let band = carlui_ui::caption::inset(self.hwnd);
+        let (w, h) = (pw as f32 / s, (ph as i32 - band).max(1) as f32 / s);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         unsafe {
             rt.BeginDraw();
-            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
         }
         // Yalnızca kirli bölge: dışı GPU'da hiç çizilmez, önceki kare kalır.
         let partial = !full && (dirty.left > 0 || dirty.top > 0 || dirty.right < rc.right || dirty.bottom < rc.bottom) && dirty.right > dirty.left && dirty.bottom > dirty.top;
         unsafe {
             if partial {
-                let c = D2D_RECT_F { left: dirty.left as f32 / s, top: dirty.top as f32 / s, right: dirty.right as f32 / s, bottom: dirty.bottom as f32 / s };
+                let c = D2D_RECT_F { left: dirty.left as f32 / s, top: (dirty.top - band) as f32 / s, right: dirty.right as f32 / s, bottom: (dirty.bottom - band) as f32 / s };
                 rt.PushAxisAlignedClip(&c, D2D1_ANTIALIAS_MODE_ALIASED);
             }
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
@@ -444,6 +445,7 @@ impl App {
         carlui_ui::paint::hover_frame();
         let base: ID2D1RenderTarget = rt.cast()?;
         self.scene(&base, &mut hits, w, h);
+        carlui_ui::caption::band(&base, self.hwnd);
         self.hits = hits;
         unsafe {
             if partial {
@@ -572,8 +574,9 @@ impl App {
     }
 }
 
-fn xy(lp: LPARAM) -> (f32, f32) {
-    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
+/// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
+fn xy(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - carlui_ui::caption::inset(hwnd) as f32)
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -630,7 +633,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_MOUSEMOVE => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
                 // Her fare hareketinde bütün pencereyi (yüzlerce satır + akrilik)
                 // yeniden çizmek zayıf ekran kartlarında %15'e varan GPU yiyordu.
@@ -641,7 +644,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 a.mouse = pt;
                 if let Some(d) = dirty {
                     let s = a.scale;
-                    let r = RECT { left: (d.x * s).floor() as i32 - 2, top: (d.y * s).floor() as i32 - 2, right: (d.right() * s).ceil() as i32 + 2, bottom: (d.bottom() * s).ceil() as i32 + 2 };
+                    let band = carlui_ui::caption::inset(hwnd);
+                    let r = RECT { left: (d.x * s).floor() as i32 - 2, top: (d.y * s).floor() as i32 - 2 + band, right: (d.right() * s).ceil() as i32 + 2, bottom: (d.bottom() * s).ceil() as i32 + 2 + band };
                     let since = a.last_paint.elapsed().as_millis();
                     if since >= HOVER_FRAME_MS && a.hover_pending.is_none() {
                         let _ = InvalidateRect(hwnd, Some(&r), false);
@@ -660,7 +664,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONDOWN => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
                 if let Some(act) = a.hit_at(pt) {
                     a.act(act);
@@ -670,7 +674,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_RBUTTONUP => {
             let target = with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 match a.hit_at((x / a.scale, y / a.scale)) {
                     Some(Act::Proc(pid)) => Some(Act::Proc(pid)),
                     Some(Act::Group(k)) | Some(Act::Expand(k)) => Some(Act::Group(k)),

@@ -305,6 +305,8 @@ impl App {
     /// Sayfayı verilen hedefe çizer (pencere ya da PNG için bitmap).
     fn render(&mut self, rt: &ID2D1RenderTarget, opaque: bool) {
         let s = self.scale;
+        // PNG çıktısında (opaque) başlık şeridi yok.
+        let band = if opaque { 0 } else { carlui_ui::caption::inset(self.hwnd) };
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         tween::frame();
@@ -314,7 +316,7 @@ impl App {
         }
         let logo = self.logo.clone();
         unsafe {
-            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
         {
@@ -324,6 +326,9 @@ impl App {
             }
             p.fill(R::new(0.0, 0.0, view::W, view::H), 0x101014, 0.30);
             self.draw(&mut p, logo.as_ref());
+            if band > 0 {
+                carlui_ui::caption::band(rt, self.hwnd);
+            }
         }
         self.hits = hits;
     }
@@ -453,8 +458,9 @@ fn headless(mode: Mode, opts: install::Options, purge: bool) {
     let _ = std::fs::write(dir.join("setup-report.txt"), text);
 }
 
-fn xy(lp: LPARAM) -> (f32, f32) {
-    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
+/// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
+fn xy(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - carlui_ui::caption::inset(hwnd) as f32)
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -474,7 +480,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_MOUSEMOVE => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
                 // Yalnızca bir vurgu değişiyorsa çiz (her harekette çizmek GPU yorar).
                 if carlui_ui::paint::hover_changed(&a.hits, a.mouse, pt) {
@@ -486,7 +492,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONDOWN => {
             with_app(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 if let Some(act) = a.hits.iter().rev().find(|(r, _)| r.contains(a.mouse)).map(|(_, act)| act.clone()) {
                     a.act(act);

@@ -132,19 +132,21 @@ impl Win {
             }
         }
         let s = self.scale;
-        let (w, h) = (pw as f32 / s, ph as f32 / s);
+        let band = carlui_ui::caption::inset(hwnd);
+        let (w, h) = (pw as f32 / s, (ph as i32 - band).max(1) as f32 / s);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         tween::frame();
         carlui_ui::paint::hover_frame();
         unsafe {
             rt.BeginDraw();
-            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
         {
             let base: ID2D1RenderTarget = rt.cast()?;
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
+            carlui_ui::caption::band(&base, hwnd);
             let over = ui::paint(&self.app, &mut p, w, h);
             self.app.max_scroll = over;
             if self.app.scroll > over {
@@ -185,8 +187,9 @@ impl Win {
     }
 }
 
-fn xy(lp: LPARAM) -> (f32, f32) {
-    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32)
+/// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
+fn xy(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
+    ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 - carlui_ui::caption::inset(hwnd) as f32)
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -224,7 +227,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_MOUSEMOVE => {
             with(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
                 // Yalnızca bir vurgu değişiyorsa çiz (her harekette çizmek GPU yorar).
                 if carlui_ui::paint::hover_changed(&a.hits, a.mouse, pt) {
@@ -236,7 +239,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONDOWN => {
             with(|a| {
-                let (x, y) = xy(lp);
+                let (x, y) = xy(hwnd, lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 a.app.caret_since = Instant::now();
                 match a.hit_at(a.mouse) {
