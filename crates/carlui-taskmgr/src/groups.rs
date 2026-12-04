@@ -23,7 +23,20 @@ pub struct Group<'a> {
     pub suspended: bool,
 }
 
+/// CarlUI'nin tüm exe'leri (carlui.exe, carlui-dock.exe …) Windows Görev
+/// Yöneticisi'ndeki gibi tek grupta toplanır: "CarlUI Bileşenleri". Anahtar
+/// hiçbir exe adıyla çakışmasın diye denetim karakteriyle başlar.
+const CARLUI: &str = "\u{1}carlui";
+
+fn is_carlui(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n == "carlui.exe" || (n.starts_with("carlui-") && n.ends_with(".exe"))
+}
+
 pub fn key_of(r: &Row) -> String {
+    if is_carlui(&r.name) {
+        return CARLUI.to_string();
+    }
     r.name.to_lowercase()
 }
 
@@ -46,11 +59,13 @@ pub fn build(app: &App) -> Vec<Group<'_>> {
     for r in app.procs.rows.iter().filter(|r| !(app.hide_windows && r.windows)) {
         let k = key_of(r);
         let i = *index.entry(k.clone()).or_insert_with(|| {
-            groups.push(Group { key: k.clone(), name: r.name.clone(), path: r.path.clone(), rows: Vec::new(), cpu: 0.0, gpu: 0.0, mem: 0, io: 0.0, net: 0.0, suspended: true });
+            let name = if k == CARLUI { t!("CarlUI Bileşenleri", "CarlUI Components").to_string() } else { r.name.clone() };
+            groups.push(Group { key: k.clone(), name, path: r.path.clone(), rows: Vec::new(), cpu: 0.0, gpu: 0.0, mem: 0, io: 0.0, net: 0.0, suspended: true });
             groups.len() - 1
         });
         let g = &mut groups[i];
-        if g.path.is_empty() {
+        // Grup simgesi/imzası için ana exe (carlui.exe) yeğlenir.
+        if g.path.is_empty() || (k == CARLUI && r.name.eq_ignore_ascii_case("carlui.exe")) {
             g.path = r.path.clone();
         }
         g.rows.push(r);

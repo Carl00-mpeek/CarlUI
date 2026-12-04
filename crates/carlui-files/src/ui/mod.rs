@@ -271,6 +271,8 @@ pub struct Ui {
     pub hover_thumb: Option<(PathBuf, u64, R)>,
     /// Farenin aynı küçük resimde beklemeye başladığı an.
     pub hover_since: Option<(PathBuf, Instant)>,
+    /// Başlık çubuğunda gösterilen ad (son yazılan).
+    shown: String,
     hwnd: HWND,
     ticks: u32,
 }
@@ -1275,10 +1277,24 @@ impl Ui {
     }
 }
 
+impl Ui {
+    /// Başlığı seçili öğeye ya da bulunulan klasöre uydurur (yalnız değişince).
+    fn sync_caption(&mut self) {
+        let t = self.panels[self.side].caption();
+        if t != self.shown && !self.hwnd.is_invalid() {
+            unsafe {
+                let _ = SetWindowTextW(self.hwnd, &HSTRING::from(t.as_str()));
+            }
+            self.shown = t;
+        }
+    }
+}
+
 impl View for Ui {
     type A = A;
 
     fn paint(&mut self, p: &mut carlui_ui::paint::Painter<A>, w: f32, h: f32) {
+        self.sync_caption();
         draw::paint(self, p, w, h);
     }
 
@@ -1887,6 +1903,7 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         icons: Icons::new()?,
         hover_thumb: None,
         hover_since: None,
+        shown: String::new(),
         hwnd: HWND::default(),
         ticks: 0,
     };

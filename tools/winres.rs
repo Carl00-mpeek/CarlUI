@@ -15,39 +15,58 @@ fn find_rc() -> Option<std::path::PathBuf> {
     found.pop()
 }
 
+/// Exe'nin Görev Yöneticisi'nde ve "Ayrıntılar" sekmesinde görünen adı
+/// (FileDescription): (Türkçe, İngilizce). Modüller carlui.exe'nin alt süreci
+/// olduğundan Görev Yöneticisi hepsini "CarlUI Bileşenleri" grubunda toplar.
+fn describe(pkg: &str) -> (&'static str, &'static str) {
+    match pkg {
+        "carlui" => ("CarlUI Bileşenleri", "CarlUI Components"),
+        "carlui-dock" => ("CarlUI Dock", "CarlUI Dock"),
+        "carlui-tray" => ("CarlUI Tepsi", "CarlUI Tray"),
+        "carlui-island" => ("CarlUI Ada", "CarlUI Island"),
+        "carlui-start" => ("CarlUI Başlat", "CarlUI Start"),
+        "carlui-settings" => ("CarlUI Ayarları", "CarlUI Settings"),
+        "carlui-taskmgr" => ("CarlUI Görev Yöneticisi", "CarlUI Task Manager"),
+        "carlui-convert" => ("CarlUI Dönüştürücü", "CarlUI Converter"),
+        "carlui-sensors" => ("CarlUI Sensörler", "CarlUI Sensors"),
+        "carlui-vault" => ("Carl Vault", "Carl Vault"),
+        "carlui-remover" => ("CarlUI Tam Kaldırıcı", "CarlUI Uninstaller"),
+        "carlui-tools" => ("CarlUI Araçlar", "CarlUI Tools"),
+        "carlui-expand" => ("CarlUI Metin Genişletici", "CarlUI Text Expander"),
+        "carlui-replay" => ("CarlUI Alan Kaydı", "CarlUI Area Recording"),
+        "carlui-photos" => ("CarlUI Fotoğraflar", "CarlUI Photos"),
+        "carlui-files" => ("Carl Dosyalar", "Carl Files"),
+        "carlui-office" => ("Carl Office", "Carl Office"),
+        "carlui-setup" => ("CarlUI Kurulum", "CarlUI Setup"),
+        _ => ("CarlUI", "CarlUI"),
+    }
+}
+
 /// Exe'nin "Ayrıntılar" sekmesindeki sürüm/yayımcı bilgisi (VERSIONINFO).
 /// İmzasız exe'lerde bu bilginin olmaması antivirüslerin şüphesini artırır.
+/// Türkçe ve İngilizce iki blok yazılır. Görev Yöneticisi, dock ve tepsi ilk
+/// çeviriyi (Türkçe) okur.
 fn version_rc() -> String {
     let ver = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
     let mut n: Vec<u16> = ver.split(['.', '-']).filter_map(|p| p.parse().ok()).take(3).collect();
     n.resize(4, 0);
     let nums = n.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
-    let desc = match std::env::var("CARGO_PKG_NAME").as_deref() {
-        Ok("carlui") => "CarlUI shell",
-        Ok("carlui-dock") => "CarlUI Dock",
-        Ok("carlui-tray") => "CarlUI Tray",
-        Ok("carlui-island") => "CarlUI Island",
-        Ok("carlui-start") => "CarlUI Start menu",
-        Ok("carlui-settings") => "CarlUI Settings",
-        Ok("carlui-taskmgr") => "CarlUI Task manager",
-        Ok("carlui-convert") => "CarlUI File converter",
-        Ok("carlui-sensors") => "CarlUI Sensors",
-        Ok("carlui-vault") => "CarlUI Vault",
-        Ok("carlui-remover") => "CarlUI Uninstaller",
-        Ok("carlui-tools") => "CarlUI Tools",
-        Ok("carlui-expand") => "CarlUI Text expander",
-        Ok("carlui-replay") => "CarlUI Area recording",
-        Ok("carlui-photos") => "CarlUI Photos",
-        Ok("carlui-files") => "CarlUI Files",
-        Ok("carlui-setup") => "CarlUI Setup",
-        _ => "CarlUI",
-    };
-    let file = match std::env::var("CARGO_PKG_NAME").unwrap_or_default().as_str() {
+    let pkg = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
+    let (tr, en) = describe(&pkg);
+    let file = match pkg.as_str() {
         "carlui-setup" => "CarlUI-Setup.exe".to_string(),
         p => format!("{p}.exe"),
     };
+    let block = |lang: &str, desc: &str| {
+        format!(
+            "  BLOCK \"{lang}\"\n  {{\n   VALUE \"CompanyName\", \"Demhat Dayan\"\n   VALUE \"FileDescription\", \"{desc}\"\n   VALUE \"FileVersion\", \"{ver}\"\n   VALUE \"InternalName\", \"{file}\"\n   VALUE \"LegalCopyright\", \"Copyright (c) 2026 Demhat Dayan, MIT License\"\n   VALUE \"OriginalFilename\", \"{file}\"\n   VALUE \"ProductName\", \"CarlUI\"\n   VALUE \"ProductVersion\", \"{ver}\"\n  }}\n"
+        )
+    };
+    // code_page: Türkçe karakterler UTF-8 olarak okunsun (rc.exe ve windres).
     format!(
-        "1 VERSIONINFO\nFILEVERSION {nums}\nPRODUCTVERSION {nums}\nFILEOS 0x40004\nFILETYPE 0x1\n{{\n BLOCK \"StringFileInfo\"\n {{\n  BLOCK \"040904B0\"\n  {{\n   VALUE \"CompanyName\", \"Demhat Dayan\"\n   VALUE \"FileDescription\", \"{desc}\"\n   VALUE \"FileVersion\", \"{ver}\"\n   VALUE \"InternalName\", \"{file}\"\n   VALUE \"LegalCopyright\", \"Copyright (c) 2026 Demhat Dayan, MIT License\"\n   VALUE \"OriginalFilename\", \"{file}\"\n   VALUE \"ProductName\", \"CarlUI\"\n   VALUE \"ProductVersion\", \"{ver}\"\n  }}\n }}\n BLOCK \"VarFileInfo\"\n {{\n  VALUE \"Translation\", 0x409, 1200\n }}\n}}\n"
+        "#pragma code_page(65001)\n1 VERSIONINFO\nFILEVERSION {nums}\nPRODUCTVERSION {nums}\nFILEOS 0x40004\nFILETYPE 0x1\n{{\n BLOCK \"StringFileInfo\"\n {{\n{}{} }}\n BLOCK \"VarFileInfo\"\n {{\n  VALUE \"Translation\", 0x41F, 1200, 0x409, 1200\n }}\n}}\n",
+        block("041F04B0", tr),
+        block("040904B0", en)
     )
 }
 
