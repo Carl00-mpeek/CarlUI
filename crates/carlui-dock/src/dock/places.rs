@@ -32,6 +32,19 @@ pub fn open(target: &str) {
     }
 }
 
+/// Çöp kutusunu açar: Carl Dosyalar kuruluysa onun kutu görünümünde,
+/// değilse Gezgin'de.
+pub fn open_trash() {
+    let exe = carlui_core::paths::sibling_exe("carlui-files.exe");
+    if !exe.exists() {
+        return open(RECYCLE_BIN);
+    }
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(exe.as_os_str()), w!("shell:RecycleBinFolder"), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
 /// Yığının dock'ta görünen adı.
 pub fn stack_label(name: &str, dir: &std::path::Path) -> String {
     match name {
@@ -293,7 +306,7 @@ impl Dock {
             rows.push(Row::Label(t!("Geri Dönüşüm Kutusu boş", "Recycle Bin is empty").into(), Icon::None));
         }
         match self.menu(i, rows) {
-            1 => open(RECYCLE_BIN),
+            1 => open_trash(),
             // Onay penceresi Windows'tan gelir; kullanıcı vazgeçebilir.
             2 => unsafe {
                 if let Err(e) = SHEmptyRecycleBinW(self.hwnd, PCWSTR::null(), 0) {

@@ -41,7 +41,7 @@ impl Dock {
             Kind::Search => send_keys(&[VK_LWIN, VK_S]),
             // Yığın menüsünü dock penceresi açar (bkz. places::stack_menu).
             Kind::Tray | Kind::Folder => {}
-            Kind::Trash => places::open(places::RECYCLE_BIN),
+            Kind::Trash => places::open_trash(),
             Kind::App => match e.windows.len() {
                 0 => self.launch(i),
                 1 => {

@@ -1943,7 +1943,12 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
     };
     let places = fsx::places();
     let downloads = places.get(1).map(|p| p.2.clone()).unwrap_or_else(fsx::home);
-    let mut left = Panel::new(start(args.first(), saved.left, fsx::home()));
+    // "shell:RecycleBinFolder" ya da kutunun CLSID'i: soldaki panel kutuya açılır.
+    let trash = args.first().is_some_and(|a| {
+        let s = a.to_string_lossy().to_ascii_lowercase();
+        s == "shell:recyclebinfolder" || s.contains("645ff040-5081-101b-9f08-00aa002f954e")
+    });
+    let mut left = Panel::new(if trash { Loc::Trash } else { start(args.first(), saved.left, fsx::home()) });
     let mut right = Panel::new(start(args.get(1), saved.right, downloads));
     left.sort = saved.sort[0];
     right.sort = saved.sort[1];
