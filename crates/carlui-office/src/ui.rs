@@ -81,6 +81,10 @@ pub fn paint(a: &mut App, p: &mut Painter<Act>, w: f32, h: f32, _scale: f32) {
         x += tool(p, x, y, '\u{E74E}', Act::Save, false);
         x += tool(p, x, y, '\u{E7A7}', Act::View(Cmd::Undo), false);
         x += tool(p, x, y, '\u{E7A6}', Act::View(Cmd::Redo), false);
+        if v.paper() {
+            // Ay: koyu kâğıt.
+            x += tool(p, x, y, '\u{E708}', Act::DarkPaper, crate::paper::dark());
+        }
         x += sep(p, x, y);
         v.toolbar(p, R::new(x, y, w - x - 8.0, 30.0));
         let area = R::new(0.0, TOP, w, h - TOP - BOTTOM);

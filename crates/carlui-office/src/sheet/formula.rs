@@ -527,7 +527,7 @@ pub fn normalize(src: &str) -> String {
 pub fn shift(src: &str, dr: i64, dc: i64) -> String {
     let Ok(mut t) = tokenize(src) else { return src.to_string() };
     for i in 0..t.len() {
-        let is_call = t.get(i + 1) == Some(&Tok::LParen);
+        let is_call = matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang));
         if let Tok::Ident(id) = &t[i] {
             if is_call {
                 continue;
@@ -543,6 +543,84 @@ pub fn shift(src: &str, dr: i64, dc: i64) -> String {
                 t[i] = Tok::Ident(s);
             }
         }
+    }
+    join(&t)
+}
+
+/// Satır/sütun eklenince ya da silinince formüldeki başvuruları düzeltir.
+/// `rows`: satır mı sütun mu; `at`: ilk etkilenen dizin; `n` > 0 ekler,
+/// < 0 `at..at+|n|` aralığını siler. Yalnızca `target(sayfa)` doğru olan
+/// başvurular değişir (sayfasız başvuru için `None` gelir). Silinen tek hücreye
+/// başvuru `#REF!` olur; aralıklar daralır, tamamen silinmişse `#REF!`.
+/// Excel'deki gibi `$` sabitleri de kayar.
+pub fn restructure(src: &str, target: impl Fn(Option<&str>) -> bool, rows: bool, at: u32, n: i64) -> String {
+    let Ok(mut t) = tokenize(src) else { return src.to_string() };
+    let del = if n < 0 { Some((at as i64, at as i64 - n)) } else { None };
+    // Dizini yeni yerine taşır; silinen bölgedeyse None.
+    let moved = |v: u32| -> Option<i64> {
+        let v = v as i64;
+        match del {
+            None => Some(if v >= at as i64 { (v + n).min(if rows { 1_048_575 } else { 16_383 }) } else { v }),
+            Some((a, b)) if v >= b => Some(v - (b - a)),
+            Some((a, _)) if v >= a => None,
+            _ => Some(v),
+        }
+    };
+    let sheet_at = |t: &[Tok], i: usize| -> Option<String> {
+        if i >= 2 && t[i - 1] == Tok::Bang {
+            match &t[i - 2] {
+                Tok::Ident(s) | Tok::Quoted(s) => return Some(s.clone()),
+                _ => {}
+            }
+        }
+        None
+    };
+    let fmt = |c: i64, r: i64, ca: bool, ra: bool| format!("{}{}{}{}", if ca { "$" } else { "" }, col_name(c as u32), if ra { "$" } else { "" }, r + 1);
+    let mut i = 0;
+    while i < t.len() {
+        let is_ref = |x: &Tok| matches!(x, Tok::Ident(id) if parse_ref(id).is_some());
+        // "S2!A1" içindeki S2 sayfa adıdır, başvuru değil.
+        if !is_ref(&t[i]) || matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang)) {
+            i += 1;
+            continue;
+        }
+        let sheet = sheet_at(&t, i);
+        if !target(sheet.as_deref()) {
+            i += if t.get(i + 1) == Some(&Tok::Colon) && t.get(i + 2).is_some_and(is_ref) { 3 } else { 1 };
+            continue;
+        }
+        let Tok::Ident(id) = &t[i] else { unreachable!() };
+        let (c, r, ca, ra) = parse_ref(id).unwrap();
+        let range_end = if t.get(i + 1) == Some(&Tok::Colon) { t.get(i + 2).filter(|x| is_ref(x)).cloned() } else { None };
+        if let Some(Tok::Ident(id2)) = range_end {
+            let (c2, r2, ca2, ra2) = parse_ref(&id2).unwrap();
+            let (a, b) = if rows { (r, r2) } else { (c, c2) };
+            let (lo, hi) = (a.min(b), a.max(b));
+            // Silinmeden kalan ilk ve son dizin (uç silindiyse bölgenin hemen dışı).
+            let first = moved(lo).or_else(|| del.and_then(|(_, b)| if b as u32 <= hi { moved(b as u32) } else { None }));
+            let last = moved(hi).or_else(|| del.and_then(|(a, _)| if a > lo as i64 { moved(a as u32 - 1) } else { None }));
+            match (first, last) {
+                (Some(f), Some(l)) if f <= l => {
+                    let (s1, s2) = if rows { (fmt(c as i64, f, ca, ra), fmt(c2 as i64, l, ca2, ra2)) } else { (fmt(f, r as i64, ca, ra), fmt(l, r2 as i64, ca2, ra2)) };
+                    t[i] = Tok::Ident(s1);
+                    t[i + 2] = Tok::Ident(s2);
+                }
+                _ => {
+                    t.splice(i..i + 3, [Tok::Err("#REF!".into())]);
+                    i += 1;
+                    continue;
+                }
+            }
+            i += 3;
+            continue;
+        }
+        let v = if rows { r } else { c };
+        t[i] = match moved(v) {
+            Some(nv) if rows => Tok::Ident(fmt(c as i64, nv, ca, ra)),
+            Some(nv) => Tok::Ident(fmt(nv, r as i64, ca, ra)),
+            None => Tok::Err("#REF!".into()),
+        };
+        i += 1;
     }
     join(&t)
 }
@@ -601,5 +679,20 @@ mod tests {
         assert_eq!(col_name(26), "AA");
         assert_eq!(col_from("AB"), Some(27));
         assert_eq!(parse_ref("$C$10"), Some((2, 9, true, true)));
+    }
+
+    #[test]
+    fn insert_delete_refs() {
+        let me = |s: Option<&str>| s.is_none() || s == Some("S1");
+        // A3'ten önce 2 satır ekle.
+        assert_eq!(restructure("A1+A3+$B$5+SUM(A2:A4)", me, true, 2, 2), "A1+A5+$B$7+SUM(A2:A6)");
+        // Başka sayfaya başvuru değişmez; aynı sayfanın adıyla verilen değişir.
+        assert_eq!(restructure("S2!A5+S1!A5", me, true, 0, 1), "S2!A5+S1!A6");
+        // Satır 3-4 (dizin 2..4) silinir.
+        assert_eq!(restructure("A3+A5+SUM(A1:A4)+SUM(A3:A4)", me, true, 2, -2), "#REF!+A3+SUM(A1:A2)+SUM(#REF!)");
+        assert_eq!(restructure("SUM(A3:A9)", me, true, 2, -2), "SUM(A3:A7)");
+        // Sütun B ekle.
+        assert_eq!(restructure("A1+B1+C1:D2", me, false, 1, 1), "A1+C1+D1:E2");
+        assert_eq!(restructure("SUM(A1:C1)", me, false, 1, -1), "SUM(A1:B1)");
     }
 }

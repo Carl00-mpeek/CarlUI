@@ -35,6 +35,69 @@ pub fn literal<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Koyu kâğıt: açıkken (yalnızca `literal` içinde) belge renklerinin açıklığı
+/// ters çevrilir; beyaz sayfa koyu griye, siyah yazı açık griye döner, renk tonu kalır.
+static NIGHT: AtomicBool = AtomicBool::new(false);
+
+/// `on` ise `f` içindeki belge çizimleri koyu kâğıda çevrilir.
+pub fn night<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let was = NIGHT.swap(on, Ordering::Relaxed);
+    let out = literal(f);
+    NIGHT.store(was, Ordering::Relaxed);
+    out
+}
+
+pub fn is_night() -> bool {
+    NIGHT.load(Ordering::Relaxed) && LITERAL.load(Ordering::Relaxed)
+}
+
+/// Rengin açıklığını ters çevirir (HSL); uçlar gözü yormasın diye yumuşatılır:
+/// beyaz → #1F1F1F, siyah → #E6E6E6.
+pub fn night_color(c: u32) -> u32 {
+    let (r, g, b) = split(c);
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    let (h, s) = if d < 1e-6 {
+        (0.0, 0.0)
+    } else {
+        let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+        let h = if max == r {
+            (g - b) / d + if g < b { 6.0 } else { 0.0 }
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        (h / 6.0, s)
+    };
+    let l = 0.12 + (1.0 - l) * 0.78;
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let hue = |mut t: f32| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    let (r, g, b) = if s == 0.0 { (l, l, l) } else { (hue(h + 1.0 / 3.0), hue(h), hue(h - 1.0 / 3.0)) };
+    let q8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    join(q8(r), q8(g), q8(b))
+}
+
 /// `yes` ise `literal`: vurgu zemini üstündeki yazı beyaz kalır.
 pub fn literal_if<T>(yes: bool, f: impl FnOnce() -> T) -> T {
     if yes { literal(f) } else { f() }
@@ -353,11 +416,13 @@ pub fn hex(c: u32) -> u32 {
 
 /// Dolgu ve kenarlar için renk + alfa (koyu temada değişmez).
 pub fn fill(c: u32, a: f32) -> (u32, f32) {
+    if is_night() { return (night_color(c), a); }
     if mapping() { surface(c, a) } else { (c, a) }
 }
 
 /// Yazı ve simgeler için renk + alfa (koyu temada değişmez).
 pub fn ink(c: u32, a: f32) -> (u32, f32) {
+    if is_night() { return (night_color(c), a); }
     if mapping() { writing(c, a) } else { (c, a) }
 }
 

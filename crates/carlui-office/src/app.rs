@@ -63,6 +63,8 @@ pub enum Act {
     Save,
     SaveAs,
     FileMenu,
+    /// Tablo / belge için koyu kâğıt aç-kapat.
+    DarkPaper,
     View(Cmd),
     /// Belge alanı: fare olayı görünüme gider.
     Content,
@@ -115,6 +117,10 @@ pub trait View {
     }
     /// Yazı imleci gösteriliyor mu.
     fn editing(&self) -> bool {
+        false
+    }
+    /// Koyu kâğıt düğmesi gösterilsin mi (tablo, belge).
+    fn paper(&self) -> bool {
         false
     }
     /// Tam ekran (sunu) kipi: çerçeve ve araç çubukları gizlenir.
@@ -271,6 +277,10 @@ impl App {
                 self.save(true);
             }
             Act::FileMenu => self.file_menu(),
+            Act::DarkPaper => {
+                let on = crate::paper::toggle();
+                toast(if on { t!("Koyu kâğıt açık", "Dark paper on") } else { t!("Koyu kâğıt kapalı", "Dark paper off") });
+            }
             Act::View(c) => {
                 if let Some(v) = self.view.as_mut() {
                     v.cmd(c);

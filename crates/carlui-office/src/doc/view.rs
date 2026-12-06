@@ -301,7 +301,7 @@ impl DocView {
             if r.bottom() < area.y || r.y > area.bottom() {
                 continue;
             }
-            p.paper(r);
+            crate::paper::scope(|| p.paper(r));
         }
         let (a, b) = self.ed.cur.range();
         let sel = a != b;
@@ -315,11 +315,11 @@ impl DocView {
                 continue;
             }
             let range = (sel && i >= a.p && i <= b.p).then(|| (if i == a.p { a.c } else { 0 }, if i == b.p { b.c } else { para.len() + 1 }));
-            carlui_ui::tone::literal(|| layout::draw(p, &self.d, para, l, &g, (self.px + g.left, sy), range, &mut self.imgs));
+            crate::paper::scope(|| layout::draw(p, &self.d, para, l, &g, (self.px + g.left, sy), range, &mut self.imgs));
         }
         if app::caret_on() && !sel {
             if let Some((x, y, h)) = self.nav().caret(self.ed.cur.at) {
-                carlui_ui::tone::literal(|| p.fill(R::new(self.px + x, top + y, (1.5 * self.zoom).max(1.0), h), 0x000000, 1.0));
+                crate::paper::scope(|| p.fill(R::new(self.px + x, top + y, (1.5 * self.zoom).max(1.0), h), 0x000000, 1.0));
             }
         }
         unsafe {
@@ -451,6 +451,10 @@ impl View for DocView {
         self.rt = None;
         self.imgs.clear();
         self.invalidate_all();
+    }
+
+    fn paper(&self) -> bool {
+        true
     }
 
     fn editing(&self) -> bool {

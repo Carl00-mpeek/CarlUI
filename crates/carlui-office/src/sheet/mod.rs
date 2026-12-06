@@ -454,14 +454,21 @@ impl formula::Ctx for Calc<'_> {
 pub struct Undo {
     pub sheet: usize,
     pub cells: Vec<((u32, u32), Option<Cell>)>,
+    /// Satır/sütun ekleme-silme gibi yapısal değişikliklerde tüm sayfalar.
+    pub sheets: Option<Box<Vec<Sheet>>>,
 }
 
 impl Book {
     pub fn snapshot(&self, sh: usize, keys: impl IntoIterator<Item = (u32, u32)>) -> Undo {
-        Undo { sheet: sh, cells: keys.into_iter().map(|k| (k, self.sheets[sh].cells.get(&k).cloned())).collect() }
+        Undo { sheet: sh, cells: keys.into_iter().map(|k| (k, self.sheets[sh].cells.get(&k).cloned())).collect(), sheets: None }
     }
 
     pub fn restore(&mut self, u: Undo) -> Undo {
+        if let Some(sheets) = u.sheets {
+            let back = std::mem::replace(&mut self.sheets, *sheets);
+            self.recalc();
+            return Undo { sheet: u.sheet, cells: u.cells, sheets: Some(Box::new(back)) };
+        }
         let back = self.snapshot(u.sheet, u.cells.iter().map(|(k, _)| *k));
         let s = &mut self.sheets[u.sheet];
         for (k, c) in u.cells {
@@ -524,6 +531,92 @@ impl Book {
         undo
     }
 
+    /// Satır (`rows`) ya da sütun ekler (`n` > 0) / siler (`n` < 0, `at..at+|n|`).
+    /// Hücreler, satır yükseklikleri / sütun genişlikleri kayar; tüm sayfalardaki
+    /// formüller bu sayfaya başvuruyorsa düzeltilir. Geri alma kaydı tüm sayfaları tutar.
+    pub fn shift_lines(&mut self, sh: usize, rows: bool, at: u32, n: i64) -> Undo {
+        let undo = Undo { sheet: sh, cells: Vec::new(), sheets: Some(Box::new(self.sheets.clone())) };
+        let limit: i64 = if rows { 1_048_575 } else { 16_383 };
+        let del_end = at as i64 - n.min(0);
+        // Yeni dizin; silinen ya da tablodan taşan için None.
+        let moved = |v: u32| -> Option<u32> {
+            let v = v as i64;
+            let nv = if n >= 0 {
+                if v >= at as i64 { v + n } else { v }
+            } else if v >= del_end {
+                v + n
+            } else if v >= at as i64 {
+                return None;
+            } else {
+                v
+            };
+            (nv <= limit).then_some(nv as u32)
+        };
+        let name = self.sheets[sh].name.clone();
+        let s = &mut self.sheets[sh];
+        let old = std::mem::take(&mut s.cells);
+        for (key, mut cell) in old {
+            let k = if rows { key.0 } else { key.1 };
+            let Some(nk) = moved(k) else { continue };
+            let nkey = if rows { (nk, key.1) } else { (key.0, nk) };
+            if nkey != key {
+                // Paylaşılan grup aşağıda dağıtılır.
+                cell.raw = None;
+            }
+            s.cells.insert(nkey, cell);
+        }
+        if rows {
+            s.row_h = std::mem::take(&mut s.row_h).into_iter().filter_map(|(k, v)| moved(k).map(|k| (k, v))).collect();
+            let old = std::mem::take(&mut s.rows);
+            for (k, open) in old {
+                if let Some(nk) = moved(k) {
+                    s.rows.insert(nk, set_row_attr(&open, nk + 1));
+                }
+            }
+        } else {
+            s.col_w = std::mem::take(&mut s.col_w).into_iter().filter_map(|(k, v)| moved(k).map(|k| (k, v))).collect();
+            s.cols_dirty = true;
+        }
+        // Formüller: bu sayfadaki sayfasız başvurular ve her sayfadan bu sayfaya adla verilenler.
+        for (i, sheet) in self.sheets.iter_mut().enumerate() {
+            let here = i == sh;
+            let target = |x: Option<&str>| match x {
+                None => here,
+                Some(x) => x.eq_ignore_ascii_case(&name),
+            };
+            let mut groups = HashSet::new();
+            for cell in sheet.cells.values_mut() {
+                if let Some(f) = &cell.f {
+                    let nf = formula::restructure(f, target, rows, at, n);
+                    if &nf != f {
+                        cell.f = Some(nf);
+                        cell.raw = None;
+                    }
+                }
+                if cell.raw.is_none() {
+                    if let Some(si) = cell.si.take() {
+                        groups.insert(si);
+                    }
+                }
+            }
+            // Dağılan paylaşılan formül grubunun kalanı da kendi formülüyle yazılır.
+            for cell in sheet.cells.values_mut() {
+                if cell.si.is_some_and(|si| groups.contains(&si)) {
+                    cell.si = None;
+                    cell.raw = None;
+                }
+            }
+            let keys: Vec<_> = sheet.cells.iter().filter(|(_, c)| c.raw.is_none()).map(|(k, _)| *k).collect();
+            sheet.dirty.extend(keys);
+            if here {
+                // Yalnızca boş satır etiketleri kaysa da sayfa yeniden yazılsın.
+                sheet.dirty.insert((0, 0));
+            }
+        }
+        self.recalc();
+        undo
+    }
+
     pub fn add_sheet(&mut self) -> usize {
         let mut n = self.sheets.len() + 1;
         let base = carlui_core::t!("Sayfa", "Sheet");
@@ -533,6 +626,16 @@ impl Book {
         self.sheets.push(Sheet::new(&format!("{base}{n}")));
         self.sheets.len() - 1
     }
+}
+
+/// Satırın açılış etiketindeki `r="…"` değerini değiştirir.
+fn set_row_attr(open: &str, r: u32) -> String {
+    if let Some(i) = open.find(" r=\"") {
+        if let Some(j) = open[i + 4..].find('"') {
+            return format!("{} r=\"{r}\"{}", &open[..i], &open[i + 4 + j + 1..]);
+        }
+    }
+    format!("<row r=\"{r}\">")
 }
 
 #[cfg(test)]
@@ -562,6 +665,32 @@ mod tests {
         b.restore(u);
         assert!(b.sheets[0].get(11, 1).is_none());
         assert_eq!(general(0.1 + 0.2), "0,3");
+    }
+
+    #[test]
+    fn insert_and_delete_rows() {
+        let _lang = crate::test_lang("en");
+        let mut b = Book::new_blank();
+        b.set_input(0, 0, 0, "1");
+        b.set_input(0, 1, 0, "2");
+        b.set_input(0, 2, 0, "=SUM(A1:A2)");
+        // 1. satırın altına bir satır.
+        let u = b.shift_lines(0, true, 1, 1);
+        assert!(b.sheets[0].get(1, 0).is_none());
+        assert_eq!(b.sheets[0].get(3, 0).unwrap().f.as_deref(), Some("SUM(A1:A3)"));
+        b.set_input(0, 1, 0, "5");
+        assert_eq!(b.sheets[0].get(3, 0).unwrap().v, Val::Num(8.0));
+        // Geri al: eski hal.
+        b.restore(u);
+        assert_eq!(b.sheets[0].get(2, 0).unwrap().f.as_deref(), Some("SUM(A1:A2)"));
+        assert_eq!(b.sheets[0].get(2, 0).unwrap().v, Val::Num(3.0));
+        // İlk satırı sil.
+        b.shift_lines(0, true, 0, -1);
+        assert_eq!(b.sheets[0].get(1, 0).unwrap().f.as_deref(), Some("SUM(A1:A1)"));
+        // Sütun ekle: A → B.
+        b.shift_lines(0, false, 0, 1);
+        assert_eq!(b.sheets[0].get(0, 1).unwrap().v, Val::Num(2.0));
+        assert_eq!(set_row_attr("<row r=\"3\" ht=\"20\">", 7), "<row r=\"7\" ht=\"20\">");
     }
 
     /// Küçük harfli başvurular ve boş/metin hücreler formülü bozmamalı.

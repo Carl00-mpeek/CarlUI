@@ -83,6 +83,14 @@ impl SheetView {
             Row::Sep,
             Row::Item { id: 5, text: t!("Sayı biçimi…", "Number format…").into(), icon: Icon::Glyph('\u{E8EF}', None) },
             Row::Item { id: 6, text: t!("Renk…", "Color…").into(), icon: Icon::Glyph('\u{E790}', None) },
+            Row::Sep,
+            Row::Item { id: 10, text: t!("Üste satır ekle", "Insert row above").into(), icon: Icon::Glyph('\u{E710}', None) },
+            Row::Item { id: 11, text: t!("Alta satır ekle", "Insert row below").into(), icon: Icon::Glyph('\u{E710}', None) },
+            Row::Item { id: 12, text: t!("Satırı sil", "Delete row").into(), icon: Icon::Glyph('\u{E74D}', None) },
+            Row::Sep,
+            Row::Item { id: 13, text: t!("Sola sütun ekle", "Insert column left").into(), icon: Icon::Glyph('\u{E710}', None) },
+            Row::Item { id: 14, text: t!("Sağa sütun ekle", "Insert column right").into(), icon: Icon::Glyph('\u{E710}', None) },
+            Row::Item { id: 15, text: t!("Sütunu sil", "Delete column").into(), icon: Icon::Glyph('\u{E74D}', None) },
         ];
         match glassmenu::run(app::hwnd(), rows, None, cursor()) {
             Some(1) => {
@@ -97,6 +105,12 @@ impl SheetView {
             Some(4) => self.clear(),
             Some(5) => self.fmt_menu(),
             Some(6) => self.color_menu(),
+            Some(10) => self.lines(true, false, false),
+            Some(11) => self.lines(true, true, false),
+            Some(12) => self.lines(true, false, true),
+            Some(13) => self.lines(false, false, false),
+            Some(14) => self.lines(false, true, false),
+            Some(15) => self.lines(false, false, true),
             _ => {}
         }
     }

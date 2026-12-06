@@ -12,6 +12,7 @@ pub mod field;
 pub mod fuzzing;
 pub mod guard;
 pub mod img;
+pub mod paper;
 pub mod pdf;
 pub mod recent;
 pub mod rich;

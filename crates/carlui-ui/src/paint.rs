@@ -284,9 +284,11 @@ impl<A: Clone> Painter<'_, A> {
     /// gölge ve ince kenarla ayrılır.
     pub fn paper(&self, r: R) {
         let light = crate::tone::light();
-        crate::tone::literal(|| {
+        // Koyu kâğıtta sayfa koyu gri olur; gölge yine siyah kalır.
+        let page = if crate::tone::is_night() { crate::tone::night_color(0xFFFFFF) } else { 0xFFFFFF };
+        crate::tone::night(false, || {
             self.fill(R::new(r.x + 2.0, r.y + 3.0, r.w, r.h), 0x000000, if light { 0.10 } else { 0.35 });
-            self.fill(r, 0xFFFFFF, 1.0);
+            self.fill(r, page, 1.0);
             if light {
                 self.outline(r, 0.0, 0x141826, 0.12);
             }

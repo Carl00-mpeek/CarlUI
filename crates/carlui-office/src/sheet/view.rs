@@ -266,6 +266,42 @@ impl SheetView {
         self.end = (a.0 + rows.max(1) - 1, a.1 + cols.max(1) - 1);
     }
 
+    /// Seçimin satırlarına (`rows`) ya da sütunlarına göre ekler / siler.
+    /// `after`: seçimin altına / sağına ekle; `delete`: seçili satırları / sütunları sil.
+    pub(super) fn lines(&mut self, rows: bool, after: bool, delete: bool) {
+        self.commit();
+        let (a, b) = self.sel();
+        let (lo, hi, max) = if rows { (a.0, b.0, MAX_R) } else { (a.1, b.1, MAX_C) };
+        // Tümü seçiliyken eklemek milyon satır demek olurdu: bir tane yeter.
+        let count = if !delete && lo == 0 && hi == max { 1 } else { hi - lo + 1 };
+        let at = if delete { lo } else if after { hi + 1 } else { lo };
+        if at > max {
+            return;
+        }
+        let n = if delete { -(count as i64) } else { count as i64 };
+        let u = self.book.shift_lines(self.sh, rows, at, n);
+        self.push(u);
+        if delete {
+            let keep = |v: u32| v.min(at);
+            if rows {
+                self.act = (keep(a.0), a.1);
+                self.end = (keep(a.0), b.1);
+            } else {
+                self.act = (a.0, keep(a.1));
+                self.end = (b.0, keep(a.1));
+            }
+        } else {
+            let last = (at + count - 1).min(max);
+            if rows {
+                self.act = (at, a.1);
+                self.end = (last, b.1);
+            } else {
+                self.act = (a.0, at);
+                self.end = (b.0, last);
+            }
+        }
+    }
+
     pub(super) fn history(&mut self, redo: bool) {
         self.commit();
         let item = if redo { self.redo.pop() } else { self.undo.pop() };
@@ -536,12 +572,24 @@ impl View for SheetView {
             },
             Mouse::Up => self.drag = Drag::None,
             Mouse::Right => {
-                if let grid::Spot::Cell(r, c) = self.spot(pt) {
-                    let (a, b) = self.sel();
-                    if r < a.0 || r > b.0 || c < a.1 || c > b.1 {
+                let (a, b) = self.sel();
+                match self.spot(pt) {
+                    grid::Spot::Cell(r, c) if r < a.0 || r > b.0 || c < a.1 || c > b.1 => {
                         self.commit();
                         self.go((r, c), false);
                     }
+                    // Başlıkta sağ tık: seçim dışındaysa o satırı / sütunu seç.
+                    grid::Spot::Row(r) if r < a.0 || r > b.0 || b.1 != MAX_C => {
+                        self.commit();
+                        self.act = (r, 0);
+                        self.end = (r, MAX_C);
+                    }
+                    grid::Spot::Col(c) if c < a.1 || c > b.1 || b.0 != MAX_R => {
+                        self.commit();
+                        self.act = (0, c);
+                        self.end = (MAX_R, c);
+                    }
+                    _ => {}
                 }
                 self.context_menu();
             }
@@ -591,6 +639,10 @@ impl View for SheetView {
 
     fn reset_device(&mut self) {
         self.rt = None;
+    }
+
+    fn paper(&self) -> bool {
+        true
     }
 
     fn editing(&self) -> bool {
