@@ -197,6 +197,10 @@ fn mouse_event(hwnd: HWND, m: Mouse, lp: LPARAM) {
                             }
                             v.mouse(m, a.mouse, &k);
                         }
+                        // Basma bir menü açtıysa menü yakalamayı bırakmıştır.
+                        if a.captured && unsafe { GetCapture() } != hwnd {
+                            a.captured = false;
+                        }
                     }
                     Some(act) if m != Mouse::Right => a.app.act(act),
                     Some(Act::View(app::Cmd::Pick(i))) => a.app.act(Act::View(app::Cmd::TabMenu(i))),

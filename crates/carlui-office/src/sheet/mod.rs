@@ -705,6 +705,14 @@ mod tests {
         check(&mut b, "=TRUNC(-2.7)", "-2");
         check(&mut b, "=CEILING(4.1,0.5)", "4.5");
         check(&mut b, "=IFS(B1>4,\"big\",TRUE,\"small\")", "small");
+        // Sırasız listede tam eşleşme (0) ve Türkçe ondalık virgül.
+        for (i, k) in ["zeta", "alpha", "mid"].iter().enumerate() {
+            b.set_input(0, i as u32, 2, k);
+        }
+        check(&mut b, "=MATCH(\"alpha\",C1:C3,0)", "2");
+        check(&mut b, "=YUVARLA(2,345;2)", "2.35");
+        check(&mut b, "=YUKARIYUVARLA(2,301;1)", "2.4");
+        check(&mut b, "=ROUND(2.345,2)", "2.35");
         b.set_input(0, 11, 0, "=DATE(2024,2,29)");
         assert!(b.display(0, 11, 0).contains("2024"));
     }

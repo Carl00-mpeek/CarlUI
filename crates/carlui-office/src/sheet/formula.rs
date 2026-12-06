@@ -24,6 +24,17 @@ pub enum Tok {
 
 pub fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
     let c: Vec<char> = s.chars().collect();
+    // Türkçe yazımda ayırıcı `;`, ondalık `,` olur: `YUVARLA(2,345;2)`.
+    // Tırnak dışında `;` varsa rakamlar arasındaki virgül ondalık sayılır.
+    let tr_comma = {
+        let mut q = false;
+        c.iter().any(|&x| {
+            if x == '"' {
+                q = !q;
+            }
+            !q && x == ';'
+        })
+    };
     let mut i = 0;
     let mut out = Vec::new();
     while i < c.len() {
@@ -112,7 +123,7 @@ pub fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
             }
             d if d.is_ascii_digit() || (d == '.' && c.get(i + 1).is_some_and(|x| x.is_ascii_digit())) => {
                 let st = i;
-                while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.') {
+                while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.' || (tr_comma && c[i] == ',' && c.get(i + 1).is_some_and(|x| x.is_ascii_digit()) && i > st)) {
                     i += 1;
                 }
                 if i < c.len() && (c[i] == 'E' || c[i] == 'e') && c.get(i + 1).is_some_and(|x| x.is_ascii_digit() || *x == '+' || *x == '-') {
@@ -121,7 +132,7 @@ pub fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
                         i += 1;
                     }
                 }
-                let t: String = c[st..i].iter().collect();
+                let t: String = c[st..i].iter().map(|&x| if x == ',' { '.' } else { x }).collect();
                 // "1:3" gibi satır aralığı ya da sayı.
                 out.push(Tok::Num(t.parse().map_err(|_| format!("sayı: {t}"))?, t));
             }

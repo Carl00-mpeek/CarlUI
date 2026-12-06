@@ -327,7 +327,8 @@ fn call(name: &str, args: &[Expr], ctx: &mut dyn Ctx) -> Val {
         "MATCH" => {
             let key = arg(0, ctx);
             let Some(Expr::Range(s, a, b)) = args.get(1) else { return Err(Val::Err("#N/A".into())) };
-            let mode = if args.len() > 2 { num(&arg(2, ctx))?.signum() as i8 } else { 1 };
+            // f64::signum(0.0) 1 verir; 0 tam eşleşme demek.
+            let mode = if args.len() > 2 { num(&arg(2, ctx))?.partial_cmp(&0.0).map_or(0, |o| o as i8) } else { 1 };
             let list: Vec<Val> = ctx.grid(s.as_deref(), *a, *b).into_iter().flatten().collect();
             find(&key, &list, mode).map(|i| Val::Num(i as f64 + 1.0)).ok_or(Val::Err("#N/A".into()))
         }

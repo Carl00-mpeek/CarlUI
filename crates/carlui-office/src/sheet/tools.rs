@@ -237,24 +237,33 @@ impl SheetView {
         matches!(self.book.sheets[self.sh].get(r, c).map(|x| &x.v), Some(Val::Num(_)))
     }
 
+    fn blank(&self, r: u32, c: u32) -> bool {
+        matches!(self.book.sheets[self.sh].get(r, c).map(|x| &x.v), None | Some(Val::Empty))
+    }
+
     /// Tek hücrede: üstteki (yoksa soldaki) sayıların toplamını yazmaya başlar.
     /// Aralıkta: her sütunun altına toplamını yazar.
     fn auto_sum(&mut self) {
         let (a, b) = self.sel();
         if a == b {
             let (r, c) = a;
-            let mut r0 = r;
-            while r0 > 0 && self.num(r0 - 1, c) {
-                r0 -= 1;
-            }
-            let range = if r0 < r {
+            // Excel gibi: hemen üstteki boşlukları atlayıp sayı bloğunu bulur.
+            let span = |at: u32, cell: &dyn Fn(u32) -> (bool, bool)| {
+                let mut i = at;
+                while i > 0 && at - i < 1000 && cell(i - 1).0 {
+                    i -= 1;
+                }
+                let gap = i;
+                while i > 0 && cell(i - 1).1 {
+                    i -= 1;
+                }
+                (i < gap).then_some(i)
+            };
+            let up = span(r, &|i| (self.blank(i, c), self.num(i, c)));
+            let range = if let Some(r0) = up {
                 Some(format!("{}:{}", formula::cell_name(r0, c), formula::cell_name(r - 1, c)))
             } else {
-                let mut c0 = c;
-                while c0 > 0 && self.num(r, c0 - 1) {
-                    c0 -= 1;
-                }
-                (c0 < c).then(|| format!("{}:{}", formula::cell_name(r, c0), formula::cell_name(r, c - 1)))
+                span(c, &|i| (self.blank(r, i), self.num(r, i))).map(|c0| format!("{}:{}", formula::cell_name(r, c0), formula::cell_name(r, c - 1)))
             };
             let name = t!("TOPLA", "SUM");
             let text = format!("={name}({})", range.as_deref().unwrap_or(""));
@@ -336,7 +345,7 @@ impl SheetView {
     fn sort_target(&self) -> Option<((u32, u32), (u32, u32), bool)> {
         let col = self.act.1;
         if let Some(f) = self.pane().and_then(|p| p.filter.as_ref()).filter(|f| col >= f.c0 && col <= f.c1 && self.act.0 >= f.row) {
-            let last = self.book.sheets[self.sh].extent().0.saturating_sub(1).max(f.row);
+            let last = self.filter_end(f) - 1;
             return Some(((f.row, f.c0), (last, f.c1), true));
         }
         let (a, b) = self.sel();
@@ -390,10 +399,20 @@ impl SheetView {
         self.apply_filter();
     }
 
+    /// Süzgecin kapsadığı satırların sonu (hariç): başlığın altındaki ilk boş
+    /// satıra kadar; Excel gibi tablonun hemen altına eklenen satırlar da girer.
+    fn filter_end(&self, f: &Filter) -> u32 {
+        let mut r = f.row + 1;
+        while r <= MAX_R && (f.c0..=f.c1).any(|c| self.filled(r, c)) {
+            r += 1;
+        }
+        r
+    }
+
     /// Süzgece göre gizli satırları yeniden hesaplar.
     pub(super) fn apply_filter(&mut self) {
         let Some(f) = self.pane().and_then(|p| p.filter.clone()) else { return };
-        let last = self.book.sheets[self.sh].extent().0;
+        let last = self.filter_end(&f);
         let hidden: BTreeSet<u32> = (f.row + 1..last).filter(|r| f.off.iter().any(|(c, set)| set.contains(&self.book.display(self.sh, *r, *c)))).collect();
         if hidden.contains(&self.act.0) {
             let r = (f.row..=MAX_R).find(|r| !hidden.contains(r)).unwrap_or(f.row);
@@ -416,7 +435,7 @@ impl SheetView {
 
     pub(super) fn filter_menu(&mut self, c: u32) {
         let Some(f) = self.pane().and_then(|p| p.filter.clone()) else { return };
-        let last = self.book.sheets[self.sh].extent().0;
+        let last = self.filter_end(&f);
         let off = f.off.get(&c).cloned().unwrap_or_default();
         let mut vals: BTreeSet<String> = (f.row + 1..last).map(|r| self.book.display(self.sh, r, c)).collect();
         vals.extend(off.iter().cloned());
@@ -727,10 +746,9 @@ impl SheetView {
                 app::caret_reset();
             }
             Some(2) => {
-                let name = self.book.sheets[i].name.clone();
+                // Bölme (süzgeç/dondurma) silinmez: Ctrl+Z sayfayla birlikte geri getirir.
                 if let Some(u) = self.book.delete_sheet(i) {
                     self.push(u);
-                    self.panes.remove(&name);
                     self.sh = i.min(self.book.sheets.len() - 1);
                     self.act = (0, 0);
                     self.end = (0, 0);
@@ -747,6 +765,8 @@ impl SheetView {
     pub(super) fn cmd_add_sheet(&mut self) {
         self.commit();
         let i = self.book.add_sheet();
+        // Aynı adlı silinmiş sayfanın bölmesi yeni sayfaya geçmesin.
+        self.panes.remove(&self.book.sheets[i].name);
         self.dirty = true;
         self.pick(i);
     }

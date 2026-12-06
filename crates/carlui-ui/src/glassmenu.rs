@@ -372,7 +372,8 @@ fn register() -> PCWSTR {
     name
 }
 
-/// Menüyü `at` noktasının üstüne, yatayda ortalı açar; seçilen öğenin kimliği.
+/// Menüyü `at` noktasının üstüne (sığmazsa altına), yatayda ortalı açar;
+/// seçilen öğenin kimliği.
 /// `accent`: başlık rengi (0xRRGGBB), `None` ise renksiz (soluk beyaz).
 pub fn run(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32)) -> Option<usize> {
     run_side(owner, rows, accent, at, 0)
@@ -443,7 +444,12 @@ fn open(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), side: 
     let mr = mi.rcMonitor;
     let (x, y) = match side {
         POPUP => popup_origin(at, (pw, ph), mi.rcWork),
-        0 => ((at.0 - pw / 2).clamp(mr.left + 4, mr.right - pw - 4), (at.1 - ph).max(mr.top + 4)),
+        // Üste sığmazsa noktanın altına açılır; noktanın üstüne binerse tuşu
+        // bırakmak imlecin altındaki öğeyi kendiliğinden seçerdi.
+        0 => {
+            let y = if at.1 - ph >= mr.top + 4 { at.1 - ph } else { (at.1 + 6).min(mr.bottom - ph - 4).max(mr.top + 4) };
+            ((at.0 - pw / 2).clamp(mr.left + 4, mr.right - pw - 4), y)
+        }
         s => {
             let x = if s > 0 { at.0 } else { at.0 - pw };
             (x.clamp(mr.left + 4, (mr.right - pw - 4).max(mr.left)), (at.1 - ph / 2).clamp(mr.top + 4, (mr.bottom - ph - 4).max(mr.top)))
@@ -461,6 +467,9 @@ fn open(owner: HWND, rows: Vec<Row>, accent: Option<u32>, at: (i32, i32), side: 
         let border: u32 = if crate::tone::light() { 0x00E4DCD8 } else { 0x00505050 };
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
         crate::tone::glass_frame(hwnd);
+        // Menü bir basma anında açıldıysa sahip pencere fareyi yakalamış
+        // olabilir; bırakmazsak menü hiçbir fare olayı almaz.
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(hwnd);
