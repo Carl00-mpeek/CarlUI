@@ -162,7 +162,9 @@ impl SheetView {
             }
             self.paint_cells(p, &g);
             self.paint_filter_buttons(p, &g);
+            self.paint_circles(p, &g);
             self.paint_selection(p, &g);
+            self.paint_drop(p);
             self.paint_charts(p);
             // Donmuş bölmenin sınırı.
             if g.split.0 > 0.0 {
@@ -176,6 +178,7 @@ impl SheetView {
             }
             self.paint_headers(p, &g);
             self.paint_editor(p);
+            self.paint_note(p, &g);
             self.paint_find(p, &g);
             self.paint_ask(p, &g);
         });

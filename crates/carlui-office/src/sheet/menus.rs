@@ -85,6 +85,7 @@ impl SheetView {
             Row::Item { id: 6, text: t!("Renk…", "Color…").into(), icon: Icon::Glyph('\u{E790}', None) },
             Row::Item { id: 7, text: t!("Koşullu biçimlendirme…", "Conditional formatting…").into(), icon: Icon::Glyph('\u{E81E}', None) },
             Row::Item { id: 8, text: t!("Grafik ekle…", "Insert chart…").into(), icon: Icon::Glyph('\u{E9D2}', None) },
+            Row::Item { id: 9, text: t!("Veri doğrulama…", "Data validation…").into(), icon: Icon::Glyph('\u{E73A}', None) },
             Row::Sep,
             Row::Item { id: 10, text: t!("Üste satır ekle", "Insert row above").into(), icon: Icon::Glyph('\u{E710}', None) },
             Row::Item { id: 11, text: t!("Alta satır ekle", "Insert row below").into(), icon: Icon::Glyph('\u{E710}', None) },
@@ -110,6 +111,7 @@ impl SheetView {
             Some(6) => self.color_menu(),
             Some(7) => self.cf_menu(),
             Some(8) => self.chart_menu(),
+            Some(9) => self.data_menu(),
             Some(10) => self.lines(true, false, false),
             Some(11) => self.lines(true, true, false),
             Some(12) => self.lines(true, false, true),
@@ -130,7 +132,9 @@ impl SheetView {
 
 impl SheetView {
     pub(super) fn cf_menu(&mut self) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let item = |id: usize, text: &str, g: char| Row::Item { id, text: text.into(), icon: Icon::Glyph(g, None) };
         let sw = |id: usize, text: &str, c: u32| Row::Item { id, text: text.into(), icon: Icon::Swatch('\u{E91F}', c) };
         let rows = vec![

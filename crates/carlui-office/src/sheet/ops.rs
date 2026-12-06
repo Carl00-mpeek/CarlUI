@@ -246,6 +246,40 @@ impl Book {
         undo
     }
 
+    /// `a..b` aralığında `cols` sütunlarındaki görünen değerleri aynı olan satırlardan
+    /// ilkini bırakır (büyük/küçük harf ayrılmaz). Kalanlar aralığın içinde yukarı
+    /// kayar, dışındaki hücrelere dokunulmaz. Silinen satır sayısını döner.
+    pub fn remove_dups(&mut self, sh: usize, a: (u32, u32), b: (u32, u32), cols: &[u32], header: bool) -> (u32, Undo) {
+        let r0 = if header { a.0 + 1 } else { a.0 };
+        let mut seen = std::collections::HashSet::new();
+        let keep: Vec<u32> = (r0..=b.0).filter(|r| seen.insert(cols.iter().map(|c| self.display(sh, *r, *c).to_lowercase()).collect::<Vec<_>>())).collect();
+        let total = (b.0 + 1).saturating_sub(r0);
+        let gone = total - keep.len() as u32;
+        let undo = self.snapshot(sh, (r0..=b.0).flat_map(|r| (a.1..=b.1).map(move |c| (r, c))));
+        if gone == 0 {
+            return (0, undo);
+        }
+        for i in 0..total {
+            let r = r0 + i;
+            // Kaynak satır hep hedefin altındadır ya da kendisidir: henüz ezilmemiştir.
+            let from = keep.get(i as usize).copied();
+            if from == Some(r) {
+                continue;
+            }
+            for c in a.1..=b.1 {
+                let mut cell = from.and_then(|f| self.sheets[sh].get(f, c).cloned()).unwrap_or_default();
+                cell.raw = None;
+                cell.si = None;
+                if let (Some(f), Some(from)) = (&cell.f, from) {
+                    cell.f = Some(formula::shift(f, r as i64 - from as i64, 0));
+                }
+                self.put(sh, r, c, cell);
+            }
+        }
+        self.recalc();
+        (gone, undo)
+    }
+
     /// `from`'dan sonraki ilk eşleşen hücre (görünen değerde ya da formülde),
     /// sayfanın sonundan başa sarar; önce satır, sonra sütun sırası.
     pub fn find_next(&self, sh: usize, from: (u32, u32), what: &str) -> Option<(u32, u32)> {
@@ -296,6 +330,9 @@ impl Book {
     /// Tüm sayfalardaki formülleri `f` ile yeniden yazar; değişen hücreler kaydedilecek.
     fn rewrite_formulas(&mut self, f: impl Fn(&str) -> String) {
         for sheet in &mut self.sheets {
+            if super::valid::rewrite(&mut sheet.valid, &f) {
+                sheet.valid_dirty = true;
+            }
             let mut changed = Vec::new();
             for (k, cell) in sheet.cells.iter_mut() {
                 if let Some(src) = &cell.f {
@@ -422,6 +459,24 @@ mod tests {
         assert_eq!(n, 2);
         assert_eq!(b.display(0, 4, 0), "Abble");
         assert_eq!(b.find_next(0, (0, 0), "KIW"), Some((2, 0)));
+    }
+
+    #[test]
+    fn duplicates() {
+        let _lang = crate::test_lang("en");
+        let mut b = book(&[&["Ad", "N"], &["a", "1"], &["A", "1"], &["b", "2"], &["a", "3"], &["b", "2"]]);
+        b.set_input(0, 4, 2, "=B5*2");
+        b.set_input(0, 5, 5, "dış");
+        // C sütunu karşılaştırmaya girmez.
+        let (n, u) = b.remove_dups(0, (0, 0), (5, 2), &[0, 1], true);
+        assert_eq!(n, 2);
+        assert_eq!([b.display(0, 2, 0), b.display(0, 3, 0), b.display(0, 4, 0)], ["b", "a", ""]);
+        assert_eq!(b.sheets[0].get(3, 2).unwrap().f.as_deref(), Some("B4*2"));
+        assert_eq!([b.display(0, 3, 2), b.display(0, 5, 5)], ["6", "dış"]);
+        b.restore(u);
+        assert_eq!([b.display(0, 5, 0), b.display(0, 4, 2)], ["b", "6"]);
+        assert_eq!(b.remove_dups(0, (0, 0), (5, 1), &[0], true).0, 3);
+        assert_eq!(b.remove_dups(0, (0, 0), (0, 1), &[0], true).0, 0);
     }
 
     #[test]

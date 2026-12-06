@@ -2,7 +2,7 @@
 //! formül çubuğunda düzenleme, pano, geri al / yinele, biçim komutları ve
 //! kaydetme" sorununu çözüyor. Çizim ve konum hesabı `grid.rs`te.
 
-use super::{csv, formula, general, grid, tools, xlsx, Book, Cell, Kind, Look, Undo, Val};
+use super::{csv, formula, general, grid, tools, valid, xlsx, Book, Cell, Kind, Look, Undo, Val};
 use crate::{
     app::{self, Act, Cmd, Keys, Mouse, View},
     clip,
@@ -70,6 +70,8 @@ pub struct SheetView {
     pub(super) chart: Option<(usize, usize)>,
     /// Sürüklenen grafiğin önceki hâli.
     pub(super) chart_undo: Option<Undo>,
+    /// Doğrulama kuralına uymayan hücreler daire içinde.
+    pub(super) circles: bool,
 }
 
 pub(super) fn cursor() -> (i32, i32) {
@@ -82,7 +84,7 @@ pub(super) fn cursor() -> (i32, i32) {
 
 impl SheetView {
     pub fn new(book: Book) -> Self {
-        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None }
+        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None, circles: false }
     }
 
     /// Seçim (sol üst, sağ alt).
@@ -232,21 +234,35 @@ impl SheetView {
         app::caret_reset();
     }
 
-    /// Düzenlemeyi hücreye yazar.
-    pub(super) fn commit(&mut self) {
-        let Some(e) = self.edit.take() else { return };
+    /// Düzenlemeyi hücreye yazar. Veri doğrulama kuralı girişi engellerse düzenleme
+    /// açık kalır ve `false` döner; çağıran işini yapmadan vazgeçmeli.
+    #[must_use]
+    pub(super) fn commit(&mut self) -> bool {
+        let Some(mut e) = self.edit.take() else { return true };
         let (r, c) = e.at;
         if e.field.text == self.book.edit_text(self.sh, r, c) {
-            return;
+            return true;
         }
         let u = self.book.snapshot(self.sh, [(r, c)]);
         self.book.set_input(self.sh, r, c, e.field.text.trim_end());
+        if let Some((msg, stop)) = valid::broken(&self.book, self.sh, r, c).and_then(|x| x.alert()) {
+            app::toast(msg);
+            if stop {
+                self.book.restore(u);
+                e.field.select_all();
+                self.edit = Some(e);
+                return false;
+            }
+        }
         self.push(u);
+        true
     }
 
     /// Seçili hücrelerin stilini değiştirir.
     pub(super) fn restyle(&mut self, code: Option<&str>, f: impl Fn(&mut Look) + Copy) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let (a, b) = self.sel_used();
         let keys: Vec<(u32, u32)> = (a.0..=b.0).flat_map(|r| (a.1..=b.1).map(move |c| (r, c))).collect();
         let u = self.book.snapshot(self.sh, keys.iter().copied());
@@ -311,7 +327,9 @@ impl SheetView {
     /// Seçimin satırlarına (`rows`) ya da sütunlarına göre ekler / siler.
     /// `after`: seçimin altına / sağına ekle; `delete`: seçili satırları / sütunları sil.
     pub(super) fn lines(&mut self, rows: bool, after: bool, delete: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let (a, b) = self.sel();
         let (lo, hi, max) = if rows { (a.0, b.0, MAX_R) } else { (a.1, b.1, MAX_C) };
         // Tümü seçiliyken eklemek milyon satır demek olurdu: bir tane yeter.
@@ -345,7 +363,9 @@ impl SheetView {
     }
 
     pub(super) fn history(&mut self, redo: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let item = if redo { self.redo.pop() } else { self.undo.pop() };
         if let Some(u) = item {
             let sheet = u.sheet;
@@ -369,7 +389,9 @@ impl SheetView {
 
     pub(super) fn pick(&mut self, i: usize) {
         if i < self.book.sheets.len() && i != self.sh {
-            self.commit();
+            if !self.commit() {
+                return;
+            }
             self.sh = i;
             self.act = (0, 0);
             self.end = (0, 0);
@@ -413,7 +435,8 @@ impl View for SheetView {
         x += ui::tool(p, x, y, '\u{E840}', Act::View(Cmd::Tool(tools::FREEZE)), self.frozen() != (0, 0));
         x += ui::tool(p, x, y, '\u{E81E}', Act::View(Cmd::Tool(tools::CF)), !self.book.sheets[self.sh].cf.is_empty());
         x += ui::tool(p, x, y, '\u{E9D2}', Act::View(Cmd::Tool(tools::CHART)), self.chart.is_some_and(|(s, _)| s == self.sh));
-        let _ =ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
+        x += ui::tool(p, x, y, '\u{E73A}', Act::View(Cmd::Tool(tools::DATA)), !self.book.sheets[self.sh].valid.is_empty());
+        let _ = ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
     }
 
     fn paint(&mut self, p: &mut Painter<Act>, area: R) {
@@ -511,18 +534,24 @@ impl View for SheetView {
             let (typed, in_bar, formula) = (e.typed, e.in_bar, e.field.text.starts_with('='));
             match vk {
                 0x0D => {
-                    self.commit();
+                    if !self.commit() {
+                        return true;
+                    }
                     let a = self.act;
                     self.go(if k.shift { (a.0.saturating_sub(1), a.1) } else { (a.0 + 1, a.1) }, false);
                 }
                 0x09 => {
-                    self.commit();
+                    if !self.commit() {
+                        return true;
+                    }
                     let a = self.act;
                     self.go(if k.shift { (a.0, a.1.saturating_sub(1)) } else { (a.0, a.1 + 1) }, false);
                 }
                 0x1B => self.edit = None,
                 0x25..=0x28 if typed && !in_bar && !formula => {
-                    self.commit();
+                    if !self.commit() {
+                        return true;
+                    }
                     return self.key(vk, k);
                 }
                 0x26 | 0x28 => {}
@@ -672,17 +701,23 @@ impl View for SheetView {
                 let (a, b) = self.sel();
                 match self.spot(pt) {
                     grid::Spot::Cell(r, c) if r < a.0 || r > b.0 || c < a.1 || c > b.1 => {
-                        self.commit();
+                        if !self.commit() {
+                            return;
+                        }
                         self.go((r, c), false);
                     }
                     // Başlıkta sağ tık: seçim dışındaysa o satırı / sütunu seç.
                     grid::Spot::Row(r) if r < a.0 || r > b.0 || b.1 != MAX_C => {
-                        self.commit();
+                        if !self.commit() {
+                            return;
+                        }
                         self.act = (r, 0);
                         self.end = (r, MAX_C);
                     }
                     grid::Spot::Col(c) if c < a.1 || c > b.1 || b.0 != MAX_R => {
-                        self.commit();
+                        if !self.commit() {
+                            return;
+                        }
                         self.act = (0, c);
                         self.end = (MAX_R, c);
                     }
@@ -722,7 +757,9 @@ impl View for SheetView {
     }
 
     fn save(&mut self, path: &Path) -> Result<(), String> {
-        self.commit();
+        if !self.commit() {
+            return Err(t!("Hücredeki değer doğrulama kuralına uymuyor", "The value in the cell breaks its validation rule").into());
+        }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let bytes = if ext == "csv" { csv::save(&mut self.book) } else { xlsx::save(&mut self.book)? };
         write_file(path, &bytes)?;
@@ -761,12 +798,18 @@ impl SheetView {
         }
         // Doldurma tutamacı (formül yazarken değil).
         if self.edit.as_ref().is_none_or(|e| !e.field.text.starts_with('=')) && self.handle_rect().is_some_and(|h| h.contains(pt)) {
-            self.commit();
+            if !self.commit() {
+                return;
+            }
             if m == Mouse::Double {
                 self.fill_down_auto();
             } else {
                 self.drag = Drag::Fill { to: self.end };
             }
+            return;
+        }
+        if self.drop_rect().is_some_and(|r| r.contains(pt)) {
+            self.drop_menu();
             return;
         }
         let spot = self.spot(pt);
@@ -809,7 +852,9 @@ impl SheetView {
                         return;
                     }
                 }
-                self.commit();
+                if !self.commit() {
+                    return;
+                }
                 self.go((r, c), k.shift);
                 if m == Mouse::Double {
                     self.start_edit(None, false);
@@ -818,7 +863,9 @@ impl SheetView {
                 }
             }
             grid::Spot::Col(c) => {
-                self.commit();
+                if !self.commit() {
+                    return;
+                }
                 if k.shift {
                     self.end = (MAX_R, c);
                     self.act.0 = 0;
@@ -828,7 +875,9 @@ impl SheetView {
                 }
             }
             grid::Spot::Row(r) => {
-                self.commit();
+                if !self.commit() {
+                    return;
+                }
                 if k.shift {
                     self.end = (r, MAX_C);
                     self.act.1 = 0;
@@ -846,7 +895,9 @@ impl SheetView {
                 }
             }
             grid::Spot::Corner => {
-                self.commit();
+                if !self.commit() {
+                    return;
+                }
                 self.act = (0, 0);
                 self.end = (MAX_R, MAX_C);
             }

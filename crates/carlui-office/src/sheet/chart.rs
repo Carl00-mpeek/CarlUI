@@ -1078,7 +1078,9 @@ impl SheetView {
             self.chart = None;
             return false;
         };
-        self.commit();
+        if !self.commit() {
+            return true;
+        }
         self.chart = Some((self.sh, i));
         if double {
             self.chart_edit_menu(i);
@@ -1163,7 +1165,9 @@ impl SheetView {
 
     pub(super) fn chart_right(&mut self, pt: (f32, f32)) -> bool {
         let Some((i, _)) = self.chart_at(pt) else { return false };
-        self.commit();
+        if !self.commit() {
+            return true;
+        }
         self.chart = Some((self.sh, i));
         self.chart_edit_menu(i);
         true
@@ -1220,7 +1224,9 @@ impl SheetView {
 
     /// Araç çubuğundaki "grafik ekle".
     pub(super) fn chart_menu(&mut self) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let mut rows = vec![Row::Header(t!("Grafik ekle", "Insert chart").into())];
         rows.extend(self.kind_rows(None));
         let Some(id) = glassmenu::run(app::hwnd(), rows, None, cursor()) else { return };

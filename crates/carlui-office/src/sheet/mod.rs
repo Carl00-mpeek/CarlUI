@@ -7,6 +7,7 @@ mod ask;
 pub mod cf;
 pub mod chart;
 pub mod csv;
+mod data;
 pub mod formula;
 pub mod grid;
 mod eval;
@@ -16,6 +17,7 @@ mod tools;
 pub use ops::Clip;
 mod xlsx_styles;
 pub mod numfmt;
+pub mod valid;
 pub mod view;
 pub mod xls;
 pub mod xlsx;
@@ -64,6 +66,10 @@ pub struct Sheet {
     pub cf: Vec<cf::Rule>,
     /// Kurallar değişti: kaydederken `<conditionalFormatting>` yeniden yazılır.
     pub cf_dirty: bool,
+    /// Veri doğrulama kuralları.
+    pub valid: Vec<valid::Rule>,
+    /// Doğrulama kuralları değişti: kaydederken `<dataValidations>` yeniden yazılır.
+    pub valid_dirty: bool,
     /// Grafikler (hücrelere bağlı).
     pub charts: Vec<chart::Chart>,
     /// Grafikler değişti: kaydederken çizim yeniden yazılır.
@@ -376,7 +382,7 @@ impl Book {
         // Uzun bağımlılık zinciri derin özyineleme demek: geniş yığında hesapla.
         let book: &Book = self;
         let results = crate::guard::deep(|| {
-            let mut calc = Calc { book, memo: HashMap::new(), stack: HashSet::new(), sheet: 0 };
+            let mut calc = Calc { book, memo: HashMap::new(), stack: HashSet::new(), sheet: 0, cached: false };
             targets.iter().map(|t| {
                 calc.sheet = t.0;
                 calc.cell(t.0, t.1, t.2)
@@ -405,6 +411,8 @@ struct Calc<'a> {
     memo: HashMap<(usize, u32, u32), Val>,
     stack: HashSet<(usize, u32, u32)>,
     sheet: usize,
+    /// Hücreleri yeniden hesaplama, son değerlerini kullan.
+    cached: bool,
 }
 
 impl Calc<'_> {
@@ -414,7 +422,7 @@ impl Calc<'_> {
             return v.clone();
         }
         let Some(cell) = self.book.sheets[sh].get(r, c) else { return Val::Empty };
-        let Some(f) = &cell.f else { return cell.v.clone() };
+        let Some(f) = cell.f.as_ref().filter(|_| !self.cached) else { return cell.v.clone() };
         if self.stack.len() >= crate::guard::CALC_DEPTH || !self.stack.insert(key) {
             return Val::Err("#CIRC!".into());
         }
@@ -489,6 +497,7 @@ impl Book {
             // Anlık görüntüdeki eski bayraklar kaybolmasın: her şey yeniden yazılır.
             for s in self.sheets.iter_mut() {
                 s.cf_dirty = true;
+                s.valid_dirty = true;
                 s.charts_dirty = true;
                 s.cols_dirty = true;
                 s.dirty.insert((0, 0));
@@ -608,6 +617,10 @@ impl Book {
             cf::shift(&mut s.cf, rows, at, n);
             s.cf_dirty = true;
         }
+        if !s.valid.is_empty() {
+            valid::shift(&mut s.valid, rows, at, n);
+            s.valid_dirty = true;
+        }
         chart::shift(&mut self.sheets, sh, rows, at, n);
         // Formüller: bu sayfadaki sayfasız başvurular ve her sayfadan bu sayfaya adla verilenler.
         for (i, sheet) in self.sheets.iter_mut().enumerate() {
@@ -616,6 +629,9 @@ impl Book {
                 None => here,
                 Some(x) => x.eq_ignore_ascii_case(&name),
             };
+            if valid::rewrite(&mut sheet.valid, |f| formula::restructure(f, target, rows, at, n)) {
+                sheet.valid_dirty = true;
+            }
             let mut groups = HashSet::new();
             for cell in sheet.cells.values_mut() {
                 if let Some(f) = &cell.f {

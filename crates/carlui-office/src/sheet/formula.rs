@@ -585,6 +585,19 @@ pub fn shift(src: &str, dr: i64, dc: i64) -> String {
     join(&t)
 }
 
+/// Formüldeki hücre başvurularını sabitler: `A1:B2` → `$A$1:$B$2`.
+pub fn absolute(src: &str) -> String {
+    let Ok(mut t) = tokenize(src) else { return src.to_string() };
+    for i in 0..t.len() {
+        if let (Tok::Ident(id), false) = (&t[i], matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang))) {
+            if let Some((c, r, _, _)) = parse_ref(id) {
+                t[i] = Tok::Ident(format!("${}${}", col_name(c), r + 1));
+            }
+        }
+    }
+    join(&t)
+}
+
 /// Sayfa adı değişince (`new` = Some) ya da sayfa silinince (`None`) o sayfaya
 /// adla verilen başvuruları düzeltir; silinen sayfaya başvuru `#REF!` olur.
 pub fn rename_refs(src: &str, old: &str, new: Option<&str>) -> String {

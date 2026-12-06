@@ -139,6 +139,7 @@ fn shared_strings(src: &str) -> Vec<String> {
 fn load_sheet(src: &str, sst: &[String], sh: &mut Sheet, dxfs: &[cf::Fx]) {
     let Ok(root) = xml::parse(src) else { return };
     sh.cf = cf::load(&root, src, dxfs);
+    sh.valid = super::valid::load(&root, src);
     if let Some(cols) = root.child("cols") {
         for c in cols.children_named("col") {
             let (Some(a), Some(b)) = (c.attr("min").and_then(|x| x.parse::<u32>().ok()), c.attr("max").and_then(|x| x.parse::<u32>().ok())) else { continue };
@@ -423,6 +424,9 @@ fn patch_sheet(src: &str, sh: &Sheet, dxf_ids: &[Option<usize>]) -> Result<Strin
     let mut edits = Vec::new();
     if sh.cf_dirty {
         edits.extend(cf::sheet_edits(&root, &sh.cf, dxf_ids));
+    }
+    if sh.valid_dirty {
+        edits.extend(super::valid::sheet_edits(&root, &sh.valid));
     }
     match root.child("sheetData") {
         Some(d) => {
@@ -732,7 +736,7 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
     for (i, sh) in book.sheets.iter().enumerate() {
         let src = z.read_str(&sh.part).ok_or_else(|| format!("{} okunamadı", sh.part))?;
         // Yeni sayfada (iskelet `<sheetData/>`) hücreler hep yazılmalı.
-        if sh.dirty.is_empty() && !sh.cols_dirty && !sh.cf_dirty && src.contains("<sheetData") && !src.contains("<sheetData/>") {
+        if sh.dirty.is_empty() && !sh.cols_dirty && !sh.cf_dirty && !sh.valid_dirty && src.contains("<sheetData") && !src.contains("<sheetData/>") {
             continue;
         }
         any = true;

@@ -29,6 +29,7 @@ pub const FREEZE: u8 = 4;
 pub const FIND: u8 = 5;
 pub const CF: u8 = 6;
 pub const CHART: u8 = 7;
+pub const DATA: u8 = 8;
 pub const ASK_OK: u8 = 30;
 pub const ASK_CANCEL: u8 = 31;
 const NEXT: u8 = 20;
@@ -97,8 +98,8 @@ impl SheetView {
     }
 
     pub(super) fn tool(&mut self, id: u8) {
-        if id != NEXT && id != REPLACE && id != REPLACE_ALL && id != CLOSE && id != ASK_OK && id != ASK_CANCEL {
-            self.commit();
+        if id != NEXT && id != REPLACE && id != REPLACE_ALL && id != CLOSE && id != ASK_OK && id != ASK_CANCEL && !self.commit() {
+            return;
         }
         match id {
             SUM => self.auto_sum(),
@@ -112,6 +113,7 @@ impl SheetView {
             CLOSE => self.find = None,
             CF => self.cf_menu(),
             CHART => self.chart_menu(),
+            DATA => self.data_menu(),
             ASK_OK => self.ask_ok(),
             ASK_CANCEL => self.ask = None,
             _ => {}
@@ -226,7 +228,9 @@ impl SheetView {
 
     /// Ctrl+D / Ctrl+R: seçimin ilk satırını (sütununu) seçime yay.
     pub(super) fn fill_sel(&mut self, down: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let (a, b) = self.sel();
         let (_, b2) = self.sel_used();
         let u = if down && b.0 > a.0 {
@@ -306,7 +310,7 @@ impl SheetView {
     // ---- Sıralama ve süzgeç ----
 
     /// Hücrenin çevresindeki dolu blok (Excel'in "geçerli bölge"si).
-    fn region(&self, at: (u32, u32)) -> ((u32, u32), (u32, u32)) {
+    pub(super) fn region(&self, at: (u32, u32)) -> ((u32, u32), (u32, u32)) {
         let (mut a, mut b) = (at, at);
         loop {
             let mut grew = false;
@@ -335,7 +339,7 @@ impl SheetView {
     }
 
     /// İlk satır başlık mı: hepsi yazı ve (altında sayı var ya da kalın).
-    fn has_header(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+    pub(super) fn has_header(&self, a: (u32, u32), b: (u32, u32)) -> bool {
         if a.0 >= b.0 {
             return false;
         }
@@ -369,7 +373,9 @@ impl SheetView {
     }
 
     pub(super) fn sort(&mut self, desc: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let Some((a, b, header)) = self.sort_target() else { return };
         let u = self.book.sort_rows(self.sh, a, b, self.act.1, desc, header);
         if !u.cells.is_empty() {
@@ -540,7 +546,9 @@ impl SheetView {
     // ---- Bul / değiştir ----
 
     pub(super) fn open_find(&mut self, replace: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         match self.find.as_mut() {
             Some(f) => {
                 f.replace |= replace;
@@ -771,7 +779,9 @@ impl SheetView {
     }
 
     pub(super) fn cmd_add_sheet(&mut self) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let i = self.book.add_sheet();
         // Aynı adlı silinmiş sayfanın bölmesi yeni sayfaya geçmesin.
         self.panes.remove(&self.book.sheets[i].name);

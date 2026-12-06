@@ -25,6 +25,10 @@ pub enum AskFor {
     Cf(usize),
     /// Grafik başlığı.
     ChartTitle(usize),
+    /// Veri doğrulama kuralı (menüdeki tür).
+    Valid(usize),
+    /// Yinelenenleri kaldır.
+    Dups,
 }
 
 pub struct Ask {
@@ -40,7 +44,9 @@ pub struct Ask {
 
 impl SheetView {
     pub(super) fn ask(&mut self, what: AskFor, title: &str, fields: &[(&str, &str)]) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         let mut fs: Vec<Field> = fields.iter().map(|(_, v)| Field::new(v)).collect();
         if let Some(f) = fs.first_mut() {
             f.select_all();
@@ -67,6 +73,8 @@ impl SheetView {
         match what {
             AskFor::Cf(id) => self.cf_apply(id, vals),
             AskFor::ChartTitle(i) => self.chart_title(i, vals),
+            AskFor::Valid(id) => self.valid_apply(id, vals),
+            AskFor::Dups => self.dups_apply(vals),
         }
     }
 
