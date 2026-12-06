@@ -4,6 +4,7 @@
 
 mod criteria;
 mod date;
+mod find;
 mod logic;
 mod lookup;
 mod math;
@@ -88,7 +89,7 @@ fn nums(args: &[Expr], ctx: &mut dyn Ctx) -> Result<Vec<f64>, Val> {
 }
 
 fn call(name: &str, args: &[Expr], ctx: &mut dyn Ctx) -> Val {
-    for group in [math::call, criteria::call, logic::call, text::call, date::call, lookup::call] {
+    for group in [math::call, criteria::call, logic::call, text::call, find::call, date::call, lookup::call] {
         match group(name, args, ctx) {
             Err(Val::Empty) => {}
             r => return r.unwrap_or_else(|e| e),

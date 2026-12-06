@@ -125,6 +125,10 @@ impl View for SheetView {
         self.on_key(vk, k)
     }
 
+    fn alt(&mut self, vk: u16, ctrl: bool) -> bool {
+        self.on_alt(vk, ctrl)
+    }
+
     fn char(&mut self, ch: char) -> bool {
         self.on_char(ch)
     }

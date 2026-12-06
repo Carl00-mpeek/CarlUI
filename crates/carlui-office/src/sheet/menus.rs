@@ -78,6 +78,7 @@ impl SheetView {
             Row::Item { id: 1, text: t!("Kes", "Cut").into(), icon: Icon::Glyph('\u{E8C6}', None) },
             Row::Item { id: 2, text: t!("Kopyala", "Copy").into(), icon: Icon::Glyph('\u{E8C8}', None) },
             Row::Item { id: 3, text: t!("Yapıştır", "Paste").into(), icon: Icon::Glyph('\u{E77F}', None) },
+            Row::Item { id: 25, text: t!("Özel yapıştır…", "Paste special…").into(), icon: Icon::Glyph('\u{E77F}', None) },
             Row::Sep,
             Row::Item { id: 4, text: t!("İçeriği temizle", "Clear contents").into(), icon: Icon::Glyph('\u{E894}', None) },
             Row::Sep,
@@ -85,7 +86,7 @@ impl SheetView {
             Row::Item { id: 6, text: t!("Renk…", "Color…").into(), icon: Icon::Glyph('\u{E790}', None) },
             Row::Item { id: 7, text: t!("Koşullu biçimlendirme…", "Conditional formatting…").into(), icon: Icon::Glyph('\u{E81E}', None) },
             Row::Item { id: 8, text: t!("Grafik ekle…", "Insert chart…").into(), icon: Icon::Glyph('\u{E9D2}', None) },
-            Row::Item { id: 9, text: t!("Veri doğrulama…", "Data validation…").into(), icon: Icon::Glyph('\u{E73A}', None) },
+            Row::Item { id: 9, text: t!("Veri araçları…", "Data tools…").into(), icon: Icon::Glyph('\u{E73A}', None) },
             Row::Sep,
             Row::Item { id: 10, text: t!("Üste satır ekle", "Insert row above").into(), icon: Icon::Glyph('\u{E710}', None) },
             Row::Item { id: 11, text: t!("Alta satır ekle", "Insert row below").into(), icon: Icon::Glyph('\u{E710}', None) },
@@ -124,6 +125,7 @@ impl SheetView {
             Some(22) => self.toggle_filter(),
             Some(23) => self.tool(super::tools::FREEZE),
             Some(24) => self.tool(super::tools::PAGE),
+            Some(25) => self.special_menu(),
             _ => {}
         }
     }

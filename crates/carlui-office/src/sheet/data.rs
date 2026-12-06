@@ -7,7 +7,7 @@ use super::{
     ask::AskFor,
     cf, formula, general,
     grid::{Geo, GREEN},
-    numfmt, parse_date, parse_input,
+    numfmt, parse_date, parse_input, say,
     valid::{self, Rule},
     view::{cursor, SheetView},
     Cell, Val,
@@ -24,15 +24,6 @@ const RED: u32 = 0xD13438;
 
 const LIST: usize = 1;
 const CUSTOM: usize = 6;
-
-/// İçinde sayı geçen iletinin dile göre seçilmesi.
-fn say(tr: String, en: String) -> String {
-    if carlui_core::lang::is_tr() {
-        tr
-    } else {
-        en
-    }
-}
 
 /// Menüdeki kural türü → dosyadaki adı.
 fn kind_name(id: usize) -> &'static str {
@@ -144,11 +135,18 @@ impl SheetView {
         }
         rows.push(Row::Sep);
         rows.push(item(12, t!("Yinelenenleri kaldır…", "Remove duplicates…"), '\u{E8C8}'));
+        rows.push(Row::Sep);
+        rows.push(item(13, t!("Metni sütunlara böl…", "Text to columns…"), '\u{E8E9}'));
+        rows.push(item(14, t!("Fazla boşlukları temizle", "Clean extra spaces"), '\u{E894}'));
+        rows.push(item(15, t!("Metin duran sayıları sayıya çevir", "Convert text to numbers"), '\u{E8EF}'));
         match glassmenu::run(app::hwnd(), rows, None, cursor()) {
             Some(id @ LIST..=CUSTOM) => self.valid_ask(id),
             Some(10) => self.toggle_circles(),
             Some(11) => self.valid_change(|v| valid::set(v, area, None)),
             Some(12) => self.dups_ask(),
+            Some(13) => self.split_menu(),
+            Some(14) => self.tidy_sel(),
+            Some(15) => self.numbers_sel(),
             _ => {}
         }
     }

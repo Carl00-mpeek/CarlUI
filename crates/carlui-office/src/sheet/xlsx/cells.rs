@@ -25,7 +25,7 @@ fn cell_xml(r: u32, c: u32, cell: &Cell) -> String {
             Val::Empty => ("", String::new()),
         };
         let v = if v.is_empty() { String::new() } else { format!("<v>{v}</v>") };
-        return format!("<c r=\"{at}\"{s}{t}><f>{}</f>{v}</c>", escape(f));
+        return format!("<c r=\"{at}\"{s}{t}><f>{}</f>{v}</c>", escape(&formula::to_file(f)));
     }
     match &cell.v {
         Val::Empty => format!("<c r=\"{at}\"{s}/>"),

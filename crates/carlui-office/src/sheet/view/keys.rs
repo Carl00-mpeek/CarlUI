@@ -2,6 +2,7 @@
 //! çözüyor.
 
 use super::*;
+use crate::{app::ALT_EQ, sheet::reshape::Paste};
 
 impl SheetView {
     pub(in crate::sheet) fn on_key(&mut self, vk: u16, k: &Keys) -> bool {
@@ -88,6 +89,7 @@ impl SheetView {
                 }
             }
             0x58 if k.ctrl => self.cut(),
+            0x56 if k.ctrl && k.shift => self.special_paste(Paste::Values),
             0x56 if k.ctrl => self.paste(),
             0x46 | 0x48 if k.ctrl => self.open_find(vk == 0x48),
             0x4C if k.ctrl && k.shift => self.toggle_filter(),
@@ -101,6 +103,20 @@ impl SheetView {
             0x49 if k.ctrl => self.cmd(Cmd::Italic),
             0xBB | 0x6B if k.ctrl => self.cmd(Cmd::Zoom(1)),
             0xBD | 0x6D if k.ctrl => self.cmd(Cmd::Zoom(-1)),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Alt ile basılan kısayollar (Ctrl+Alt+V gibi). İşlendiyse true.
+    pub(in crate::sheet) fn on_alt(&mut self, vk: u16, ctrl: bool) -> bool {
+        if self.edit.is_some() || self.ask.is_some() || self.rename.is_some() || self.find.as_ref().is_some_and(|f| f.active) {
+            return false;
+        }
+        match (vk, ctrl) {
+            (0x56, true) => self.special_menu(),
+            (0x28, false) if self.drop_rect().is_some() => self.drop_menu(),
+            (ALT_EQ, false) => self.auto_sum(),
             _ => return false,
         }
         true

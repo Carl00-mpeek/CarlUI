@@ -16,7 +16,7 @@ impl SheetView {
 
     /// Tek hücrede: üstteki (yoksa soldaki) sayıların toplamını yazmaya başlar.
     /// Aralıkta: her sütunun altına toplamını yazar.
-    pub(super) fn auto_sum(&mut self) {
+    pub(in crate::sheet) fn auto_sum(&mut self) {
         let (a, b) = self.sel();
         if a == b {
             let (r, c) = a;

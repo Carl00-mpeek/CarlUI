@@ -143,7 +143,7 @@ pub(super) fn load_sheet(src: &str, sst: &[String], sh: &mut Sheet, dxfs: &[cf::
             };
             let mut cell = Cell { v: val, s: c.attr("s").and_then(|x| x.parse().ok()).unwrap_or(0), raw: Some(c.raw(src).to_string()), ..Default::default() };
             if let Some(f) = c.child("f") {
-                let text = f.text(src);
+                let text = formula::from_file(&f.text(src));
                 if f.attr("t") == Some("shared") {
                     let si: u32 = f.attr("si").and_then(|x| x.parse().ok()).unwrap_or(0);
                     cell.si = Some(si);

@@ -22,6 +22,7 @@ pub mod numfmt;
 pub mod cf;
 pub mod chart;
 pub mod page;
+mod reshape;
 pub mod valid;
 
 // Dosya biçimleri
@@ -46,6 +47,15 @@ pub use input::*;
 pub use ops::Clip;
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use undo::*;
+
+/// İçinde sayı geçen iletinin dile göre seçilmesi.
+fn say(tr: String, en: String) -> String {
+    if carlui_core::lang::is_tr() {
+        tr
+    } else {
+        en
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Val {

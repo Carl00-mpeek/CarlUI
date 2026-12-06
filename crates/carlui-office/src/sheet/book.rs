@@ -56,6 +56,12 @@ impl Book {
 
     /// Kullanıcı girdisini hücreye yazar ve yeniden hesaplar.
     pub fn set_input(&mut self, sh: usize, r: u32, c: u32, input: &str) {
+        self.write_input(sh, r, c, input);
+        self.recalc();
+    }
+
+    /// Yeniden hesaplamadan yazar (çok hücre yazılırken sonda bir kez hesaplanır).
+    pub fn write_input(&mut self, sh: usize, r: u32, c: u32, input: &str) {
         let style = self.sheets[sh].get(r, c).map(|x| x.s).unwrap_or(0);
         let mut cell = Cell { s: style, ..Default::default() };
         if let Some(f) = formula::typed(input) {
@@ -78,7 +84,6 @@ impl Book {
             }
         }
         self.put(sh, r, c, cell);
-        self.recalc();
     }
 
     /// Hücreyi değiştirir (stil korunur), paylaşılan formül grubunu açar.

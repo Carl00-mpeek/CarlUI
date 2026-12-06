@@ -178,6 +178,23 @@ fn keys() -> Keys {
     }
 }
 
+/// Alt'lı kısayol (Alt+↓, Ctrl+Alt+V): yalnızca görünüm tanıyorsa işlenir,
+/// böylece AltGr karakterleri ve sistem tuşları (Alt+F4) etkilenmez.
+fn alt_down(vk: u16) -> bool {
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
+    if !down(VK_MENU) {
+        return false;
+    }
+    with(|a| {
+        let done = a.app.view.as_mut().is_some_and(|v| v.alt(vk, down(VK_CONTROL)));
+        if done {
+            a.invalidate();
+        }
+        done
+    })
+    .unwrap_or(false)
+}
+
 fn mouse_event(hwnd: HWND, m: Mouse, lp: LPARAM) {
     with(|a| {
         let (x, y) = xy(hwnd, lp);
@@ -329,12 +346,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
-            if msg == WM_KEYDOWN && key_down(wp.0 as u16) {
+            if alt_down(wp.0 as u16) || msg == WM_KEYDOWN && key_down(wp.0 as u16) {
                 LRESULT(0)
             } else {
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
         }
+        // Alt+= klavyeye göre başka tuştadır (Türkçe Q'da Shift+0): karakterine bakılır.
+        WM_SYSCHAR if wp.0 == '=' as usize && alt_down(app::ALT_EQ) => LRESULT(0),
         WM_CHAR => {
             let u = wp.0 as u16;
             let ch = with(|a| {

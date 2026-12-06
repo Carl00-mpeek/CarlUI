@@ -105,6 +105,34 @@ pub fn shift(src: &str, dr: i64, dc: i64) -> String {
     join(&t)
 }
 
+/// `from`daki formülü devrik kopyada `to`ya taşır: göreli başvurunun satır ve
+/// sütun uzaklığı yer değiştirir; `$`lı olanlar aynı hücreyi göstermeye devam eder.
+pub fn transpose(src: &str, from: (u32, u32), to: (u32, u32)) -> String {
+    let Ok(mut t) = tokenize(src) else { return src.to_string() };
+    let mut i = 0;
+    while i < t.len() {
+        if let Some((rows, a, b)) = line_range(&t, i) {
+            t[i] = line_tok(rows, a.0 as i64, true);
+            t[i + 2] = line_tok(rows, b.0 as i64, true);
+            i += 3;
+            continue;
+        }
+        if let (Tok::Ident(id), false) = (&t[i], matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang))) {
+            if let Some((c, r, ca, ra)) = parse_ref(id) {
+                let nr = to.0 as i64 + c as i64 - from.1 as i64;
+                let nc = to.1 as i64 + r as i64 - from.0 as i64;
+                t[i] = match (ca || ra, nr >= 0 && (0..16_384).contains(&nc)) {
+                    (true, _) => Tok::Ident(format!("${}${}", col_name(c), r + 1)),
+                    (_, true) => Tok::Ident(cell_name(nr as u32, nc as u32)),
+                    _ => Tok::Err("#REF!".into()),
+                };
+            }
+        }
+        i += 1;
+    }
+    join(&t)
+}
+
 /// Formüldeki hücre başvurularını sabitler: `A1:B2` → `$A$1:$B$2`.
 pub fn absolute(src: &str) -> String {
     let Ok(mut t) = tokenize(src) else { return src.to_string() };

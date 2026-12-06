@@ -8,7 +8,6 @@ pub(super) fn call(name: &str, args: &[Expr], ctx: &mut dyn Ctx) -> Result<Val, 
         "LEN" => Ok(Val::Num(text(&arg(args, 0, ctx)).chars().count() as f64)),
         "UPPER" => Ok(Val::Str(text(&arg(args, 0, ctx)).replace('i', "İ").to_uppercase())),
         "LOWER" => Ok(Val::Str(text(&arg(args, 0, ctx)).replace('I', "ı").to_lowercase())),
-        "TRIM" => Ok(Val::Str(text(&arg(args, 0, ctx)).split_whitespace().collect::<Vec<_>>().join(" "))),
         "LEFT" | "RIGHT" => {
             let s = text(&arg(args, 0, ctx));
             let n = if args.len() > 1 { num(&arg(args, 1, ctx))?.max(0.0) as usize } else { 1 };

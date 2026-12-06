@@ -4,6 +4,7 @@
 //! (TOPLA, EĞER…) ve `;` ayırıcısını yazabilir, `normalize` bunları çevirir.
 //! Paylaşılan formüller (xlsx `t="shared"`) `shift` ile her hücreye açılır.
 
+mod future;
 mod local;
 mod parse;
 mod refs;
@@ -13,6 +14,7 @@ mod token;
 mod tests;
 
 pub use super::eval::{eval, Ctx, UNSUPPORTED};
+pub use future::*;
 pub use local::*;
 pub use parse::*;
 pub use refs::*;

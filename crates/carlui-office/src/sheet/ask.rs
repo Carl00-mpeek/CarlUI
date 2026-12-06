@@ -29,6 +29,8 @@ pub enum AskFor {
     Valid(usize),
     /// Yinelenenleri kaldır.
     Dups,
+    /// Metni sütunlara böl: ayırıcı.
+    Split,
 }
 
 pub struct Ask {
@@ -75,6 +77,7 @@ impl SheetView {
             AskFor::ChartTitle(i) => self.chart_title(i, vals),
             AskFor::Valid(id) => self.valid_apply(id, vals),
             AskFor::Dups => self.dups_apply(vals),
+            AskFor::Split => self.split_apply(vals.first().map_or("", |s| s)),
         }
     }
 

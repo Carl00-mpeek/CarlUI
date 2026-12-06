@@ -91,6 +91,9 @@ pub struct Keys {
     pub shift: bool,
 }
 
+/// `View::alt`a Alt+= için verilen sözde tuş kodu (gerçek tuşu klavyeye göre değişir).
+pub const ALT_EQ: u16 = u16::MAX;
+
 /// Her belge türünün görünümü.
 pub trait View {
     /// Araç çubuğunun görünüme ait kısmı (`r` içinde, soldan sağa).
@@ -104,6 +107,10 @@ pub trait View {
     fn cmd(&mut self, c: Cmd);
     /// Tuş; işlendiyse true.
     fn key(&mut self, vk: u16, k: &Keys) -> bool;
+    /// Alt ile basılan tuş; işlendiyse true.
+    fn alt(&mut self, _vk: u16, _ctrl: bool) -> bool {
+        false
+    }
     fn char(&mut self, ch: char) -> bool;
     fn mouse(&mut self, m: Mouse, pt: (f32, f32), k: &Keys);
     fn wheel(&mut self, d: f32, k: &Keys);
