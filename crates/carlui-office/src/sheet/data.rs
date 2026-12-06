@@ -1,7 +1,7 @@
 //! Bu modül "veri doğrulama ve yinelenenleri kaldırma nasıl kullanılsın"
 //! sorununu çözüyor: Veri menüsü, kural panelleri, hücrenin yanındaki açılır
 //! liste oku, bilgi notu ve geçersiz hücrelerin daire içine alınması. Kuralların
-//! kendisi `valid.rs`te.
+//! kendisi `valid`te.
 
 use super::{
     ask::AskFor,
