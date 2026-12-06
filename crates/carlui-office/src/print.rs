@@ -4,10 +4,15 @@
 //! yazıcı penceresi açılmaz: çıktı "Microsoft Print to PDF"ten belleğe alınır,
 //! dosya ancak tamamı gelince yazılır.
 
+mod queue;
+
 use crate::app::{Act, View};
 use carlui_core::t;
 use carlui_ui::paint::{Fonts, Painter, R};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use windows::{
     core::{Interface, HSTRING, PCWSTR},
     Foundation::Numerics::Matrix3x2,
@@ -29,6 +34,9 @@ use windows::{
 };
 
 const PDF_PRINTER: &str = "Microsoft Print to PDF";
+const PDF_TRIES: usize = 4;
+/// Kuyruktan çıkan işin kalan verisi için tanınan süre.
+const GONE: Duration = Duration::from_secs(2);
 
 /// 96 dpi'de A4 (slayt gibi özel boyut tutmayan yerler için de başvuru).
 pub const A4: (f32, f32) = (793.7, 1122.5);
@@ -172,22 +180,44 @@ pub fn to_pdf(view: &mut dyn View, title: &str) -> Result<Vec<u8>, String> {
     if !has_printer(PDF_PRINTER) {
         return Err(t!("\"Microsoft Print to PDF\" yazıcısı kurulu değil. Windows özelliklerinden açabilirsiniz.", "The \"Microsoft Print to PDF\" printer isn't installed. You can turn it on in Windows Features.").into());
     }
-    // Yazıcı başka iş parçacığından yazarken biz okuruz: HGLOBAL akışı buna dayanıklı
-    // değildir (okurken büyütülemeyen bellek işi sessizce düşürür), bu akış dayanıklıdır.
+    // Windows'un PDF süzgeci yeni kalkarken aynı anda gelen işleri düşürebiliyor
+    // (DWRITE_E_ALREADYREGISTERED): işler sırayla gider, düşen yeniden gönderilir.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    for _ in 0..PDF_TRIES {
+        if let Some(b) = try_pdf(view, title)? {
+            return Ok(b);
+        }
+    }
+    Err(t!("Windows PDF yazıcısı yanıt vermedi.", "The Windows PDF printer didn't respond.").into())
+}
+
+/// Tek deneme. Windows işi düşürdüyse None.
+fn try_pdf(view: &mut dyn View, title: &str) -> Result<Option<Vec<u8>>, String> {
+    // Yazıcı başka iş parçacığından yazarken biz okuruz: bu akış iş parçacığı güvenlidir.
     let out = unsafe { SHCreateMemStream(None) }.ok_or_else(|| windows::core::Error::from_win32().message())?;
     run(view, PDF_PRINTER, title, Some(&out), None, None, None)?;
-    // Yazıcı işi arka planda biter; veri akmayı kesip sonu gelene dek bekle.
+    // Yazıcı işi arka planda biter; sonu gelene dek bekle.
     let (mut last, mut len) = (Instant::now(), 0);
+    // İşin kuyrukta son görüldüğü an.
+    let mut seen = Instant::now();
     loop {
         let b = read_all(&out);
         if whole(&b) {
-            return Ok(b);
+            return Ok(Some(b));
         }
         if b.len() != len {
             (last, len) = (Instant::now(), b.len());
         }
+        // Kuyruk okunamıyorsa iş sürüyor sayılır; o zaman yalnız üstteki süre geçerli.
+        if !queue::empty(PDF_PRINTER) {
+            seen = Instant::now();
+        }
         if last.elapsed() > Duration::from_secs(60) {
             return Err(t!("Windows PDF yazıcısı yanıt vermedi.", "The Windows PDF printer didn't respond.").into());
+        }
+        if seen.elapsed() > GONE && last.elapsed() > GONE {
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(30));
     }
