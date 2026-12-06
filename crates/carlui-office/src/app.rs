@@ -52,6 +52,10 @@ pub enum Cmd {
     NumFmt(u8),
     /// Görünüme özel menü (sağ tık / "daha fazla").
     More,
+    /// Görünüme özel araç (tabloda: otomatik toplam, sırala, süz, dondur, bul…).
+    Tool(u8),
+    /// Sekmeye sağ tık: sekme menüsü.
+    TabMenu(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]

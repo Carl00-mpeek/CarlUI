@@ -450,6 +450,33 @@ const TR_NAMES: &[(&str, &str)] = &[
     ("ORTANCA", "MEDIAN"),
     ("METNEÇEVİR", "TEXT"),
     ("SAYIYAÇEVİR", "VALUE"),
+    ("DÜŞEYARA", "VLOOKUP"),
+    ("YATAYARA", "HLOOKUP"),
+    ("ÇAPRAZARA", "XLOOKUP"),
+    ("İNDİS", "INDEX"),
+    ("KAÇINCI", "MATCH"),
+    ("ÇOKETOPLA", "SUMIFS"),
+    ("ÇOKEĞERSAY", "COUNTIFS"),
+    ("EĞERORTALAMA", "AVERAGEIF"),
+    ("ÇOKEĞERORTALAMA", "AVERAGEIFS"),
+    ("TOPLA.ÇARPIM", "SUMPRODUCT"),
+    ("BUGÜN", "TODAY"),
+    ("ŞİMDİ", "NOW"),
+    ("TARİH", "DATE"),
+    ("YIL", "YEAR"),
+    ("AY", "MONTH"),
+    ("GÜN", "DAY"),
+    ("HAFTANINGÜNÜ", "WEEKDAY"),
+    ("METİN", "TEXT"),
+    ("NSAT", "TRUNC"),
+    ("TAVANAYUVARLA", "CEILING"),
+    ("TABANAYUVARLA", "FLOOR"),
+    ("KYUVARLA", "MROUND"),
+    ("EBOŞSA", "ISBLANK"),
+    ("ESAYIYSA", "ISNUMBER"),
+    ("EMETİNSE", "ISTEXT"),
+    ("EHATALIYSA", "ISERROR"),
+    ("ÇOKEĞER", "IFS"),
 ];
 
 fn english(name: &str) -> &str {
@@ -545,6 +572,37 @@ pub fn shift(src: &str, dr: i64, dc: i64) -> String {
         }
     }
     join(&t)
+}
+
+/// Sayfa adı değişince (`new` = Some) ya da sayfa silinince (`None`) o sayfaya
+/// adla verilen başvuruları düzeltir; silinen sayfaya başvuru `#REF!` olur.
+pub fn rename_refs(src: &str, old: &str, new: Option<&str>) -> String {
+    let Ok(t) = tokenize(src) else { return src.to_string() };
+    let mut out = Vec::with_capacity(t.len());
+    let mut i = 0;
+    while i < t.len() {
+        let hit = matches!(&t[i], Tok::Ident(s) | Tok::Quoted(s) if s.eq_ignore_ascii_case(old)) && t.get(i + 1) == Some(&Tok::Bang);
+        if !hit {
+            out.push(t[i].clone());
+            i += 1;
+            continue;
+        }
+        match new {
+            Some(n) => {
+                out.push(Tok::Quoted(n.to_string()));
+                i += 1;
+            }
+            None => {
+                // Sayfa!A1 ya da Sayfa!A1:B2 → #REF!
+                i += 3;
+                if t.get(i) == Some(&Tok::Colon) && matches!(t.get(i + 1), Some(Tok::Ident(_))) {
+                    i += 2;
+                }
+                out.push(Tok::Err("#REF!".into()));
+            }
+        }
+    }
+    join(&out)
 }
 
 /// Satır/sütun eklenince ya da silinince formüldeki başvuruları düzeltir.
@@ -668,7 +726,7 @@ mod tests {
         assert_eq!(run("50%", &mut m), Val::Num(0.5));
         assert_eq!(run("ETOPLA(A1:A3;\">2\")", &mut m), Val::Num(3.0));
         assert_eq!(run("BÜYÜKHARF(\"istanbul\")", &mut m), Val::Str("İSTANBUL".into()));
-        assert_eq!(run("XLOOKUP(1)", &mut m), Val::Err(UNSUPPORTED.into()));
+        assert_eq!(run("LAMBDA(1)", &mut m), Val::Err(UNSUPPORTED.into()));
     }
 
     #[test]

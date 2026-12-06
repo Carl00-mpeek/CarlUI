@@ -567,6 +567,116 @@ fn add_new_sheets(z: &mut Zip, wb_part: &str, book: &mut Book) -> Result<(), Str
     Ok(())
 }
 
+/// Etiket metninde ` key="…"` özniteliğini değiştirir (`None`: kaldırır).
+fn with_attr(tag: &str, key: &str, val: Option<&str>) -> String {
+    let pat = format!(" {key}=\"");
+    if let Some(i) = tag.find(&pat) {
+        if let Some(j) = tag[i + pat.len()..].find('"') {
+            let end = i + pat.len() + j + 1;
+            return match val {
+                Some(v) => format!("{}{pat}{v}\"{}", &tag[..i], &tag[end..]),
+                None => format!("{}{}", &tag[..i], &tag[end..]),
+            };
+        }
+    }
+    match val {
+        Some(v) => {
+            let at = if tag.ends_with("/>") { tag.len() - 2 } else { tag.len() - 1 };
+            format!("{}{pat}{v}\"{}", tag[..at].trim_end(), &tag[at..])
+        }
+        None => tag.to_string(),
+    }
+}
+
+/// Uygulamada silinen ya da yeniden adlandırılan sayfaları workbook.xml'e,
+/// ilişkilere ve içerik türlerine işler (adlandırılmış aralıklar dahil).
+fn sync_sheets(z: &mut Zip, wb_part: &str, book: &Book) -> Result<(), String> {
+    let wb = z.read_str(wb_part).ok_or("workbook.xml yok")?;
+    let root = xml::parse(&wb)?;
+    let Some(sheets) = root.child("sheets") else { return Ok(()) };
+    let rel = rels(z, wb_part);
+    let mut edits = Vec::new();
+    let mut gone_pos = Vec::new();
+    let mut gone = Vec::new();
+    let mut renamed: Vec<(String, String)> = Vec::new();
+    for (pos, s) in sheets.children_named("sheet").enumerate() {
+        let Some(id) = s.attr("r:id").or_else(|| s.attr("id")) else { continue };
+        let Some((ty, part)) = rel.get(id) else { continue };
+        if !ty.ends_with("/worksheet") {
+            continue;
+        }
+        let old = s.attr("name").unwrap_or("").to_string();
+        match book.sheets.iter().find(|x| &x.part == part) {
+            None => {
+                edits.push((s.start, s.end, String::new()));
+                gone_pos.push(pos);
+                gone.push((id.to_string(), part.clone(), old));
+            }
+            Some(x) if x.name != old => {
+                edits.push((s.start, s.end, with_attr(s.raw(&wb), "name", Some(&escape(&x.name)))));
+                renamed.push((old, x.name.clone()));
+            }
+            Some(_) => {}
+        }
+    }
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let quoted = |n: &str| if n.chars().all(|c| c.is_alphanumeric() || c == '_') { n.to_string() } else { format!("'{}'", n.replace('\'', "''")) };
+    if let Some(names) = root.child("definedNames") {
+        for d in names.children_named("definedName") {
+            let text = d.text(&wb);
+            let refs_gone = gone.iter().any(|(_, _, n)| text.contains(&format!("{}!", quoted(n))));
+            let local = d.attr("localSheetId").and_then(|v| v.parse::<usize>().ok());
+            if refs_gone || local.is_some_and(|l| gone_pos.contains(&l)) {
+                edits.push((d.start, d.end, String::new()));
+                continue;
+            }
+            let mut t2 = text.clone();
+            for (o, n) in &renamed {
+                t2 = t2.replace(&format!("{}!", quoted(o)), &format!("{}!", quoted(n)));
+            }
+            let shift = local.map(|l| gone_pos.iter().filter(|g| **g < l).count()).unwrap_or(0);
+            if t2 != text || shift > 0 {
+                let mut open = d.open_tag(&wb);
+                if let Some(l) = local {
+                    open = with_attr(&open, "localSheetId", Some(&(l - shift).to_string()));
+                }
+                edits.push((d.start, d.end, format!("{open}{}</{}>", escape(&t2), d.name)));
+            }
+        }
+    }
+    if !gone.is_empty() {
+        // Etkin sekme silinmiş olabilir: ilk sayfaya dön.
+        if let Some(v) = root.child("bookViews").and_then(|b| b.child("workbookView")) {
+            let open = v.raw(&wb);
+            if v.self_closing(&wb) {
+                edits.push((v.start, v.end, with_attr(&with_attr(open, "activeTab", None), "firstSheet", None)));
+            } else {
+                let o = v.open_tag(&wb);
+                edits.push((v.start, v.inner.0, with_attr(&with_attr(&o, "activeTab", None), "firstSheet", None)));
+            }
+        }
+        let rp = zip::rels_path(wb_part);
+        if let Some(rs) = z.read_str(&rp) {
+            let rr = xml::parse(&rs)?;
+            let cut: Vec<_> = rr.children.iter().filter(|c| c.attr("Id").is_some_and(|id| gone.iter().any(|g| g.0 == id))).map(|c| (c.start, c.end, String::new())).collect();
+            z.set(&rp, xml::splice(&rs, cut).into_bytes());
+        }
+        if let Some(ct) = z.read_str("[Content_Types].xml") {
+            let cr = xml::parse(&ct)?;
+            let cut: Vec<_> = cr.children.iter().filter(|c| c.attr("PartName").is_some_and(|p| gone.iter().any(|g| p.trim_start_matches('/') == g.1))).map(|c| (c.start, c.end, String::new())).collect();
+            z.set("[Content_Types].xml", xml::splice(&ct, cut).into_bytes());
+        }
+        for (_, part, _) in &gone {
+            z.remove(part);
+            z.remove(&zip::rels_path(part));
+        }
+    }
+    z.set(wb_part, xml::splice(&wb, edits).into_bytes());
+    Ok(())
+}
+
 pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
     let mut z = match book.zip.clone() {
         Some(z) => z,
@@ -580,7 +690,20 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
         }
     };
     let wb_part = workbook_part(&z);
+    // Silinip (kaydedildikten sonra) geri alınan sayfanın parçası artık yok: yeni sayfa gibi yazılır.
+    for s in &mut book.sheets {
+        if !s.part.is_empty() && !z.has(&s.part) {
+            s.part.clear();
+            s.rows.clear();
+            for (k, c) in s.cells.iter_mut() {
+                c.raw = None;
+                c.si = None;
+                s.dirty.insert(*k);
+            }
+        }
+    }
     add_new_sheets(&mut z, &wb_part, book)?;
+    sync_sheets(&mut z, &wb_part, book)?;
     let rel = rels(&z, &wb_part);
     if book.numfmt.len() > book.xf_base {
         let sp = rel.values().find(|(t, _)| t.ends_with("/styles")).map(|(_, p)| p.clone()).ok_or("styles.xml yok")?;

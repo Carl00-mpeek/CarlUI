@@ -8,6 +8,9 @@ pub mod formula;
 pub mod grid;
 mod eval;
 mod menus;
+mod ops;
+mod tools;
+pub use ops::Clip;
 mod xlsx_styles;
 pub mod numfmt;
 pub mod view;
@@ -252,7 +255,13 @@ impl Book {
         let style = self.sheets[sh].get(r, c).map(|x| x.s).unwrap_or(0);
         let mut cell = Cell { s: style, ..Default::default() };
         if let Some(f) = formula::typed(input) {
-            cell.f = Some(formula::normalize(f));
+            let f = formula::normalize(f);
+            // =BUGÜN() / =TARİH(...) gibi tarih veren formül genel biçimdeyse tarih gibi görünsün.
+            let up = f.trim_start().to_uppercase();
+            if ["TODAY(", "DATE(", "NOW("].iter().any(|p| up.starts_with(p)) && self.fmt_code(style).eq_ignore_ascii_case("general") {
+                cell.s = if up.starts_with("NOW(") { self.style_like("dd.mm.yyyy hh:mm") } else { self.date_style() };
+            }
+            cell.f = Some(f);
         } else if let Some(d) = parse_date(input).filter(|_| input.contains('.') && input.matches('.').count() == 2 || input.contains('/')) {
             cell.v = Val::Num(d);
             if !numfmt::is_date(self.fmt_code(style)) {
@@ -665,6 +674,39 @@ mod tests {
         b.restore(u);
         assert!(b.sheets[0].get(11, 1).is_none());
         assert_eq!(general(0.1 + 0.2), "0,3");
+    }
+
+    #[test]
+    fn lookup_and_date_functions() {
+        let _lang = crate::test_lang("en");
+        let mut b = Book::new_blank();
+        for (i, (k, v)) in [("apple", "3"), ("pear", "5"), ("plum", "7")].iter().enumerate() {
+            b.set_input(0, i as u32, 0, k);
+            b.set_input(0, i as u32, 1, v);
+        }
+        let check = |b: &mut Book, f: &str, want: &str| {
+            b.set_input(0, 10, 5, f);
+            assert_eq!(b.display(0, 10, 5), want, "{f}");
+        };
+        check(&mut b, "=VLOOKUP(\"pear\",A1:B3,2,FALSE)", "5");
+        check(&mut b, "=DÜŞEYARA(\"plum\";A1:B3;2;0)", "7");
+        check(&mut b, "=VLOOKUP(\"kiwi\",A1:B3,2,FALSE)", "#N/A");
+        check(&mut b, "=XLOOKUP(\"apple\",A1:A3,B1:B3)", "3");
+        check(&mut b, "=XLOOKUP(\"kiwi\",A1:A3,B1:B3,\"none\")", "none");
+        check(&mut b, "=INDEX(B1:B3,MATCH(\"plum\",A1:A3,0))", "7");
+        check(&mut b, "=MATCH(6,B1:B3)", "2");
+        check(&mut b, "=SUMIFS(B1:B3,A1:A3,\"p*\",B1:B3,\">5\")", "7");
+        check(&mut b, "=COUNTIFS(A1:A3,\"p*\")", "2");
+        check(&mut b, "=AVERAGEIF(A1:A3,\"p*\",B1:B3)", "6");
+        check(&mut b, "=SUMPRODUCT(B1:B3,B1:B3)", "83");
+        check(&mut b, "=YEAR(DATE(2024,13,1))", "2025");
+        check(&mut b, "=DAY(DATE(2024,3,0))", "29");
+        check(&mut b, "=TEXT(0.256,\"0.0%\")", "25.6%");
+        check(&mut b, "=TRUNC(-2.7)", "-2");
+        check(&mut b, "=CEILING(4.1,0.5)", "4.5");
+        check(&mut b, "=IFS(B1>4,\"big\",TRUE,\"small\")", "small");
+        b.set_input(0, 11, 0, "=DATE(2024,2,29)");
+        assert!(b.display(0, 11, 0).contains("2024"));
     }
 
     #[test]

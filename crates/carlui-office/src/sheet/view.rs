@@ -2,7 +2,7 @@
 //! formül çubuğunda düzenleme, pano, geri al / yinele, biçim komutları ve
 //! kaydetme" sorununu çözüyor. Çizim ve konum hesabı `grid.rs`te.
 
-use super::{csv, formula, general, grid, xlsx, Book, Cell, Kind, Look, Undo, Val};
+use super::{csv, formula, general, grid, tools, xlsx, Book, Cell, Kind, Look, Undo, Val};
 use crate::{
     app::{self, Act, Cmd, Keys, Mouse, View},
     clip,
@@ -34,9 +34,18 @@ pub(super) enum Drag {
     Cells,
     Resize { col: u32, x0: f32, w0: f32 },
     Field,
+    /// Doldurma tutamacı sürükleniyor; `to` farenin üstündeki hücre.
+    Fill { to: (u32, u32) },
 }
 
 pub struct SheetView {
+    /// Uygulama içi pano (formüller kayarak yapıştırılır).
+    pub(super) clip: Option<super::Clip>,
+    /// Sayfa adına göre dondurma / süzgeç.
+    pub(super) panes: HashMap<String, super::tools::Pane>,
+    pub(super) find: Option<super::tools::Find>,
+    /// Adı değiştirilen sekme.
+    pub(super) rename: Option<(usize, Field)>,
     pub(super) book: Book,
     pub(super) sh: usize,
     /// Etkin hücre.
@@ -65,7 +74,7 @@ pub(super) fn cursor() -> (i32, i32) {
 
 impl SheetView {
     pub fn new(book: Book) -> Self {
-        SheetView { book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None }
+        SheetView { clip: None, panes: HashMap::new(), find: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None }
     }
 
     /// Seçim (sol üst, sağ alt).
@@ -92,44 +101,65 @@ impl SheetView {
     }
 
     pub(super) fn ensure_visible(&mut self, (r, c): (u32, u32)) {
-        if r < self.top {
+        let (fr, fc) = self.frozen();
+        // Donmuş bölüm hep görünür; kalan yükseklik / genişlik kaydırılır.
+        let fh: f32 = (0..fr).map(|i| self.row_px(i)).sum();
+        let fw: f32 = (0..fc).map(|i| self.col_px(i)).sum();
+        let top = self.scroll_top();
+        if r < fr {
+        } else if r < top {
             self.top = r;
         } else {
-            let h = self.geo.grid.h;
+            let h = self.geo.grid.h - fh;
             let mut sum = 0.0;
             let mut i = r;
             loop {
                 sum += self.row_px(i);
-                if sum > h || i == self.top {
+                if sum > h || i == top {
                     break;
                 }
                 i -= 1;
             }
-            if sum > h && i >= self.top {
+            if sum > h && i >= top {
                 self.top = (i + 1).min(r);
             }
         }
-        if c < self.left {
+        let left = self.scroll_left();
+        if c < fc {
+        } else if c < left {
             self.left = c;
         } else {
-            let w = self.geo.grid.w;
+            let w = self.geo.grid.w - fw;
             let mut sum = 0.0;
             let mut i = c;
             loop {
                 sum += self.col_px(i);
-                if sum > w || i == self.left {
+                if sum > w || i == left {
                     break;
                 }
                 i -= 1;
             }
-            if sum > w && i >= self.left {
+            if sum > w && i >= left {
                 self.left = (i + 1).min(c);
             }
         }
     }
 
     pub(super) fn go(&mut self, to: (u32, u32), extend: bool) {
-        let to = (to.0.min(MAX_R), to.1.min(MAX_C));
+        let mut to = (to.0.min(MAX_R), to.1.min(MAX_C));
+        // Süzgecin gizlediği satırların üstünden atla.
+        if self.hidden(to.0) {
+            let from = if extend { self.end.0 } else { self.act.0 };
+            let up = to.0 < from;
+            let mut r = to.0;
+            while self.hidden(r) && ((up && r > 0) || (!up && r < MAX_R)) {
+                r = if up { r - 1 } else { r + 1 };
+            }
+            if self.hidden(r) {
+                r = from;
+            }
+            to.0 = r;
+        }
         if extend {
             self.end = to;
         } else {
@@ -238,10 +268,14 @@ impl SheetView {
         self.book.sheets[self.sh].get(self.act.0, self.act.1).map(|c| self.book.look(c.s)).unwrap_or_default()
     }
 
-    pub(super) fn copy(&self) -> bool {
-        let (a, b) = self.sel_used();
-        let text = self.book.copy_tsv(self.sh, a, b);
-        clip::copy(app::hwnd(), &text)
+    pub(super) fn copy(&mut self) -> bool {
+        self.copy_cells(false)
+    }
+
+    pub(super) fn cut(&mut self) {
+        if self.copy_cells(true) {
+            self.clear();
+        }
     }
 
     pub(super) fn clear(&mut self) {
@@ -254,7 +288,7 @@ impl SheetView {
 
     pub(super) fn paste(&mut self) {
         let Some(text) = clip::paste(app::hwnd()) else { return };
-        if text.is_empty() {
+        if text.is_empty() || self.paste_clip(&text) {
             return;
         }
         let (a, _) = self.sel();
@@ -318,6 +352,7 @@ impl SheetView {
             if sheet < self.book.sheets.len() {
                 self.sh = sheet;
             }
+            self.sh = self.sh.min(self.book.sheets.len() - 1);
             if let Some(k) = first {
                 self.go(k, false);
             }
@@ -361,7 +396,14 @@ impl View for SheetView {
         let label = self.fmt_label();
         x += ui::dropdown(p, x, y, 124.0, label, Act::View(Cmd::More));
         x += ui::tool_text(p, x, y, "%", Act::View(Cmd::NumFmt(3)), false, true);
-        let _ = ui::tool_text(p, x, y, ",00", Act::View(Cmd::NumFmt(1)), false, false);
+        x += ui::tool_text(p, x, y, ",00", Act::View(Cmd::NumFmt(1)), false, false);
+        x += ui::sep(p, x, y);
+        x += ui::tool_text(p, x, y, "Σ", Act::View(Cmd::Tool(tools::SUM)), false, true);
+        x += ui::tool(p, x, y, '\u{E8CB}', Act::View(Cmd::Tool(tools::SORT)), false);
+        let filtered = self.pane().is_some_and(|p| p.filter.is_some());
+        x += ui::tool(p, x, y, '\u{E71C}', Act::View(Cmd::Tool(tools::FILTER)), filtered);
+        x += ui::tool(p, x, y, '\u{E840}', Act::View(Cmd::Tool(tools::FREEZE)), self.frozen() != (0, 0));
+        let _ = ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
     }
 
     fn paint(&mut self, p: &mut Painter<Act>, area: R) {
@@ -405,6 +447,9 @@ impl View for SheetView {
     }
 
     fn cmd(&mut self, c: Cmd) {
+        if self.rename.is_some() && !matches!(c, Cmd::TabMenu(_)) {
+            self.finish_rename();
+        }
         match c {
             Cmd::Bold => {
                 let on = !self.act_look().bold;
@@ -432,17 +477,23 @@ impl View for SheetView {
             Cmd::Redo => self.history(true),
             Cmd::Zoom(d) => self.zoom = (self.zoom + d as f32 * 0.1).clamp(0.5, 2.5),
             Cmd::Pick(i) => self.pick(i),
-            Cmd::Add => {
-                self.commit();
-                let i = self.book.add_sheet();
-                self.dirty = true;
-                self.pick(i);
+            Cmd::Add => self.cmd_add_sheet(),
+            Cmd::Tool(id) => self.tool(id),
+            Cmd::TabMenu(i) => {
+                self.finish_rename();
+                self.tab_menu(i);
             }
             _ => {}
         }
     }
 
     fn key(&mut self, vk: u16, k: &Keys) -> bool {
+        if self.rename.is_some() {
+            return self.rename_key(vk, k);
+        }
+        if self.edit.is_none() && self.find.as_ref().is_some_and(|f| f.active) {
+            return self.find_key(vk, k);
+        }
         if let Some(e) = self.edit.as_ref() {
             let (typed, in_bar, formula) = (e.typed, e.in_bar, e.field.text.starts_with('='));
             match vk {
@@ -507,12 +558,14 @@ impl View for SheetView {
                     app::toast(t!("Kopyalandı", "Copied"));
                 }
             }
-            0x58 if k.ctrl => {
-                if self.copy() {
-                    self.clear();
-                }
-            }
+            0x58 if k.ctrl => self.cut(),
             0x56 if k.ctrl => self.paste(),
+            0x46 | 0x48 if k.ctrl => self.open_find(vk == 0x48),
+            0x4C if k.ctrl && k.shift => self.toggle_filter(),
+            0x44 if k.ctrl => self.fill_sel(true),
+            0x52 if k.ctrl => self.fill_sel(false),
+            0x1B if self.find.is_some() => self.find = None,
+            0x1B if self.clip.is_some() => self.clip = None,
             0x5A if k.ctrl => self.history(false),
             0x59 if k.ctrl => self.history(true),
             0x42 if k.ctrl => self.cmd(Cmd::Bold),
@@ -525,6 +578,13 @@ impl View for SheetView {
     }
 
     fn char(&mut self, ch: char) -> bool {
+        if let Some((_, f)) = self.rename.as_mut() {
+            f.insert(&ch.to_string());
+            return true;
+        }
+        if self.edit.is_none() && self.find_char(ch) {
+            return true;
+        }
         match self.edit.as_mut() {
             Some(e) => e.field.insert(&ch.to_string()),
             None => {
@@ -541,7 +601,7 @@ impl View for SheetView {
         match m {
             Mouse::Down | Mouse::Double => self.press(m, pt, k),
             Mouse::Move => match self.drag {
-                Drag::Cells => {
+                Drag::Cells | Drag::Fill { .. } => {
                     let g = &self.geo;
                     if pt.1 > g.grid.bottom() {
                         self.top = (self.top + 1).min(MAX_R);
@@ -554,7 +614,11 @@ impl View for SheetView {
                         self.left = self.left.saturating_sub(1);
                     }
                     let to = self.cell_near(pt);
-                    self.end = to;
+                    if self.drag == Drag::Cells {
+                        self.end = to;
+                    } else {
+                        self.drag = Drag::Fill { to };
+                    }
                 }
                 Drag::Resize { col, x0, w0 } => {
                     let px = (w0 + (pt.0 - x0) / self.zoom).max(8.0);
@@ -570,7 +634,14 @@ impl View for SheetView {
                 }
                 Drag::None => {}
             },
-            Mouse::Up => self.drag = Drag::None,
+            Mouse::Up => {
+                if let Drag::Fill { to } = self.drag {
+                    if let Some(plan) = self.fill_plan(to) {
+                        self.fill_to(plan);
+                    }
+                }
+                self.drag = Drag::None;
+            }
             Mouse::Right => {
                 let (a, b) = self.sel();
                 match self.spot(pt) {
@@ -652,7 +723,27 @@ impl View for SheetView {
 
 impl SheetView {
     pub(super) fn press(&mut self, m: Mouse, pt: (f32, f32), k: &Keys) {
+        self.finish_rename();
+        if self.find_press(pt, k.shift) {
+            return;
+        }
+        // Doldurma tutamacı (formül yazarken değil).
+        if self.edit.as_ref().is_none_or(|e| !e.field.text.starts_with('=')) && self.handle_rect().is_some_and(|h| h.contains(pt)) {
+            self.commit();
+            if m == Mouse::Double {
+                self.fill_down_auto();
+            } else {
+                self.drag = Drag::Fill { to: self.end };
+            }
+            return;
+        }
         let spot = self.spot(pt);
+        if let (grid::Spot::Cell(r, c), None) = (&spot, &self.edit) {
+            if self.filter_button(*r, *c).is_some_and(|b| b.contains(pt)) {
+                self.filter_menu(*c);
+                return;
+            }
+        }
         // Formül yazarken başka hücreye tıklamak o hücrenin adını ekler.
         if let (Some(e), grid::Spot::Cell(r, c)) = (self.edit.as_mut(), &spot) {
             let t = &e.field.text;

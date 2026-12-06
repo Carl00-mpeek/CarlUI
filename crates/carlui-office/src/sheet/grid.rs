@@ -33,6 +33,8 @@ pub struct Geo {
     /// Görünen sütunlar: (sütun, x, genişlik).
     pub cols: Vec<(u32, f32, f32)>,
     pub rows: Vec<(u32, f32, f32)>,
+    /// Donmuş bölmenin bittiği x / y (dondurma yoksa 0).
+    pub split: (f32, f32),
 }
 
 pub enum Spot {
@@ -52,6 +54,9 @@ impl SheetView {
     }
 
     pub(super) fn row_px(&self, r: u32) -> f32 {
+        if self.hidden(r) {
+            return 0.0;
+        }
         self.book.sheets[self.sh].row_h.get(&r).map(|h| h * 4.0 / 3.0).unwrap_or(20.0).max(4.0) * self.zoom
     }
 
@@ -68,21 +73,34 @@ impl SheetView {
         let digits = format!("{}", self.top + 60).len() as f32;
         g.head_w = (digits * 8.0 + 16.0).max(42.0);
         g.grid = R::new(g.head.x + g.head_w, g.head.y + HEAD_H, (g.head.w - g.head_w).max(0.0), (g.head.h - HEAD_H).max(0.0));
+        let (fr, fc) = self.frozen();
+        self.top = self.top.max(fr);
+        self.left = self.left.max(fc);
         let mut x = g.grid.x;
-        let mut c = self.left;
-        while x < g.grid.right() && c <= super::view::MAX_C {
+        for c in (0..fc).chain(self.left..=super::view::MAX_C) {
+            if x >= g.grid.right() {
+                break;
+            }
             let w = self.col_px(c);
             g.cols.push((c, x, w));
             x += w;
-            c += 1;
+            if fc > 0 && c + 1 == fc {
+                g.split.0 = x;
+            }
         }
         let mut y = g.grid.y;
-        let mut r = self.top;
-        while y < g.grid.bottom() && r <= super::view::MAX_R {
+        for r in (0..fr).chain(self.top..=super::view::MAX_R) {
+            if y >= g.grid.bottom() {
+                break;
+            }
             let h = self.row_px(r);
-            g.rows.push((r, y, h));
-            y += h;
-            r += 1;
+            if h > 0.0 {
+                g.rows.push((r, y, h));
+                y += h;
+            }
+            if fr > 0 && r + 1 == fr {
+                g.split.1 = y;
+            }
         }
         g.tabs = R::new(area.x, g.head.bottom(), area.w, TABS_H);
         self.geo = g;
@@ -120,8 +138,8 @@ impl SheetView {
         let g = &self.geo;
         let c = g.cols.iter().find(|(_, x, w)| pt.0 < x + w).or(g.cols.last()).map(|c| c.0).unwrap_or(self.left);
         let r = g.rows.iter().find(|(_, y, h)| pt.1 < y + h).or(g.rows.last()).map(|r| r.0).unwrap_or(self.top);
-        let c = if pt.0 < g.grid.x { self.left } else { c };
-        let r = if pt.1 < g.grid.y { self.top } else { r };
+        let c = if pt.0 < g.grid.x { g.cols.first().map_or(self.left, |c| c.0) } else { c };
+        let r = if pt.1 < g.grid.y { g.rows.first().map_or(self.top, |r| r.0) } else { r };
         (r, c)
     }
 
@@ -142,12 +160,21 @@ impl SheetView {
                 p.rt.PushAxisAlignedClip(&g.grid.d2d(), windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
             }
             self.paint_cells(p, &g);
+            self.paint_filter_buttons(p, &g);
             self.paint_selection(p, &g);
+            // Donmuş bölmenin sınırı.
+            if g.split.0 > 0.0 {
+                p.fill(R::new(g.split.0 - 1.0, g.grid.y, 1.5, g.grid.h), 0x8A8A8A, 1.0);
+            }
+            if g.split.1 > 0.0 {
+                p.fill(R::new(g.grid.x, g.split.1 - 1.0, g.grid.w, 1.5), 0x8A8A8A, 1.0);
+            }
             unsafe {
                 p.rt.PopAxisAlignedClip();
             }
             self.paint_headers(p, &g);
             self.paint_editor(p);
+            self.paint_find(p, &g);
         });
         self.paint_tabs(p, &g);
     }
@@ -264,16 +291,19 @@ impl SheetView {
 
     fn paint_selection(&self, p: &mut Painter<Act>, g: &Geo) {
         let (a, b) = self.sel();
-        let vis_c: Vec<_> = g.cols.iter().filter(|c| c.0 >= a.1 && c.0 <= b.1).collect();
-        let vis_r: Vec<_> = g.rows.iter().filter(|r| r.0 >= a.0 && r.0 <= b.0).collect();
-        let x0 = if a.1 < self.left { g.grid.x - 3.0 } else { vis_c.first().map(|c| c.1).unwrap_or(f32::NAN) };
-        let x1 = vis_c.last().map(|c| c.1 + c.2).unwrap_or(f32::NAN);
-        let y0 = if a.0 < self.top { g.grid.y - 3.0 } else { vis_r.first().map(|r| r.1).unwrap_or(f32::NAN) };
-        let y1 = vis_r.last().map(|r| r.1 + r.2).unwrap_or(f32::NAN);
-        if x0.is_nan() || x1.is_nan() || y0.is_nan() || y1.is_nan() {
-            return;
+        // Doldurma tutamacı sürüklenirken eklenecek alanın gri çerçevesi.
+        if let super::view::Drag::Fill { to } = self.drag {
+            if let Some(area) = self.fill_plan(to).map(|plan| self.fill_area(plan)) {
+                if let Some(f) = self.range_rect(g, area.0, area.1) {
+                    let c = 0x6A6A6A;
+                    p.fill(R::new(f.x - 1.0, f.y - 1.0, f.w + 2.0, 1.0), c, 1.0);
+                    p.fill(R::new(f.x - 1.0, f.bottom(), f.w + 2.0, 1.0), c, 1.0);
+                    p.fill(R::new(f.x - 1.0, f.y - 1.0, 1.0, f.h + 2.0), c, 1.0);
+                    p.fill(R::new(f.right(), f.y - 1.0, 1.0, f.h + 2.0), c, 1.0);
+                }
+            }
         }
-        let sel = R::new(x0 - 1.0, y0 - 1.0, x1 - x0 + 1.0, y1 - y0 + 1.0);
+        let Some(sel) = self.range_rect(g, a, b) else { return };
         if a != b {
             p.fill(sel, GREEN, 0.12);
             if let Some(cr) = self.cell_rect(self.act.0, self.act.1) {
@@ -371,9 +401,22 @@ impl SheetView {
         }
     }
 
-    fn paint_tabs(&self, p: &mut Painter<Act>, g: &Geo) {
+    /// Süzgeç başlığındaki açılır düğmeler.
+    fn paint_filter_buttons(&self, p: &mut Painter<Act>, g: &Geo) {
+        let Some(f) = self.pane().and_then(|x| x.filter.as_ref()) else { return };
+        for (c, _, _) in &g.cols {
+            let Some(r) = self.filter_button(f.row, *c) else { continue };
+            let on = f.off.contains_key(c);
+            p.round(r, 3.0, if on { mix(0xFFFFFF, GREEN, 0.25) } else { 0xF3F3F3 }, 1.0);
+            p.round(R::new(r.x, r.y, r.w, r.h), 3.0, 0x000000, 0.08);
+            p.glyph(if on { '\u{E71C}' } else { '\u{E70D}' }, r, if on { 10.0 } else { 8.0 }, INK, 0.85);
+        }
+    }
+
+    fn paint_tabs(&mut self, p: &mut Painter<Act>, g: &Geo) {
         let mut x = g.tabs.x + 8.0;
         let y = g.tabs.y + 3.0;
+        let mut tabs = Vec::new();
         for (i, s) in self.book.sheets.iter().enumerate() {
             let w = p.fonts.width(&s.name, 12.5, i == self.sh) + 26.0;
             let r = R::new(x, y, w, TABS_H - 6.0);
@@ -389,6 +432,10 @@ impl SheetView {
             p.text(&s.name, r, 12.5, i == self.sh, TEXT, if i == self.sh { 0.95 } else { 0.7 }, Align::Center);
             p.hit(r, Act::View(Cmd::Pick(i)));
             x += w + 4.0;
+            tabs.push((i, r));
+        }
+        for (i, r) in tabs {
+            self.paint_rename(p, i, r);
         }
         ui::tool(p, x, g.tabs.y + 1.0, '\u{E710}', Act::View(Cmd::Add), false);
     }

@@ -91,13 +91,14 @@ impl SheetView {
             Row::Item { id: 13, text: t!("Sola sütun ekle", "Insert column left").into(), icon: Icon::Glyph('\u{E710}', None) },
             Row::Item { id: 14, text: t!("Sağa sütun ekle", "Insert column right").into(), icon: Icon::Glyph('\u{E710}', None) },
             Row::Item { id: 15, text: t!("Sütunu sil", "Delete column").into(), icon: Icon::Glyph('\u{E74D}', None) },
+            Row::Sep,
+            Row::Item { id: 20, text: t!("A → Z sırala", "Sort A → Z").into(), icon: Icon::Glyph('\u{E74A}', None) },
+            Row::Item { id: 21, text: t!("Z → A sırala", "Sort Z → A").into(), icon: Icon::Glyph('\u{E74B}', None) },
+            Row::Item { id: 22, text: t!("Süzgeç", "Filter").into(), icon: Icon::Glyph('\u{E71C}', None) },
+            Row::Item { id: 23, text: t!("Bölmeleri dondur…", "Freeze panes…").into(), icon: Icon::Glyph('\u{E840}', None) },
         ];
         match glassmenu::run(app::hwnd(), rows, None, cursor()) {
-            Some(1) => {
-                if self.copy() {
-                    self.clear();
-                }
-            }
+            Some(1) => self.cut(),
             Some(2) => {
                 self.copy();
             }
@@ -111,6 +112,10 @@ impl SheetView {
             Some(13) => self.lines(false, false, false),
             Some(14) => self.lines(false, true, false),
             Some(15) => self.lines(false, false, true),
+            Some(20) => self.sort(false),
+            Some(21) => self.sort(true),
+            Some(22) => self.toggle_filter(),
+            Some(23) => self.tool(super::tools::FREEZE),
             _ => {}
         }
     }

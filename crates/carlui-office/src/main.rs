@@ -199,6 +199,7 @@ fn mouse_event(hwnd: HWND, m: Mouse, lp: LPARAM) {
                         }
                     }
                     Some(act) if m != Mouse::Right => a.app.act(act),
+                    Some(Act::View(app::Cmd::Pick(i))) => a.app.act(Act::View(app::Cmd::TabMenu(i))),
                     Some(_) => {}
                 }
             }
