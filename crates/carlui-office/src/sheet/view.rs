@@ -72,6 +72,8 @@ pub struct SheetView {
     pub(super) chart_undo: Option<Undo>,
     /// Doğrulama kuralına uymayan hücreler daire içinde.
     pub(super) circles: bool,
+    /// Yazdırma sürerken basılacak sayfalar.
+    pub(super) plan: Option<Vec<super::page::Cut>>,
 }
 
 pub(super) fn cursor() -> (i32, i32) {
@@ -84,7 +86,7 @@ pub(super) fn cursor() -> (i32, i32) {
 
 impl SheetView {
     pub fn new(book: Book) -> Self {
-        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None, circles: false }
+        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None, circles: false, plan: None }
     }
 
     /// Seçim (sol üst, sağ alt).
@@ -436,6 +438,7 @@ impl View for SheetView {
         x += ui::tool(p, x, y, '\u{E81E}', Act::View(Cmd::Tool(tools::CF)), !self.book.sheets[self.sh].cf.is_empty());
         x += ui::tool(p, x, y, '\u{E9D2}', Act::View(Cmd::Tool(tools::CHART)), self.chart.is_some_and(|(s, _)| s == self.sh));
         x += ui::tool(p, x, y, '\u{E73A}', Act::View(Cmd::Tool(tools::DATA)), !self.book.sheets[self.sh].valid.is_empty());
+        x += ui::tool(p, x, y, '\u{E7C3}', Act::View(Cmd::Tool(tools::PAGE)), false);
         let _ = ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
     }
 
@@ -773,6 +776,24 @@ impl View for SheetView {
 
     fn reset_device(&mut self) {
         self.rt = None;
+        self.plan = None;
+    }
+
+    fn print_pages(&mut self, _: &ID2D1RenderTarget) -> Result<Vec<(f32, f32)>, String> {
+        if !self.commit() {
+            return Err(t!("Önce düzenlenen hücreye geçerli bir değer girin.", "Enter a valid value in the cell being edited first.").into());
+        }
+        let cuts = self.cuts();
+        if cuts.is_empty() {
+            return Err(t!("Bu sayfa boş.", "This sheet is empty.").into());
+        }
+        let sizes = vec![self.book.sheets[self.sh].page.size(); cuts.len()];
+        self.plan = Some(cuts);
+        Ok(sizes)
+    }
+
+    fn print_page(&mut self, p: &mut Painter<Act>, i: usize) {
+        self.print_cut(p, i);
     }
 
     fn paper(&self) -> bool {

@@ -17,7 +17,7 @@ pub const HEAD_H: f32 = 22.0;
 /// Tablonun vurgu rengi (açık zeminde okunur yeşil).
 pub const GREEN: u32 = 0x1E7B48;
 const INK: u32 = 0x1F1F1F;
-const GRID: u32 = 0xE0E0E0;
+pub(super) const GRID: u32 = 0xE0E0E0;
 const HEAD_BG: u32 = 0xF4F4F4;
 
 /// Son çizimdeki yerleşim.
@@ -160,7 +160,7 @@ impl SheetView {
             unsafe {
                 p.rt.PushAxisAlignedClip(&g.grid.d2d(), windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
             }
-            self.paint_cells(p, &g);
+            self.paint_cells(p, &g, true);
             self.paint_filter_buttons(p, &g);
             self.paint_circles(p, &g);
             self.paint_selection(p, &g);
@@ -210,7 +210,8 @@ impl SheetView {
         }
     }
 
-    fn paint_cells(&self, p: &mut Painter<Act>, g: &Geo) {
+    /// Hücrelerin dolgusu, çizgileri (`lines`) ve yazıları; ekran da yazdırma da bunu kullanır.
+    pub(super) fn paint_cells(&self, p: &mut Painter<Act>, g: &Geo, lines: bool) {
         let sheet = &self.book.sheets[self.sh];
         let size = self.font();
         // Koşullu biçimlendirmenin görünen hücrelere etkisi.
@@ -241,11 +242,13 @@ impl SheetView {
             }
         }
         // Izgara çizgileri.
-        for (_, x, w) in &g.cols {
-            p.fill(R::new(x + w - 1.0, g.grid.y, 1.0, g.grid.h), GRID, 1.0);
-        }
-        for (_, y, h) in &g.rows {
-            p.fill(R::new(g.grid.x, y + h - 1.0, g.grid.w, 1.0), GRID, 1.0);
+        if lines {
+            for (_, x, w) in &g.cols {
+                p.fill(R::new(x + w - 1.0, g.grid.y, 1.0, g.grid.h), GRID, 1.0);
+            }
+            for (_, y, h) in &g.rows {
+                p.fill(R::new(g.grid.x, y + h - 1.0, g.grid.w, 1.0), GRID, 1.0);
+            }
         }
         // Yazılar; sola yaslı uzun yazı boş komşu hücrelere taşar.
         for (r, y, h) in &g.rows {
@@ -287,7 +290,9 @@ impl SheetView {
                             extra += w2;
                         }
                         if extra > 0.0 {
-                            p.fill(R::new(x + w - 1.0, *y, extra, h - 1.0), 0xFFFFFF, 1.0);
+                            if lines {
+                                p.fill(R::new(x + w - 1.0, *y, extra, h - 1.0), 0xFFFFFF, 1.0);
+                            }
                             rr.w += extra;
                         }
                     }

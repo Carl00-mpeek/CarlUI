@@ -14,6 +14,7 @@ pub mod guard;
 pub mod img;
 pub mod paper;
 pub mod pdf;
+pub mod print;
 pub mod recent;
 pub mod rich;
 pub mod richedit;

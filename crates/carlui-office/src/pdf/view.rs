@@ -423,6 +423,19 @@ impl View for PdfView {
         self.thumbs.clear();
     }
 
+    fn print_pages(&mut self, _rt: &ID2D1RenderTarget) -> Result<Vec<(f32, f32)>, String> {
+        self.commit_note();
+        Ok(self.sizes.clone())
+    }
+
+    fn print_page(&mut self, p: &mut Painter<Act>, i: usize) {
+        let (w, h) = self.sizes[i];
+        let bm = super::load(&self.bytes).and_then(|d| super::render(&d, i, (w * 2.5) as u32)).ok().and_then(|b| crate::img::to_d2d(p.rt, &b));
+        if let Some(bm) = bm {
+            unsafe { p.rt.DrawBitmap(&bm, Some(&R::new(0.0, 0.0, w, h).d2d()), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) }
+        }
+    }
+
     fn ticking(&self) -> bool {
         self.ren.as_ref().is_some_and(|r| r.working())
     }

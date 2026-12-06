@@ -371,10 +371,11 @@ impl Book {
         if self.sheets.iter().enumerate().any(|(j, s)| j != i && s.name.eq_ignore_ascii_case(name)) {
             return Err(carlui_core::t!("Bu adda bir sayfa zaten var", "A sheet with this name already exists"));
         }
-        let undo = Undo { sheet: i, cells: Vec::new(), sheets: Some(Box::new(self.sheets.clone())) };
+        let undo = self.snapshot_all(i);
         let old = std::mem::replace(&mut self.sheets[i].name, name.to_string());
         super::chart::rename(&mut self.sheets, &old, name);
         self.rewrite_formulas(|f| formula::rename_refs(f, &old, Some(name)));
+        self.rewrite_names(|n| formula::rename_refs(&n.refers, &old, Some(name)));
         self.recalc();
         Ok(undo)
     }
@@ -384,9 +385,11 @@ impl Book {
         if self.sheets.len() < 2 || i >= self.sheets.len() {
             return None;
         }
-        let undo = Undo { sheet: i, cells: Vec::new(), sheets: Some(Box::new(self.sheets.clone())) };
+        let undo = self.snapshot_all(i);
         let old = self.sheets.remove(i).name;
         self.rewrite_formulas(|f| formula::rename_refs(f, &old, None));
+        self.drop_sheet_names(i);
+        self.rewrite_names(|n| formula::rename_refs(&n.refers, &old, None));
         self.recalc();
         Some(undo)
     }

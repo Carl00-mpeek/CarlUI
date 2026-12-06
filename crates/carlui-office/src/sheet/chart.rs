@@ -8,7 +8,7 @@ use super::{
     ask::AskFor,
     cf, formula,
     view::{cursor, Drag, SheetView},
-    xlsx, Book, Sheet, Undo, Val,
+    xlsx, Book, Sheet, Val,
 };
 use crate::{
     app::{self, Act},
@@ -1087,7 +1087,7 @@ impl SheetView {
             return true;
         }
         let ch = &self.book.sheets[self.sh].charts[i];
-        self.chart_undo = Some(Undo { sheet: self.sh, cells: Vec::new(), sheets: Some(Box::new(self.book.sheets.clone())) });
+        self.chart_undo = Some(self.book.snapshot_all(self.sh));
         self.drag = Drag::Chart { i, edges, pt0: pt, from0: ch.from, to0: ch.to };
         true
     }
@@ -1123,7 +1123,7 @@ impl SheetView {
 
     pub(super) fn chart_drop(&mut self) {
         let Some(u) = self.chart_undo.take() else { return };
-        let moved = u.sheets.as_ref().is_some_and(|old| old[self.sh].charts != self.book.sheets[self.sh].charts);
+        let moved = u.sheets.as_ref().is_some_and(|old| old.0[self.sh].charts != self.book.sheets[self.sh].charts);
         if moved {
             self.book.sheets[self.sh].charts_dirty = true;
             self.push(u);
@@ -1132,7 +1132,7 @@ impl SheetView {
 
     /// Grafikler üzerinde geri alınabilir değişiklik.
     fn chart_change(&mut self, f: impl FnOnce(&mut Vec<Chart>)) {
-        let u = Undo { sheet: self.sh, cells: Vec::new(), sheets: Some(Box::new(self.book.sheets.clone())) };
+        let u = self.book.snapshot_all(self.sh);
         let before = self.book.sheets[self.sh].charts.clone();
         let s = &mut self.book.sheets[self.sh];
         f(&mut s.charts);

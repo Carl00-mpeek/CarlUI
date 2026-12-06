@@ -331,6 +331,11 @@ impl SlideView {
 
     // ---- Çizim ----
 
+    /// Yazdırılacak slaytlar (gizliler hariç).
+    fn shown(&self) -> Vec<usize> {
+        (0..self.d.slides.len()).filter(|&i| !self.d.slides[i].hidden).collect()
+    }
+
     pub(super) fn paint_rail(&mut self, p: &mut Painter<Act>, r: R) {
         p.fill(r, 0x000000, 0.14);
         let th_h = THUMB_W * self.d.h / self.d.w.max(1.0);
@@ -630,6 +635,17 @@ impl View for SlideView {
         self.imgs.clear();
         self.thumbs.clear();
         self.main = None;
+    }
+
+    fn print_pages(&mut self, _rt: &ID2D1RenderTarget) -> Result<Vec<(f32, f32)>, String> {
+        let k = 96.0 / 72.0;
+        Ok(vec![(self.d.w * k, self.d.h * k); self.shown().len()])
+    }
+
+    fn print_page(&mut self, p: &mut Painter<Act>, i: usize) {
+        if let Some(&s) = self.shown().get(i) {
+            super::render::draw_slide(p.rt, &self.d, s, 0.0, 0.0, 96.0 / 72.0, &mut self.imgs, false, None);
+        }
     }
 
     fn editing(&self) -> bool {

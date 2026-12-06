@@ -187,6 +187,10 @@ pub fn col_from(s: &str) -> Option<u32> {
             return None;
         }
         n = n * 26 + (u as u32 - 'A' as u32 + 1);
+        // Son sütun XFD; daha uzunu sütun adı değil (çok uzunu sayıyı da taşırırdı).
+        if n > 16_384 {
+            return None;
+        }
     }
     n.checked_sub(1)
 }
@@ -495,7 +499,7 @@ fn english(name: &str) -> &str {
     TR_NAMES.iter().find(|(tr, _)| *tr == up).map(|(_, en)| *en).unwrap_or(name)
 }
 
-fn quote_sheet(s: &str) -> String {
+pub fn quote_sheet(s: &str) -> String {
     if s.chars().all(|c| c.is_alphanumeric() || c == '_') && !s.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         s.to_string()
     } else {
@@ -505,7 +509,11 @@ fn quote_sheet(s: &str) -> String {
 
 fn join(toks: &[Tok]) -> String {
     let mut s = String::new();
-    for t in toks {
+    for (i, t) in toks.iter().enumerate() {
+        // Yan yana iki başvuru kesişimdir (`A1:B2 B1:B9`): aradaki boşluk korunur.
+        if i > 0 && matches!(t, Tok::Ident(_) | Tok::Quoted(_) | Tok::Num(..)) && matches!(toks[i - 1], Tok::Ident(_) | Tok::RParen | Tok::Num(..)) {
+            s.push(' ');
+        }
         match t {
             Tok::Num(_, raw) => s.push_str(raw),
             Tok::Str(x) => {
@@ -561,10 +569,62 @@ pub fn normalize(src: &str) -> String {
     join(&t)
 }
 
+/// Başvuru listesindeki bölgeler: `S!$A$1:$B$2,S!$1:$3`. Başvuru olmayan parça varsa boş.
+pub fn areas(src: &str) -> Vec<super::names::Area> {
+    let Ok(t) = tokenize(src) else { return Vec::new() };
+    let mut out = Vec::new();
+    for part in t.split(|x| *x == Tok::Sep) {
+        match parse(&join(part)) {
+            Ok(Expr::Ref(_, r, c)) => out.push(((r, c), (r, c))),
+            Ok(Expr::Range(_, a, b)) => out.push(((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)))),
+            _ => return Vec::new(),
+        }
+    }
+    out
+}
+
+/// Tüm satır / sütun aralığının ucu (`$3`, `B`): (satır mı, dizin, sabit mi).
+fn line_end(t: &Tok) -> Option<(bool, u32, bool)> {
+    let s = match t {
+        Tok::Ident(s) | Tok::Num(_, s) => s.as_str(),
+        _ => return None,
+    };
+    let (abs, body) = s.strip_prefix('$').map_or((false, s), |b| (true, b));
+    if let Ok(n) = body.parse::<u32>() {
+        return (1..=1_048_576).contains(&n).then(|| (true, n - 1, abs));
+    }
+    col_from(body).filter(|c| body.len() <= 3 && *c < 16_384).map(|c| (false, c, abs))
+}
+
+fn line_tok(rows: bool, v: i64, abs: bool) -> Tok {
+    let d = if abs { "$" } else { "" };
+    Tok::Ident(match v {
+        ..0 => "#REF!".into(),
+        _ if rows => format!("{d}{}", v + 1),
+        _ => format!("{d}{}", col_name(v as u32)),
+    })
+}
+
+/// `i`'de başlayan tüm satır / sütun aralığı (`1:3`, `$A:$C`): (satır mı, ilk, son).
+fn line_range(t: &[Tok], i: usize) -> Option<(bool, (u32, bool), (u32, bool))> {
+    if t.get(i + 1) != Some(&Tok::Colon) || (i > 0 && t[i - 1] == Tok::Colon) {
+        return None;
+    }
+    let ((ra, a, aa), (rb, b, ab)) = (line_end(&t[i])?, line_end(t.get(i + 2)?)?);
+    (ra == rb).then_some((ra, (a, aa), (b, ab)))
+}
+
 /// Paylaşılan formülü başka hücreye taşır: göreli başvurular (dr, dc) kayar.
 pub fn shift(src: &str, dr: i64, dc: i64) -> String {
     let Ok(mut t) = tokenize(src) else { return src.to_string() };
     for i in 0..t.len() {
+        if let Some((rows, a, b)) = line_range(&t, i) {
+            let d = if rows { dr } else { dc };
+            let to = |(v, abs): (u32, bool)| line_tok(rows, if abs { v as i64 } else { v as i64 + d }, abs);
+            t[i] = to(a);
+            t[i + 2] = to(b);
+            continue;
+        }
         let is_call = matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang));
         if let Tok::Ident(id) = &t[i] {
             if is_call {
@@ -619,7 +679,7 @@ pub fn rename_refs(src: &str, old: &str, new: Option<&str>) -> String {
             None => {
                 // Sayfa!A1 ya da Sayfa!A1:B2 → #REF!
                 i += 3;
-                if t.get(i) == Some(&Tok::Colon) && matches!(t.get(i + 1), Some(Tok::Ident(_))) {
+                if t.get(i) == Some(&Tok::Colon) && matches!(t.get(i + 1), Some(Tok::Ident(_) | Tok::Num(..))) {
                     i += 2;
                 }
                 out.push(Tok::Err("#REF!".into()));
@@ -648,6 +708,12 @@ pub fn restructure(src: &str, target: impl Fn(Option<&str>) -> bool, rows: bool,
             _ => Some(v),
         }
     };
+    // Aralığın silinmeden kalan ilk ve son dizini (uç silindiyse bölgenin hemen dışı).
+    let span = |lo: u32, hi: u32| -> Option<(i64, i64)> {
+        let first = moved(lo).or_else(|| del.and_then(|(_, b)| if b as u32 <= hi { moved(b as u32) } else { None }))?;
+        let last = moved(hi).or_else(|| del.and_then(|(a, _)| if a > lo as i64 { moved(a as u32 - 1) } else { None }))?;
+        (first <= last).then_some((first, last))
+    };
     let sheet_at = |t: &[Tok], i: usize| -> Option<String> {
         if i >= 2 && t[i - 1] == Tok::Bang {
             match &t[i - 2] {
@@ -660,6 +726,20 @@ pub fn restructure(src: &str, target: impl Fn(Option<&str>) -> bool, rows: bool,
     let fmt = |c: i64, r: i64, ca: bool, ra: bool| format!("{}{}{}{}", if ca { "$" } else { "" }, col_name(c as u32), if ra { "$" } else { "" }, r + 1);
     let mut i = 0;
     while i < t.len() {
+        if let Some((r, a, b)) = line_range(&t, i) {
+            if r == rows && target(sheet_at(&t, i).as_deref()) {
+                let (lo, hi) = if a.0 <= b.0 { (a, b) } else { (b, a) };
+                let Some((f, l)) = span(lo.0, hi.0) else {
+                    t.splice(i..i + 3, [Tok::Err("#REF!".into())]);
+                    i += 1;
+                    continue;
+                };
+                t[i] = line_tok(rows, f, lo.1);
+                t[i + 2] = line_tok(rows, l, hi.1);
+            }
+            i += 3;
+            continue;
+        }
         let is_ref = |x: &Tok| matches!(x, Tok::Ident(id) if parse_ref(id).is_some());
         // "S2!A1" içindeki S2 sayfa adıdır, başvuru değil.
         if !is_ref(&t[i]) || matches!(t.get(i + 1), Some(Tok::LParen | Tok::Bang)) {
@@ -677,17 +757,13 @@ pub fn restructure(src: &str, target: impl Fn(Option<&str>) -> bool, rows: bool,
         if let Some(Tok::Ident(id2)) = range_end {
             let (c2, r2, ca2, ra2) = parse_ref(&id2).unwrap();
             let (a, b) = if rows { (r, r2) } else { (c, c2) };
-            let (lo, hi) = (a.min(b), a.max(b));
-            // Silinmeden kalan ilk ve son dizin (uç silindiyse bölgenin hemen dışı).
-            let first = moved(lo).or_else(|| del.and_then(|(_, b)| if b as u32 <= hi { moved(b as u32) } else { None }));
-            let last = moved(hi).or_else(|| del.and_then(|(a, _)| if a > lo as i64 { moved(a as u32 - 1) } else { None }));
-            match (first, last) {
-                (Some(f), Some(l)) if f <= l => {
+            match span(a.min(b), a.max(b)) {
+                Some((f, l)) => {
                     let (s1, s2) = if rows { (fmt(c as i64, f, ca, ra), fmt(c2 as i64, l, ca2, ra2)) } else { (fmt(f, r as i64, ca, ra), fmt(l, r2 as i64, ca2, ra2)) };
                     t[i] = Tok::Ident(s1);
                     t[i + 2] = Tok::Ident(s2);
                 }
-                _ => {
+                None => {
                     t.splice(i..i + 3, [Tok::Err("#REF!".into())]);
                     i += 1;
                     continue;
@@ -761,6 +837,19 @@ mod tests {
         assert_eq!(col_name(26), "AA");
         assert_eq!(col_from("AB"), Some(27));
         assert_eq!(parse_ref("$C$10"), Some((2, 9, true, true)));
+    }
+
+    #[test]
+    fn whole_lines_and_intersection() {
+        let here = |s: Option<&str>| s.is_none();
+        assert_eq!(shift("SUM(A:B,$C:C,1:2)", 1, 2), "SUM(C:D,$C:E,2:3)");
+        assert_eq!(restructure("SUM(A:C)+SUM($2:$4)", here, true, 2, 1), "SUM(A:C)+SUM($2:$5)");
+        assert_eq!(restructure("SUM(A:C)+SUM(E:E)", here, false, 0, -1), "SUM(A:B)+SUM(D:D)");
+        assert_eq!(restructure("SUM(A:A)+S2!A:A", here, false, 0, -1), "SUM(#REF!)+S2!A:A");
+        assert_eq!(rename_refs("SUM(S!1:3)", "s", None), "SUM(#REF!)");
+        assert_eq!(shift("A1:B2 B1:B9", 1, 0), "A2:B3 B2:B10");
+        assert_eq!(areas("S!$A$1:$B$2,S!$C$3"), vec![((0, 0), (1, 1)), ((2, 2), (2, 2))]);
+        assert!(areas("OFFSET(A1,1,1)").is_empty());
     }
 
     #[test]

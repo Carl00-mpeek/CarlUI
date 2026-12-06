@@ -1,7 +1,7 @@
 //! Bu modül "tablodaki açılır menüler: sayı biçimi, dolgu / yazı rengi ve
 //! sağ tık menüsü" sorununu çözüyor; seçilen komutu görünüme uygular.
 
-use super::{ask::AskFor, cf, general, numfmt, parse_input, view::{cursor, SheetView}, Undo, Val};
+use super::{ask::AskFor, cf, general, numfmt, parse_input, view::{cursor, SheetView}, Val};
 use crate::app;
 use carlui_core::t;
 use carlui_ui::glassmenu::{self, Icon, Row};
@@ -99,6 +99,7 @@ impl SheetView {
             Row::Item { id: 21, text: t!("Z → A sırala", "Sort Z → A").into(), icon: Icon::Glyph('\u{E74B}', None) },
             Row::Item { id: 22, text: t!("Süzgeç", "Filter").into(), icon: Icon::Glyph('\u{E71C}', None) },
             Row::Item { id: 23, text: t!("Bölmeleri dondur…", "Freeze panes…").into(), icon: Icon::Glyph('\u{E840}', None) },
+            Row::Item { id: 24, text: t!("Sayfa düzeni…", "Page setup…").into(), icon: Icon::Glyph('\u{E7C3}', None) },
         ];
         match glassmenu::run(app::hwnd(), rows, None, cursor()) {
             Some(1) => self.cut(),
@@ -122,6 +123,7 @@ impl SheetView {
             Some(21) => self.sort(true),
             Some(22) => self.toggle_filter(),
             Some(23) => self.tool(super::tools::FREEZE),
+            Some(24) => self.tool(super::tools::PAGE),
             _ => {}
         }
     }
@@ -206,7 +208,7 @@ impl SheetView {
     /// Kural değişikliği: geri alınabilir, kaydederken yazılır.
     pub(super) fn cf_change(&mut self, f: impl FnOnce(&mut Vec<cf::Rule>)) {
         let before = self.book.sheets[self.sh].cf.clone();
-        let u = Undo { sheet: self.sh, cells: Vec::new(), sheets: Some(Box::new(self.book.sheets.clone())) };
+        let u = self.book.snapshot_all(self.sh);
         let s = &mut self.book.sheets[self.sh];
         f(&mut s.cf);
         if s.cf != before {

@@ -30,6 +30,7 @@ pub const FIND: u8 = 5;
 pub const CF: u8 = 6;
 pub const CHART: u8 = 7;
 pub const DATA: u8 = 8;
+pub const PAGE: u8 = 9;
 pub const ASK_OK: u8 = 30;
 pub const ASK_CANCEL: u8 = 31;
 const NEXT: u8 = 20;
@@ -114,6 +115,7 @@ impl SheetView {
             CF => self.cf_menu(),
             CHART => self.chart_menu(),
             DATA => self.data_menu(),
+            PAGE => self.page_menu(),
             ASK_OK => self.ask_ok(),
             ASK_CANCEL => self.ask = None,
             _ => {}

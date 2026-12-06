@@ -205,6 +205,19 @@ impl Laid {
     }
 
     /// Satır başına/sonuna git: (satır başı, satır sonu) karakter konumları.
+    /// Satır yükseklikleri (sayfalara bölmek için).
+    pub fn line_heights(&self) -> Vec<f32> {
+        unsafe {
+            let mut n = 0u32;
+            let _ = self.layout.GetLineMetrics(None, &mut n);
+            let mut v = vec![DWRITE_LINE_METRICS::default(); n as usize];
+            match self.layout.GetLineMetrics(Some(&mut v), &mut n) {
+                Ok(()) => v.iter().map(|l| l.height).collect(),
+                Err(_) => vec![self.height],
+            }
+        }
+    }
+
     pub fn line_bounds(&self, c: usize) -> (usize, usize) {
         unsafe {
             let mut n = 0u32;

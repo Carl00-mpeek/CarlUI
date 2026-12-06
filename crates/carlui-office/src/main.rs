@@ -247,6 +247,10 @@ fn key_down(vk: u16) -> bool {
                 a.app.act(Act::Open);
                 true
             }
+            (0x50, true, _) => {
+                a.app.act(Act::Print);
+                true
+            }
             (0x4E, true, _) => {
                 let kind = a.app.view.as_ref().map(|v| v.ext());
                 a.app.act(if kind == Some("docx") { Act::NewDoc } else { Act::NewSheet });

@@ -27,7 +27,11 @@ lopdf = { version = "0.47", default-features = false }
 
 [dependencies.windows]
 workspace = true
-features = ["Data_Pdf", "Storage_Streams", "Graphics_Imaging"]
+features = [
+    "Data_Pdf", "Storage_Streams", "Graphics_Imaging",
+    # Yazdırma ve PDF çıktısı.
+    "Win32_Graphics_Printing", "Win32_Graphics_Printing_PrintTicket", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing",
+]
 
 [lints]
 workspace = true

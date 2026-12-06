@@ -140,6 +140,7 @@ fn load_sheet(src: &str, sst: &[String], sh: &mut Sheet, dxfs: &[cf::Fx]) {
     let Ok(root) = xml::parse(src) else { return };
     sh.cf = cf::load(&root, src, dxfs);
     sh.valid = super::valid::load(&root, src);
+    sh.page = super::page::load(&root, src);
     if let Some(cols) = root.child("cols") {
         for c in cols.children_named("col") {
             let (Some(a), Some(b)) = (c.attr("min").and_then(|x| x.parse::<u32>().ok()), c.attr("max").and_then(|x| x.parse::<u32>().ok())) else { continue };
@@ -260,8 +261,11 @@ pub fn load(bytes: &[u8]) -> Result<Book, String> {
         book.xf_base = 1;
     }
     let sst = find_rel("/sharedStrings").and_then(|p| z.read_str(&p)).map(|s| shared_strings(&s)).unwrap_or_default();
+    // Dosyadaki sayfa sırası → kitaptaki sayfa.
+    let mut pos = Vec::new();
     if let Some(sheets) = root.child("sheets") {
         for s in sheets.children_named("sheet") {
+            pos.push(None);
             let name = s.attr("name").unwrap_or("?").to_string();
             let Some((ty, part)) = s.attr("r:id").or_else(|| s.attr("id")).and_then(|id| rel.get(id)) else { continue };
             if !ty.ends_with("/worksheet") {
@@ -274,9 +278,11 @@ pub fn load(bytes: &[u8]) -> Result<Book, String> {
                 load_sheet(&src, &sst, &mut sh, &dxfs);
                 sh.charts = super::chart::load(&z, part, &src);
             }
+            *pos.last_mut().unwrap() = Some(book.sheets.len());
             book.sheets.push(sh);
         }
     }
+    book.names = super::names::load(&root, &wb, &pos);
     if book.sheets.is_empty() {
         return Err("sayfa yok".into());
     }
@@ -690,6 +696,17 @@ fn sync_sheets(z: &mut Zip, wb_part: &str, book: &Book) -> Result<(), String> {
     Ok(())
 }
 
+/// Dosyadaki sayfa sırası → kitaptaki sayfa (gösterilmeyenler None).
+fn sheet_positions(root: &xml::Node, rel: &HashMap<String, (String, String)>, book: &Book) -> Vec<Option<usize>> {
+    let Some(list) = root.child("sheets") else { return Vec::new() };
+    list.children_named("sheet")
+        .map(|s| {
+            let (_, part) = s.attr("r:id").or_else(|| s.attr("id")).and_then(|id| rel.get(id))?;
+            book.sheets.iter().position(|x| &x.part == part)
+        })
+        .collect()
+}
+
 pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
     let mut z = match book.zip.clone() {
         Some(z) => z,
@@ -718,6 +735,11 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
     add_new_sheets(&mut z, &wb_part, book)?;
     sync_sheets(&mut z, &wb_part, book)?;
     let rel = rels(&z, &wb_part);
+    if book.names_dirty {
+        let wb = z.read_str(&wb_part).ok_or("workbook.xml yok")?;
+        let pos = sheet_positions(&xml::parse(&wb)?, &rel, book);
+        z.set(&wb_part, super::names::save(&wb, &book.names, &pos)?.into_bytes());
+    }
     if book.numfmt.len() > book.xf_base {
         let sp = rel.values().find(|(t, _)| t.ends_with("/styles")).map(|(_, p)| p.clone()).ok_or("styles.xml yok")?;
         let src = z.read_str(&sp).ok_or("styles.xml okunamadı")?;
@@ -741,6 +763,10 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
         }
         any = true;
         z.set(&sh.part, patch_sheet(&src, sh, &dxf_ids[i])?.into_bytes());
+    }
+    for sh in book.sheets.iter().filter(|s| s.page_dirty) {
+        let src = z.read_str(&sh.part).ok_or_else(|| format!("{} okunamadı", sh.part))?;
+        z.set(&sh.part, super::page::save(&src, &sh.page)?.into_bytes());
     }
     for i in 0..book.sheets.len() {
         if book.sheets[i].charts_dirty {

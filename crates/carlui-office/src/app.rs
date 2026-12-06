@@ -67,6 +67,8 @@ pub enum Act {
     Save,
     SaveAs,
     FileMenu,
+    Print,
+    ExportPdf,
     /// Tablo / belge için koyu kâğıt aç-kapat.
     DarkPaper,
     View(Cmd),
@@ -131,6 +133,12 @@ pub trait View {
     fn fullscreen(&self) -> bool {
         false
     }
+    /// Yazdırma hazırlığı: sayfaların boyutu (96 dpi). Düzenler `rt` için kurulur.
+    fn print_pages(&mut self, _rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget) -> Result<Vec<(f32, f32)>, String> {
+        Err(t!("Bu dosya yazdırılamıyor.", "This file can't be printed.").into())
+    }
+    /// `print_pages`in bir sayfasını (0, 0)'dan başlayarak çizer.
+    fn print_page(&mut self, _p: &mut Painter<Act>, _i: usize) {}
 }
 
 thread_local! {
@@ -281,6 +289,8 @@ impl App {
                 self.save(true);
             }
             Act::FileMenu => self.file_menu(),
+            Act::Print => self.print(),
+            Act::ExportPdf => self.export_pdf(),
             Act::DarkPaper => {
                 let on = crate::paper::toggle();
                 toast(if on { t!("Koyu kâğıt açık", "Dark paper on") } else { t!("Koyu kâğıt kapalı", "Dark paper off") });
@@ -306,6 +316,10 @@ impl App {
         if self.view.is_some() {
             rows.push(item(4, t!("Kaydet  (Ctrl+S)", "Save  (Ctrl+S)"), '\u{E74E}'));
             rows.push(item(5, t!("Farklı kaydet…", "Save as…"), '\u{E792}'));
+            if self.view.as_ref().is_some_and(|v| v.ext() != "pdf") {
+                rows.push(item(8, t!("PDF olarak kaydet…", "Save as PDF…"), '\u{EA90}'));
+            }
+            rows.push(item(7, t!("Yazdır…  (Ctrl+P)", "Print…  (Ctrl+P)"), '\u{E749}'));
         }
         if let Some(p) = &self.path {
             if p.parent().is_some() {
@@ -322,12 +336,52 @@ impl App {
             Some(3) => self.act(Act::Open),
             Some(4) => self.act(Act::Save),
             Some(5) => self.act(Act::SaveAs),
+            Some(7) => self.act(Act::Print),
+            Some(8) => self.act(Act::ExportPdf),
             Some(6) => {
                 if let Some(p) = &self.path {
                     let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", p.display())).spawn();
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Dosya adı (uzantısız); kaydedilmemişse türün adı.
+    fn stem(&self) -> String {
+        let ext = self.view.as_ref().map_or("", |v| v.ext());
+        self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self_name(ext))
+    }
+
+    fn print(&mut self) {
+        let title = self.stem();
+        let Some(v) = self.view.as_mut() else { return };
+        match crate::print::dialog(hwnd(), v.as_mut(), &title) {
+            Ok(Some(n)) => {
+                carlui_core::info!("yazdırıldı: {n} sayfa");
+                toast(if carlui_core::lang::is_tr() { format!("{n} sayfa yazıcıya gönderildi") } else { format!("Sent {n} pages to the printer") });
+            }
+            Ok(None) => {}
+            Err(e) => {
+                carlui_core::warn!("yazdırılamadı: {e}");
+                error(&format!("{}\n\n{e}", t!("Yazdırılamadı.", "Couldn't print.")));
+            }
+        }
+    }
+
+    fn export_pdf(&mut self) {
+        let title = self.stem();
+        let Some(v) = self.view.as_mut() else { return };
+        let Some(to) = dialog::save(hwnd(), &format!("{title}.pdf"), "pdf") else { return };
+        match crate::print::to_pdf(v.as_mut(), &title).and_then(|b| write_atomic(&to, &b)) {
+            Ok(()) => {
+                carlui_core::info!("PDF yazıldı: {}", to.display());
+                toast(t!("PDF kaydedildi", "PDF saved"));
+            }
+            Err(e) => {
+                carlui_core::warn!("PDF yazılamadı {}: {e}", to.display());
+                error(&format!("{}\n\n{e}", t!("PDF kaydedilemedi.", "Couldn't save the PDF.")));
+            }
         }
     }
 

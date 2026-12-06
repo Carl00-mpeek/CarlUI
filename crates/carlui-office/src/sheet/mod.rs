@@ -12,7 +12,9 @@ pub mod formula;
 pub mod grid;
 mod eval;
 mod menus;
+pub mod names;
 mod ops;
+pub mod page;
 mod tools;
 pub use ops::Clip;
 mod xlsx_styles;
@@ -74,6 +76,10 @@ pub struct Sheet {
     pub charts: Vec<chart::Chart>,
     /// Grafikler değişti: kaydederken çizim yeniden yazılır.
     pub charts_dirty: bool,
+    /// Yazdırma ayarları.
+    pub page: page::Setup,
+    /// Yazdırma ayarları değişti: kaydederken yazılır.
+    pub page_dirty: bool,
 }
 
 impl Sheet {
@@ -121,6 +127,10 @@ pub struct Book {
     pub xf_base: usize,
     /// Kaydederken eklenecek stil → türediği (dosyadaki) stil.
     pub style_src: HashMap<u32, u32>,
+    /// Adlandırılmış aralıklar, yazdırma alanları ve başlıkları.
+    pub names: Vec<names::Name>,
+    /// Adlar değişti: kaydederken `<definedNames>` yeniden yazılır.
+    pub names_dirty: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -482,8 +492,8 @@ impl formula::Ctx for Calc<'_> {
 pub struct Undo {
     pub sheet: usize,
     pub cells: Vec<((u32, u32), Option<Cell>)>,
-    /// Satır/sütun ekleme-silme gibi yapısal değişikliklerde tüm sayfalar.
-    pub sheets: Option<Box<Vec<Sheet>>>,
+    /// Satır/sütun ekleme-silme gibi yapısal değişikliklerde tüm sayfalar ve adlar.
+    pub sheets: Option<Box<(Vec<Sheet>, Vec<names::Name>)>>,
 }
 
 impl Book {
@@ -491,14 +501,21 @@ impl Book {
         Undo { sheet: sh, cells: keys.into_iter().map(|k| (k, self.sheets[sh].cells.get(&k).cloned())).collect(), sheets: None }
     }
 
+    /// Tüm sayfaların ve adların kaydı (yapısal değişiklikten önce).
+    pub fn snapshot_all(&self, sh: usize) -> Undo {
+        Undo { sheet: sh, cells: Vec::new(), sheets: Some(Box::new((self.sheets.clone(), self.names.clone()))) }
+    }
+
     pub fn restore(&mut self, u: Undo) -> Undo {
-        if let Some(sheets) = u.sheets {
-            let back = std::mem::replace(&mut self.sheets, *sheets);
+        if let Some(all) = u.sheets {
+            let back = (std::mem::replace(&mut self.sheets, all.0), std::mem::replace(&mut self.names, all.1));
+            self.names_dirty |= back.1 != self.names;
             // Anlık görüntüdeki eski bayraklar kaybolmasın: her şey yeniden yazılır.
             for s in self.sheets.iter_mut() {
                 s.cf_dirty = true;
                 s.valid_dirty = true;
                 s.charts_dirty = true;
+                s.page_dirty = true;
                 s.cols_dirty = true;
                 s.dirty.insert((0, 0));
             }
@@ -571,7 +588,7 @@ impl Book {
     /// Hücreler, satır yükseklikleri / sütun genişlikleri kayar; tüm sayfalardaki
     /// formüller bu sayfaya başvuruyorsa düzeltilir. Geri alma kaydı tüm sayfaları tutar.
     pub fn shift_lines(&mut self, sh: usize, rows: bool, at: u32, n: i64) -> Undo {
-        let undo = Undo { sheet: sh, cells: Vec::new(), sheets: Some(Box::new(self.sheets.clone())) };
+        let undo = self.snapshot_all(sh);
         let limit: i64 = if rows { 1_048_575 } else { 16_383 };
         let del_end = at as i64 - n.min(0);
         // Yeni dizin; silinen ya da tablodan taşan için None.
@@ -622,6 +639,10 @@ impl Book {
             s.valid_dirty = true;
         }
         chart::shift(&mut self.sheets, sh, rows, at, n);
+        self.rewrite_names(|x| {
+            let here = x.local == Some(sh);
+            formula::restructure(&x.refers, |s| s.map_or(here, |s| s.eq_ignore_ascii_case(&name)), rows, at, n)
+        });
         // Formüller: bu sayfadaki sayfasız başvurular ve her sayfadan bu sayfaya adla verilenler.
         for (i, sheet) in self.sheets.iter_mut().enumerate() {
             let here = i == sh;

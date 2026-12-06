@@ -10,7 +10,7 @@ use super::{
     numfmt, parse_date, parse_input,
     valid::{self, Rule},
     view::{cursor, SheetView},
-    Cell, Undo, Val,
+    Cell, Val,
 };
 use crate::app::{self, Act};
 use carlui_core::t;
@@ -169,7 +169,7 @@ impl SheetView {
 
     /// Kural değişikliği: geri alınabilir, kaydederken yazılır.
     fn valid_change(&mut self, f: impl FnOnce(&mut Vec<Rule>)) {
-        let u = Undo { sheet: self.sh, cells: Vec::new(), sheets: Some(Box::new(self.book.sheets.clone())) };
+        let u = self.book.snapshot_all(self.sh);
         let s = &mut self.book.sheets[self.sh];
         let before = s.valid.clone();
         f(&mut s.valid);

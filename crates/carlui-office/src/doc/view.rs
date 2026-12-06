@@ -54,6 +54,8 @@ pub struct DocView {
     /// Bir sonraki çizimde imleci görünür alana getir.
     pub(super) reveal: bool,
     pub(super) words: Cell<Option<usize>>,
+    /// Yazdırma sırasında: paragraf düzenleri ve sayfa dilimleri.
+    plan: Option<(Vec<Lay>, Vec<layout::Slice>)>,
 }
 
 /// Düzen bilgisinden imleç hesabı (richedit'e verilir).
@@ -146,6 +148,7 @@ impl DocView {
             drag: false,
             reveal: false,
             words: Cell::new(None),
+            plan: None,
         };
         v.lays.resize_with(n, || None);
         // İmleç ilk yazılabilir paragrafta başlar (belge tabloyla başlayabilir).
@@ -451,6 +454,34 @@ impl View for DocView {
         self.rt = None;
         self.imgs.clear();
         self.invalidate_all();
+        self.plan = None;
+    }
+
+    fn print_pages(&mut self, rt: &ID2D1RenderTarget) -> Result<Vec<(f32, f32)>, String> {
+        let g = Geo::new(&self.d, 1.0);
+        let lays: Vec<Lay> = self.d.paras.iter().map(|p| layout::lay_para(rt, &self.d, p, &g)).collect();
+        let (slices, n) = layout::slices(&lays, &g);
+        self.plan = Some((lays, slices));
+        Ok(vec![(g.page_w, g.page_h); n])
+    }
+
+    fn print_page(&mut self, p: &mut Painter<Act>, i: usize) {
+        let Some((lays, slices)) = &self.plan else { return };
+        let g = Geo::new(&self.d, 1.0);
+        for s in slices.iter().filter(|s| s.page == i) {
+            let (l, y) = (&lays[s.para], g.top + s.y);
+            // Bölünmüşse yalnız bu sayfaya düşen dilim görünsün.
+            let cut = s.from > 0.0 || s.to < l.h - 0.01;
+            unsafe {
+                if cut {
+                    p.rt.PushAxisAlignedClip(&R::new(0.0, y, g.page_w, s.to - s.from).d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
+                }
+                layout::draw(p, &self.d, &self.d.paras[s.para], l, &g, (g.left, y - s.from), None, &mut self.imgs);
+                if cut {
+                    p.rt.PopAxisAlignedClip();
+                }
+            }
+        }
     }
 
     fn paper(&self) -> bool {

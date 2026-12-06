@@ -216,6 +216,84 @@ pub fn paginate<'a>(lays: impl Iterator<Item = &'a Lay>, g: &Geo) -> (Vec<(usize
     (out, page + 1)
 }
 
+/// Yazdırılan sayfada bir paragrafın görünen dilimi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slice {
+    pub para: usize,
+    pub page: usize,
+    /// Dilimin sayfa içi y'si.
+    pub y: f32,
+    /// Paragraf içeriğinin gösterilen aralığı.
+    pub from: f32,
+    pub to: f32,
+}
+
+/// Bölünmeyecek parçaların yükseklikleri: tablo satırı, resim ya da yazı satırı.
+fn parts(l: &Lay, page: f32) -> Vec<f32> {
+    let raw: Vec<f32> = if !l.rows.is_empty() {
+        l.rows.iter().map(|r| r.h).collect()
+    } else if !l.images.is_empty() {
+        l.images.iter().map(|i| i.2).collect()
+    } else {
+        l.laid.as_ref().map_or(vec![l.h], Laid::line_heights)
+    };
+    let mut out = Vec::new();
+    for mut h in raw {
+        // Tek başına sayfadan uzun satır: mecburen ortasından.
+        while h > page {
+            out.push(page);
+            h -= page;
+        }
+        out.push(h);
+    }
+    out
+}
+
+/// Yazdırma için sayfalama: ekrandakinden farkı, sayfaya sığmayan tablo ya da
+/// paragrafın kırpılmayıp sonraki sayfaya taşması.
+pub fn slices(lays: &[Lay], g: &Geo) -> (Vec<Slice>, usize) {
+    let mut out = Vec::new();
+    let (mut page, mut y) = (0usize, 0.0f32);
+    for (para, l) in lays.iter().enumerate() {
+        if l.break_before && y > 0.0 {
+            page += 1;
+            y = 0.0;
+        }
+        if y > 0.0 && l.h <= g.text_h && y + l.before + l.h > g.text_h {
+            page += 1;
+            y = 0.0;
+        }
+        if y > 0.0 {
+            y += l.before;
+        }
+        if y + l.h <= g.text_h || l.h <= g.text_h {
+            out.push(Slice { para, page, y, from: 0.0, to: l.h });
+            y += l.h;
+        } else {
+            let (mut from, mut to) = (0.0, 0.0);
+            for h in parts(l, g.text_h) {
+                if y + (to - from) + h > g.text_h + 0.01 && (to > from || y > 0.0) {
+                    if to > from {
+                        out.push(Slice { para, page, y, from, to });
+                    }
+                    page += 1;
+                    y = 0.0;
+                    from = to;
+                }
+                to += h;
+            }
+            out.push(Slice { para, page, y, from, to });
+            y += to - from;
+        }
+        y += l.after;
+        if l.break_after && para + 1 < lays.len() {
+            page += 1;
+            y = 0.0;
+        }
+    }
+    (out, page + 1)
+}
+
 /// Bir paragrafı (x0, y0) ekran noktasına çizer; `sel` imleç seçim aralığı.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(p: &mut Painter<Act>, d: &Document, para: &Para, l: &Lay, g: &Geo, (x0, y0): (f32, f32), sel: Option<(usize, usize)>, imgs: &mut img::Cache) {
@@ -280,3 +358,33 @@ pub fn draw(p: &mut Painter<Act>, d: &Document, para: &Para, l: &Lay, g: &Geo, (
     t.draw(p.rt, x, y0, color, 1.0);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lay(rows: &[f32], after: f32) -> Lay {
+        Lay { h: rows.iter().sum(), after, rows: rows.iter().map(|h| RowLay { h: *h, cells: Vec::new() }).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn long_tables_continue_on_the_next_page() {
+        let g = Geo { s: 1.0, page_w: 100.0, page_h: 120.0, left: 0.0, top: 10.0, text_w: 100.0, text_h: 100.0 };
+        let l = [lay(&[30.0], 5.0), lay(&[40.0, 40.0, 40.0, 250.0], 0.0), lay(&[80.0], 0.0)];
+        let (s, pages) = slices(&l, &g);
+        let got: Vec<_> = s.iter().map(|s| (s.para, s.page, s.y, s.from, s.to)).collect();
+        assert_eq!(
+            got,
+            [
+                (0, 0, 0.0, 0.0, 30.0),
+                (1, 0, 35.0, 0.0, 40.0),
+                (1, 1, 0.0, 40.0, 120.0),
+                (1, 2, 0.0, 120.0, 220.0),
+                (1, 3, 0.0, 220.0, 320.0),
+                (1, 4, 0.0, 320.0, 370.0),
+                (2, 5, 0.0, 0.0, 80.0),
+            ]
+        );
+        assert_eq!(pages, 6);
+    }
+}
