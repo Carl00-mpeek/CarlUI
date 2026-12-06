@@ -1,17 +1,27 @@
 ## Türkçe
 
-**CarlUI 1.5.6: Carl Dosyalar'da Geri Dönüşüm Kutusu, dock'tan açılan klasörler Carl Dosyalar'da.**
+**CarlUI 1.5.7: Carl Office tabloda grafikler, koşullu biçimlendirme, sıralama ve süzme; yazdırma ve PDF olarak kaydetme.**
 
 **Değişiklikler**
-- **Geri Dönüşüm Kutusu:** Carl Dosyalar'ın sol menüsünden açılır. Öğeler asıl adlarıyla, eski konumları ve silinme tarihleriyle listelenir; sağ tıkla geri yüklenebilir, kalıcı silinebilir ya da kutu boşaltılabilir (kalıcı işlemler onay ister).
-- **Dock:** "Klasörleri Carl Dosyalar'da aç" ayarı açıkken Hızlı Erişim, klasör yığınları ve Geri Dönüşüm Kutusu Carl Dosyalar'da açılır; ayar kapalıyken Gezgin açılır.
+- **Tablo temelleri:** doldurma tutamacı, formüllü yapıştırma, otomatik toplam (Σ, Alt+=), sıralama ve süzgeç, bölmeleri dondurma, bul/değiştir, sayfa sekmesi menüsü, satır ve sütun ekleyip silme.
+- **Grafikler:** sütun, çubuk, çizgi ve pasta grafikleri hücrelere bağlıdır; xlsx dosyasıyla birlikte kaydedilir.
+- **Koşullu biçimlendirme:** kurala uyan hücreleri renklendirme, renk ölçeği, ortalamanın üstü/altı gibi kurallar.
+- **Veri araçları:** veri doğrulama ve açılır liste (Alt+Aşağı), yinelenenleri kaldırma, metni sütunlara bölme, fazla boşlukları temizleme, metni sayıya çevirme, özel yapıştırma ve yeni metin işlevleri.
+- **Yazdırma ve PDF:** yazdırma ve PDF olarak kaydetme; tabloda sayfa düzeni ayarları.
+- **Koyu kâğıt:** tablo ve belgeler koyu zeminde gösterilebilir.
+- **Düzeltmeler:** stil bilgisi olmayan xlsx dosyaları kaydedilebiliyor; hücreye sığmayan tarih ve sayılar sütunu kendiliğinden genişletiyor; uyarılar onay işareti yerine bilgi simgesiyle gösteriliyor.
 
 ---
 
 ## English
 
-**CarlUI 1.5.6: the Recycle Bin in Carl Files, and folders opened from the dock go to Carl Files.**
+**CarlUI 1.5.7: charts, conditional formatting, sorting and filtering in Carl Office sheets; printing and saving as PDF.**
 
 **Changes**
-- **Recycle Bin:** open it from the Carl Files sidebar. Items are listed by their original names, with their original locations and deletion dates; right-click to restore, delete permanently or empty the bin (permanent actions ask first).
-- **Dock:** with "Open folders in Carl Files" on, Quick Access, folder stacks and the Recycle Bin open in Carl Files; with it off, Explorer opens.
+- **Sheet basics:** fill handle, pasting with formulas, AutoSum (Σ, Alt+=), sorting and filtering, freeze panes, find and replace, a sheet tab menu, and inserting and deleting rows and columns.
+- **Charts:** column, bar, line and pie charts are linked to cells and saved with the xlsx file.
+- **Conditional formatting:** colour cells that match a rule, colour scales, above/below average and more.
+- **Data tools:** data validation with drop-down lists (Alt+Down), remove duplicates, split text to columns, clean extra spaces, convert text to numbers, paste special and new text functions.
+- **Printing and PDF:** print or save as PDF, with page layout settings for sheets.
+- **Dark paper:** sheets and documents can be shown on a dark background.
+- **Fixes:** xlsx files without style information can be saved; dates and numbers that do not fit widen their column automatically; warnings show an information icon instead of a check mark.
