@@ -23,7 +23,7 @@ impl SheetView {
     pub(in crate::sheet) fn split_menu(&mut self) {
         let (a, b) = self.sel_used();
         if a.1 != b.1 {
-            app::toast(t!("Tek bir sütun seçin", "Select a single column"));
+            app::note(t!("Tek bir sütun seçin", "Select a single column"));
             return;
         }
         let kinds = [(",", t!("Virgül", "Comma")), (";", t!("Noktalı virgül", "Semicolon")), ("\t", t!("Sekme", "Tab")), (" ", t!("Boşluk", "Space")), ("|", "|"), ("-", "-"), ("/", "/")];
@@ -86,7 +86,7 @@ impl SheetView {
 
     fn cleaned(&mut self, n: usize, u: Undo, none: &'static str) {
         if n == 0 {
-            app::toast(none);
+            app::note(none);
             return;
         }
         self.push(u);
@@ -109,7 +109,7 @@ impl SheetView {
             item(7, t!("Çarp", "Multiply"), '\u{E947}'),
             item(8, t!("Böl", "Divide"), '\u{E94A}'),
         ];
-        let how = match glassmenu::run(app::hwnd(), rows, None, cursor()) {
+        let how = match glassmenu::run_popup(app::hwnd(), rows, None, self.under_cell()) {
             Some(1) => Paste::Values,
             Some(2) => Paste::Formulas,
             Some(3) => Paste::Formats,
@@ -127,7 +127,7 @@ impl SheetView {
         let Some(text) = clip::paste(app::hwnd()).filter(|t| !t.is_empty()) else { return };
         let own = self.own_clip(&text);
         if own.is_none() && matches!(how, Paste::Formats) {
-            app::toast(t!("Önce buradan bir hücre kopyalayın", "Copy a cell from here first"));
+            app::note(t!("Önce buradan bir hücre kopyalayın", "Copy a cell from here first"));
             return;
         }
         let mut c = own.unwrap_or_else(|| Clip::from_text(&text));

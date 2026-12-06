@@ -48,10 +48,7 @@ pub(super) fn parse_chart(src: &str) -> Option<(Kind, Option<String>, Vec<Series
         let f = |n: Option<&xml::Node>| n.map(|x| x.text(src));
         let v = Rng::parse(&f(s.path(&["val", "numRef", "f"]))?)?;
         let cat = match s.child("cat").and_then(|c| c.children.first()) {
-            Some(r) => match r.child("f") {
-                Some(fx) => Some(Rng::parse(&fx.text(src))?),
-                None => return None,
-            },
+            Some(r) => Some(Rng::parse(&r.child("f")?.text(src))?),
             None => None,
         };
         let (name, label) = match s.child("tx") {

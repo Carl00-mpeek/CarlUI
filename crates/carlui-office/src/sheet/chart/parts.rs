@@ -18,7 +18,7 @@ pub(super) fn rel_target(from: &str, to: &str) -> String {
 }
 
 /// İlişki ekler, yeni kimliği döndürür.
-pub(super) fn add_rel(z: &mut Zip, part: &str, ty: &str, to: &str) -> Result<String, String> {
+pub(in crate::sheet) fn add_rel(z: &mut Zip, part: &str, ty: &str, to: &str) -> Result<String, String> {
     let rp = zip::rels_path(part);
     let src = z.read_str(&rp).unwrap_or_else(|| RELS_HEAD.to_string());
     let root = xml::parse(&src)?;
@@ -41,7 +41,7 @@ pub(super) fn remove_rel(z: &mut Zip, part: &str, id: &str) {
     z.set(&rp, xml::splice(&src, edits).into_bytes());
 }
 
-pub(super) fn ct_add(z: &mut Zip, path: &str, ct: &str) -> Result<(), String> {
+pub(in crate::sheet) fn ct_add(z: &mut Zip, path: &str, ct: &str) -> Result<(), String> {
     let src = z.read_str("[Content_Types].xml").ok_or("içerik türleri yok")?;
     let root = xml::parse(&src)?;
     let add = format!("<Override PartName=\"/{path}\" ContentType=\"{ct}\"/>");

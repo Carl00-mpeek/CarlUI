@@ -24,7 +24,7 @@ use windows::{
         },
         Storage::Xps::Printing::*,
         System::{Com::StructuredStorage::CreateStreamOnHGlobal, Com::*, Memory::*},
-        UI::Controls::Dialogs::*,
+        UI::{Controls::Dialogs::*, Shell::SHCreateMemStream},
     },
 };
 
@@ -172,7 +172,9 @@ pub fn to_pdf(view: &mut dyn View, title: &str) -> Result<Vec<u8>, String> {
     if !has_printer(PDF_PRINTER) {
         return Err(t!("\"Microsoft Print to PDF\" yazıcısı kurulu değil. Windows özelliklerinden açabilirsiniz.", "The \"Microsoft Print to PDF\" printer isn't installed. You can turn it on in Windows Features.").into());
     }
-    let out = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true).map_err(|e| e.message())? };
+    // Yazıcı başka iş parçacığından yazarken biz okuruz: HGLOBAL akışı buna dayanıklı
+    // değildir (okurken büyütülemeyen bellek işi sessizce düşürür), bu akış dayanıklıdır.
+    let out = unsafe { SHCreateMemStream(None) }.ok_or_else(|| windows::core::Error::from_win32().message())?;
     run(view, PDF_PRINTER, title, Some(&out), None, None, None)?;
     // Yazıcı işi arka planda biter; veri akmayı kesip sonu gelene dek bekle.
     let (mut last, mut len) = (Instant::now(), 0);

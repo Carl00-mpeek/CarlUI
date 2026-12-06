@@ -165,15 +165,16 @@ pub fn kind_glyph(ext: &str) -> (char, u32) {
 
 fn toast(p: &mut Painter<Act>, w: f32, h: f32) {
     let n = app::notice();
-    let shown = n.as_ref().is_some_and(|(_, at)| at.elapsed().as_millis() < 2500);
+    let shown = n.as_ref().is_some_and(|n| n.at.elapsed().as_millis() < 2500);
     let t = tween::to(tween::key("toast"), if shown { 1.0 } else { 0.0 }, 14.0);
     if t > 0.01 {
-        if let Some((m, _)) = &n {
+        if let Some(n) = &n {
+            let m = &n.text;
             let tw = p.fonts.width(m, 13.0, false) + 40.0;
             let r = R::new((w - tw) / 2.0, h - BOTTOM - 52.0 + 24.0 * (1.0 - t), tw, 34.0);
             p.round(r, 17.0, 0x202024, 0.96 * t);
             p.outline(r, 17.0, 0xFFFFFF, 0.12 * t);
-            p.glyph('\u{E73E}', R::new(r.x + 12.0, r.y, 16.0, r.h), 12.0, p.accent, t);
+            p.glyph(if n.done { '\u{E73E}' } else { '\u{E946}' }, R::new(r.x + 12.0, r.y, 16.0, r.h), 12.0, p.accent, t);
             p.text(m, R::new(r.x + 30.0, r.y, r.w - 38.0, r.h), 13.0, false, TEXT, 0.95 * t, Align::Left);
         }
     }

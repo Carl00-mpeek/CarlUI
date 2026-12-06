@@ -85,7 +85,7 @@ impl SheetView {
                     self.left = c.saturating_sub(2).max(self.left);
                 }
             }
-            None => app::toast(t!("Grafik için sayı içeren bir aralık seçin", "Select a range that contains numbers")),
+            None => app::note(t!("Grafik için sayı içeren bir aralık seçin", "Select a range that contains numbers")),
         }
     }
 }

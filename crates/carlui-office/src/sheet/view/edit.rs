@@ -35,7 +35,7 @@ impl SheetView {
         let u = self.book.snapshot(self.sh, [(r, c)]);
         self.book.set_input(self.sh, r, c, e.field.text.trim_end());
         if let Some((msg, stop)) = valid::broken(&self.book, self.sh, r, c).and_then(|x| x.alert()) {
-            app::toast(msg);
+            app::note(msg);
             if stop {
                 self.book.restore(u);
                 e.field.select_all();
@@ -44,6 +44,7 @@ impl SheetView {
             }
         }
         self.push(u);
+        self.widen_for(r, c);
         true
     }
 

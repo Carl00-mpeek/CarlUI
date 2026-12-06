@@ -9,6 +9,7 @@ mod book;
 mod cells;
 mod load;
 mod save;
+mod styles_part;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use book::*;
 use cells::*;
 pub use load::*;
 pub use save::*;
+use styles_part::styles_part;
 
 const MAIN_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

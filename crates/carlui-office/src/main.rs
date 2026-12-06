@@ -151,7 +151,7 @@ impl Win {
             if rt.EndDraw(None, None).is_err() {
                 self.rt = None;
             }
-            let toast = app::notice().is_some_and(|(_, at)| at.elapsed().as_millis() < 2600);
+            let toast = app::notice().is_some_and(|n| n.at.elapsed().as_millis() < 2600);
             let view = self.app.view.as_ref();
             if tween::busy() || toast {
                 SetTimer(hwnd, TIMER_ANIM, 16, None);

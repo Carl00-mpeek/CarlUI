@@ -47,9 +47,9 @@ pub(super) fn fit_percent(items: &[Line], title: Option<(u32, u32)>, title_len: 
     if max == 0 {
         return 100;
     }
-    let (mut lo, mut hi) = (10, 100);
+    let (mut lo, mut hi) = (10u32, 100);
     while lo < hi {
-        let mid = (lo + hi + 1) / 2;
+        let mid = (lo + hi).div_ceil(2);
         if split(items, title, title_len, avail * 100.0 / mid as f32).len() <= max as usize {
             lo = mid;
         } else {

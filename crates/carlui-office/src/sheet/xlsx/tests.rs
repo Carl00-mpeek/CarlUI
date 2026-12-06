@@ -97,3 +97,30 @@ fn conditional_format_shift() {
     b.shift_lines(0, false, 0, -1);
     assert!(b.sheets[0].cf.is_empty());
 }
+
+/// styles.xml isteğe bağlıdır: olmayan dosyada da biçim ve koşullu biçim kaydedilir.
+#[test]
+fn missing_styles_part_is_created() {
+    let _lang = crate::test_lang("en");
+    let mut b = Book::new_blank();
+    b.set_input(0, 0, 0, "1");
+    let mut z = Zip::parse(&save(&mut b).unwrap()).unwrap();
+    z.remove("xl/styles.xml");
+    for p in ["[Content_Types].xml", "xl/_rels/workbook.xml.rels"] {
+        let s = z.read_str(p).unwrap();
+        let root = xml::parse(&s).unwrap();
+        let cut = root.children.iter().filter(|c| s[c.start..c.end].contains("styles.xml")).map(|c| (c.start, c.end, String::new())).collect();
+        z.set(p, xml::splice(&s, cut).into_bytes());
+    }
+    let mut b = load(&z.to_bytes()).unwrap();
+    b.set_input(0, 1, 0, "15%");
+    b.sheets[0].cf = vec![cf::Rule { areas: vec![((0, 0), (5, 0))], kind: cf::Kind::Gt(0.0), fx: cf::RED }];
+    b.sheets[0].cf_dirty = true;
+    let bytes = save(&mut b).unwrap();
+    let r = load(&bytes).unwrap();
+    assert_eq!(r.display(0, 1, 0), "15%");
+    assert_eq!(r.sheets[0].cf.len(), 1);
+    let z = Zip::parse(&bytes).unwrap();
+    assert_eq!(z.read_str("[Content_Types].xml").unwrap().matches("/xl/styles.xml").count(), 1);
+    assert_eq!(z.read_str("xl/_rels/workbook.xml.rels").unwrap().matches("styles.xml").count(), 1);
+}

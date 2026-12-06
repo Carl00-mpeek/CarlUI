@@ -149,17 +149,30 @@ pub trait View {
 }
 
 thread_local! {
-    static NOTICE: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
+    static NOTICE: RefCell<Option<Notice>> = const { RefCell::new(None) };
     static HWND_: Cell<isize> = const { Cell::new(0) };
     static CARET: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// Alttan kayan kısa bilgi.
-pub fn toast(m: impl Into<String>) {
-    NOTICE.with(|n| *n.borrow_mut() = Some((m.into(), Instant::now())));
+#[derive(Clone)]
+pub struct Notice {
+    pub text: String,
+    pub at: Instant,
+    /// İş yapıldı (✓) ya da yalnızca uyarı (i).
+    pub done: bool,
 }
 
-pub fn notice() -> Option<(String, Instant)> {
+/// Alttan kayan kısa bilgi: iş yapıldı.
+pub fn toast(m: impl Into<String>) {
+    NOTICE.with(|n| *n.borrow_mut() = Some(Notice { text: m.into(), at: Instant::now(), done: true }));
+}
+
+/// Alttan kayan uyarı: iş yapılmadı ya da dikkat isteyen bir şey var.
+pub fn note(m: impl Into<String>) {
+    NOTICE.with(|n| *n.borrow_mut() = Some(Notice { text: m.into(), at: Instant::now(), done: false }));
+}
+
+pub fn notice() -> Option<Notice> {
     NOTICE.with(|n| n.borrow().clone())
 }
 

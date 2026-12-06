@@ -123,7 +123,7 @@ impl PdfView {
                 clip::copy(app::hwnd(), s.trim());
                 app::toast(t!("Sayfa metni kopyalandı", "Page text copied"));
             }
-            Ok(_) => app::toast(t!("Bu sayfada okunabilir metin yok", "No readable text on this page")),
+            Ok(_) => app::note(t!("Bu sayfada okunabilir metin yok", "No readable text on this page")),
             Err(e) => app::error(&e),
         }
     }

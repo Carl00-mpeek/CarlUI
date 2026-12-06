@@ -23,7 +23,7 @@ impl SheetView {
         let (a, b) = self.sel();
         let (a, b) = if a == b { self.region(a) } else { self.sel_used() };
         if a == b && !self.filled(a.0, a.1) {
-            app::toast(t!("Süzmek için bir tablo seçin", "Select a table to filter"));
+            app::note(t!("Süzmek için bir tablo seçin", "Select a table to filter"));
             return;
         }
         self.pane_mut().filter = Some(Filter { row: a.0, c0: a.1, c1: b.1, off: HashMap::new() });

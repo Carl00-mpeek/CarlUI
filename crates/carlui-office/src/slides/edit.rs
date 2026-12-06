@@ -198,7 +198,7 @@ impl SlideView {
 
     fn delete_slide(&mut self) {
         if self.d.slides.len() <= 1 {
-            app::toast(t!("Son slayt silinemez", "Can't delete the last slide"));
+            app::note(t!("Son slayt silinemez", "Can't delete the last slide"));
             return;
         }
         self.push(self.snapshot());

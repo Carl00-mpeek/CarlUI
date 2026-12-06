@@ -37,6 +37,7 @@ pub use data::*;
 pub use draw::*;
 pub use load::*;
 use parts::*;
+pub(super) use parts::{add_rel, ct_add};
 pub use place::*;
 pub use save::*;
 use write::*;

@@ -161,7 +161,7 @@ impl SheetView {
             self.circles = false;
             app::toast(t!("Kurala uymayan veri yok", "No invalid data"));
         } else {
-            app::toast(say(format!("{n} hücre kurala uymuyor"), format!("{n} cells break a rule")));
+            app::note(say(format!("{n} hücre kurala uymuyor"), format!("{n} cells break a rule")));
         }
     }
 
@@ -282,7 +282,7 @@ impl SheetView {
         let (sh, (r, c)) = (self.sh, self.act);
         let Some(items) = valid::rule_at(&self.book, sh, r, c).map(|x| x.items(&self.book, sh, r, c)) else { return };
         let Some(items) = items.filter(|x| !x.is_empty()) else {
-            app::toast(t!("Listenin kaynağı boş ya da okunamadı", "The list source is empty or can't be read"));
+            app::note(t!("Listenin kaynağı boş ya da okunamadı", "The list source is empty or can't be read"));
             return;
         };
         let now = self.book.display(sh, r, c);
@@ -297,7 +297,7 @@ impl SheetView {
             let n = items.len() - MAX;
             rows.push(Row::Label(say(format!("+{n} seçenek daha (yazarak girin)"), format!("+{n} more (type to enter)")), Icon::None));
         }
-        let Some(x) = glassmenu::run(app::hwnd(), rows, None, cursor()).and_then(|i| items.get(i.wrapping_sub(1))) else { return };
+        let Some(x) = glassmenu::run_popup(app::hwnd(), rows, None, self.under_cell()).and_then(|i| items.get(i.wrapping_sub(1))) else { return };
         let u = self.book.snapshot(sh, [(r, c)]);
         match x.s {
             None => self.book.set_input(sh, r, c, &x.text),
@@ -379,7 +379,7 @@ impl SheetView {
     fn dups_ask(&mut self) {
         let (a, b) = self.dups_area();
         if a.0 == b.0 {
-            app::toast(t!("Önce tabloyu ya da içinden bir hücreyi seçin", "Select the table or a cell inside it first"));
+            app::note(t!("Önce tabloyu ya da içinden bir hücreyi seçin", "Select the table or a cell inside it first"));
             return;
         }
         let cols = if a.1 == b.1 { formula::col_name(a.1) } else { format!("{}:{}", formula::col_name(a.1), formula::col_name(b.1)) };

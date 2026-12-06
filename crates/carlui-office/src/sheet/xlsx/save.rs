@@ -37,14 +37,14 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
         z.set(&wb_part, crate::sheet::names::save(&wb, &book.names, &pos)?.into_bytes());
     }
     if book.numfmt.len() > book.xf_base {
-        let sp = rel.values().find(|(t, _)| t.ends_with("/styles")).map(|(_, p)| p.clone()).ok_or("styles.xml yok")?;
+        let sp = styles_part(&mut z, &wb_part)?;
         let src = z.read_str(&sp).ok_or("styles.xml okunamadı")?;
         z.set(&sp, add_styles(&src, book, book.xf_base)?.into_bytes());
     }
     // Koşullu biçimlerin dxf'leri (yalnızca kuralı değişen sayfa varsa).
     let mut dxf_ids: Vec<Vec<Option<usize>>> = vec![Vec::new(); book.sheets.len()];
     if book.sheets.iter().any(|s| s.cf_dirty) {
-        let sp = rel.values().find(|(t, _)| t.ends_with("/styles")).map(|(_, p)| p.clone()).ok_or("styles.xml yok")?;
+        let sp = styles_part(&mut z, &wb_part)?;
         let src = z.read_str(&sp).ok_or("styles.xml okunamadı")?;
         let (out, ids) = cf::add_dxfs(&src, book)?;
         z.set(&sp, out.into_bytes());

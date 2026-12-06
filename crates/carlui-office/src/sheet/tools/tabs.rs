@@ -62,7 +62,7 @@ impl SheetView {
                     self.panes.insert(self.book.sheets[i].name.clone(), p);
                 }
             }
-            Err(e) => app::toast(e),
+            Err(e) => app::note(e),
         }
     }
 

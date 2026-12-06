@@ -7,6 +7,7 @@ mod edit;
 mod keys;
 mod mouse;
 mod select;
+mod widen;
 
 use super::{csv, formula, general, grid, tools, valid, xlsx, Book, Cell, Kind, Look, Undo, Val};
 use crate::{
@@ -21,7 +22,11 @@ use carlui_ui::{
     paint::{Painter, R},
 };
 use std::{collections::HashMap, path::Path};
-use windows::Win32::{Graphics::Direct2D::ID2D1RenderTarget, UI::WindowsAndMessaging::GetCursorPos};
+use windows::Win32::{
+    Foundation::POINT,
+    Graphics::{Direct2D::ID2D1RenderTarget, Gdi::ClientToScreen},
+    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::GetCursorPos},
+};
 
 
 pub const MAX_R: u32 = 1_048_575;
@@ -92,6 +97,21 @@ pub(super) fn cursor() -> (i32, i32) {
 }
 
 impl SheetView {
+    /// Etkin hücrenin sol altı (ekran pikseli): hücreye ait menüler burada açılır.
+    /// Hücre görünmüyorsa farenin yeri.
+    pub(super) fn under_cell(&self) -> (i32, i32) {
+        let Some(r) = self.cell_rect(self.act.0, self.act.1) else { return cursor() };
+        let h = app::hwnd();
+        unsafe {
+            let k = GetDpiForWindow(h).max(96) as f32 / 96.0;
+            let mut p = POINT { x: (r.x * k) as i32, y: ((r.y + r.h) * k) as i32 + carlui_ui::caption::inset(h) as i32 };
+            if !ClientToScreen(h, &mut p).as_bool() {
+                return cursor();
+            }
+            (p.x, p.y)
+        }
+    }
+
     pub fn new(book: Book) -> Self {
         SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None, circles: false, plan: None }
     }
