@@ -5,7 +5,7 @@
 //! stiller `styles.xml` sonuna eklenir, eskiyen `calcChain` silinir ve Excel'e
 //! açılışta yeniden hesaplaması söylenir.
 
-use super::{formula, numfmt, xlsx_styles::add_styles, Book, Cell, Kind, Look, Sheet, Val};
+use super::{cf, formula, numfmt, xlsx_styles::add_styles, Book, Cell, Kind, Look, Sheet, Val};
 use crate::xml::{self, escape};
 use crate::zip::{self, Zip};
 use std::collections::{BTreeMap, HashMap};
@@ -136,8 +136,9 @@ fn shared_strings(src: &str) -> Vec<String> {
         .collect()
 }
 
-fn load_sheet(src: &str, sst: &[String], sh: &mut Sheet) {
+fn load_sheet(src: &str, sst: &[String], sh: &mut Sheet, dxfs: &[cf::Fx]) {
     let Ok(root) = xml::parse(src) else { return };
+    sh.cf = cf::load(&root, src, dxfs);
     if let Some(cols) = root.child("cols") {
         for c in cols.children_named("col") {
             let (Some(a), Some(b)) = (c.attr("min").and_then(|x| x.parse::<u32>().ok()), c.attr("max").and_then(|x| x.parse::<u32>().ok())) else { continue };
@@ -246,8 +247,12 @@ pub fn load(bytes: &[u8]) -> Result<Book, String> {
     book.date1904 = root.child("workbookPr").and_then(|p| p.attr("date1904")).is_some_and(|v| v == "1" || v == "true");
     let rel = rels(&z, &wb_part);
     let find_rel = |suffix: &str| rel.values().find(|(t, _)| t.ends_with(suffix)).map(|(_, p)| p.clone());
+    let mut dxfs = Vec::new();
     if let Some(s) = find_rel("/styles").and_then(|p| z.read_str(&p)) {
         load_styles(&s, &mut book);
+        if let Ok(root) = xml::parse(&s) {
+            dxfs = cf::load_dxfs(&root);
+        }
     } else {
         book.numfmt.push("General".into());
         book.looks.push(Look::default());
@@ -265,7 +270,7 @@ pub fn load(bytes: &[u8]) -> Result<Book, String> {
             let mut sh = Sheet::new(&name);
             sh.part = part.clone();
             if let Some(src) = z.read_str(part) {
-                load_sheet(&src, &sst, &mut sh);
+                load_sheet(&src, &sst, &mut sh, &dxfs);
             }
             book.sheets.push(sh);
         }
@@ -412,9 +417,12 @@ fn cols_xml(old: Option<&xml::Node>, sh: &Sheet) -> String {
     format!("<cols>{}</cols>", out.into_iter().map(|o| o.1).collect::<String>())
 }
 
-fn patch_sheet(src: &str, sh: &Sheet) -> Result<String, String> {
+fn patch_sheet(src: &str, sh: &Sheet, dxf_ids: &[Option<usize>]) -> Result<String, String> {
     let root = xml::parse(src)?;
     let mut edits = Vec::new();
+    if sh.cf_dirty {
+        edits.extend(cf::sheet_edits(&root, &sh.cf, dxf_ids));
+    }
     match root.child("sheetData") {
         Some(d) => {
             if sh.cols_dirty {
@@ -710,15 +718,24 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
         let src = z.read_str(&sp).ok_or("styles.xml okunamadı")?;
         z.set(&sp, add_styles(&src, book, book.xf_base)?.into_bytes());
     }
+    // Koşullu biçimlerin dxf'leri (yalnızca kuralı değişen sayfa varsa).
+    let mut dxf_ids: Vec<Vec<Option<usize>>> = vec![Vec::new(); book.sheets.len()];
+    if book.sheets.iter().any(|s| s.cf_dirty) {
+        let sp = rel.values().find(|(t, _)| t.ends_with("/styles")).map(|(_, p)| p.clone()).ok_or("styles.xml yok")?;
+        let src = z.read_str(&sp).ok_or("styles.xml okunamadı")?;
+        let (out, ids) = cf::add_dxfs(&src, book)?;
+        z.set(&sp, out.into_bytes());
+        dxf_ids = ids;
+    }
     let mut any = false;
-    for sh in &book.sheets {
+    for (i, sh) in book.sheets.iter().enumerate() {
         let src = z.read_str(&sh.part).ok_or_else(|| format!("{} okunamadı", sh.part))?;
         // Yeni sayfada (iskelet `<sheetData/>`) hücreler hep yazılmalı.
-        if sh.dirty.is_empty() && !sh.cols_dirty && src.contains("<sheetData") && !src.contains("<sheetData/>") {
+        if sh.dirty.is_empty() && !sh.cols_dirty && !sh.cf_dirty && src.contains("<sheetData") && !src.contains("<sheetData/>") {
             continue;
         }
         any = true;
-        z.set(&sh.part, patch_sheet(&src, sh)?.into_bytes());
+        z.set(&sh.part, patch_sheet(&src, sh, &dxf_ids[i])?.into_bytes());
     }
     if any {
         remove_calc_chain(&mut z, &wb_part);
@@ -769,8 +786,68 @@ mod tests {
     fn shared_formula_expand() {
         let mut sh = Sheet::new("S");
         let src = r#"<worksheet><sheetData><row r="1" spans="1:2"><c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B2" si="0">A1*2</f><v>2</v></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" si="0"/><v>6</v></c></row></sheetData></worksheet>"#;
-        load_sheet(src, &[], &mut sh);
+        load_sheet(src, &[], &mut sh, &[]);
         assert_eq!(sh.get(1, 1).unwrap().f.as_deref(), Some("A2*2"));
         assert_eq!(sh.rows[&0], "<row r=\"1\">");
+    }
+
+    #[test]
+    fn conditional_format_roundtrip() {
+        let _lang = crate::test_lang("en");
+        let mut b = Book::new_blank();
+        for (i, v) in ["5", "12", "12", "30", "abc"].iter().enumerate() {
+            b.set_input(0, i as u32, 0, v);
+        }
+        let area = ((0, 0), (4, 0));
+        b.sheets[0].cf = vec![
+            cf::Rule { areas: vec![area], kind: cf::Kind::Gt(10.0), fx: cf::RED },
+            cf::Rule { areas: vec![area], kind: cf::Kind::Dup(false), fx: cf::YELLOW },
+            cf::Rule { areas: vec![((0, 0), (3, 0))], kind: cf::Kind::Bar(0x638EC6), fx: cf::Fx::default() },
+            cf::Rule { areas: vec![area], kind: cf::Kind::Text("ab".into()), fx: cf::GREEN },
+        ];
+        b.sheets[0].cf_dirty = true;
+        let bytes = save(&mut b).unwrap();
+        let r = load(&bytes).unwrap();
+        assert_eq!(r.sheets[0].cf.len(), 4);
+        assert_eq!(r.sheets[0].cf[0].kind, cf::Kind::Gt(10.0));
+        assert_eq!(r.sheets[0].cf[0].fx, cf::RED);
+        assert_eq!(r.sheets[0].cf[1].fx, cf::YELLOW);
+        assert_eq!(r.sheets[0].cf[2].kind, cf::Kind::Bar(0x638EC6));
+        assert_eq!(r.sheets[0].cf[3].kind, cf::Kind::Text("ab".into()));
+        let st = cf::prepare(&r, 0);
+        // 12 hem >10 (kırmızı) hem yinelenen; önce gelen kural baskın.
+        assert_eq!(cf::effect(&r, 0, &st, 1, 0).fill, cf::RED.fill);
+        assert_eq!(cf::effect(&r, 0, &st, 0, 0).fill, None);
+        assert_eq!(cf::effect(&r, 0, &st, 4, 0).fill, cf::GREEN.fill);
+        assert!(cf::effect(&r, 0, &st, 3, 0).bar.is_some_and(|(t, _)| (t - 1.0).abs() < 1e-6));
+
+        // Tanınmayan kural (formül) olduğu gibi korunur; sayfa düzeni sırası doğru.
+        let z = Zip::parse(&bytes).unwrap();
+        let sheet = z.read_str("xl/worksheets/sheet1.xml").unwrap();
+        assert!(sheet.find("<conditionalFormatting").unwrap() < sheet.find("<pageMargins").unwrap());
+        let raw = r#"<cfRule type="expression" dxfId="0" priority="9"><formula>MOD(ROW(),2)=0</formula></cfRule>"#;
+        let src = sheet.replacen("<cfRule type=\"cellIs\"", &format!("{raw}<cfRule type=\"cellIs\""), 1);
+        let mut z2 = z.clone();
+        z2.set("xl/worksheets/sheet1.xml", src.into_bytes());
+        let mut r2 = load(&z2.to_bytes()).unwrap();
+        assert_eq!(r2.sheets[0].cf.len(), 5);
+        assert!(matches!(r2.sheets[0].cf[4].kind, cf::Kind::Raw(_)));
+        r2.sheets[0].cf.remove(0);
+        r2.sheets[0].cf_dirty = true;
+        let again = save(&mut r2).unwrap();
+        let s3 = Zip::parse(&again).unwrap().read_str("xl/worksheets/sheet1.xml").unwrap();
+        assert!(s3.contains("MOD(ROW(),2)=0"));
+        assert!(!s3.contains("greaterThan"));
+        assert_eq!(r2.sheets[0].cf.len(), 4);
+    }
+
+    #[test]
+    fn conditional_format_shift() {
+        let mut b = Book::new_blank();
+        b.sheets[0].cf = vec![cf::Rule { areas: vec![((1, 0), (5, 0))], kind: cf::Kind::Gt(1.0), fx: cf::RED }];
+        b.shift_lines(0, true, 0, 2);
+        assert_eq!(b.sheets[0].cf[0].areas, vec![((3, 0), (7, 0))]);
+        b.shift_lines(0, false, 0, -1);
+        assert!(b.sheets[0].cf.is_empty());
     }
 }

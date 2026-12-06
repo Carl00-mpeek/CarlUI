@@ -1,7 +1,7 @@
 //! Bu modül "tablodaki açılır menüler: sayı biçimi, dolgu / yazı rengi ve
 //! sağ tık menüsü" sorununu çözüyor; seçilen komutu görünüme uygular.
 
-use super::{numfmt, view::{cursor, SheetView}};
+use super::{ask::AskFor, cf, general, numfmt, parse_input, view::{cursor, SheetView}, Undo, Val};
 use crate::app;
 use carlui_core::t;
 use carlui_ui::glassmenu::{self, Icon, Row};
@@ -83,6 +83,7 @@ impl SheetView {
             Row::Sep,
             Row::Item { id: 5, text: t!("Sayı biçimi…", "Number format…").into(), icon: Icon::Glyph('\u{E8EF}', None) },
             Row::Item { id: 6, text: t!("Renk…", "Color…").into(), icon: Icon::Glyph('\u{E790}', None) },
+            Row::Item { id: 7, text: t!("Koşullu biçimlendirme…", "Conditional formatting…").into(), icon: Icon::Glyph('\u{E81E}', None) },
             Row::Sep,
             Row::Item { id: 10, text: t!("Üste satır ekle", "Insert row above").into(), icon: Icon::Glyph('\u{E710}', None) },
             Row::Item { id: 11, text: t!("Alta satır ekle", "Insert row below").into(), icon: Icon::Glyph('\u{E710}', None) },
@@ -106,6 +107,7 @@ impl SheetView {
             Some(4) => self.clear(),
             Some(5) => self.fmt_menu(),
             Some(6) => self.color_menu(),
+            Some(7) => self.cf_menu(),
             Some(10) => self.lines(true, false, false),
             Some(11) => self.lines(true, true, false),
             Some(12) => self.lines(true, false, true),
@@ -120,4 +122,139 @@ impl SheetView {
         }
     }
 
+}
+
+// ---------------------------------------------------------------- koşullu biçimlendirme
+
+impl SheetView {
+    pub(super) fn cf_menu(&mut self) {
+        self.commit();
+        let item = |id: usize, text: &str, g: char| Row::Item { id, text: text.into(), icon: Icon::Glyph(g, None) };
+        let sw = |id: usize, text: &str, c: u32| Row::Item { id, text: text.into(), icon: Icon::Swatch('\u{E91F}', c) };
+        let rows = vec![
+            Row::Header(t!("Hücreleri vurgula", "Highlight cells").into()),
+            item(1, t!("Büyüktür…", "Greater than…"), '\u{E76C}'),
+            item(2, t!("Küçüktür…", "Less than…"), '\u{E76B}'),
+            item(3, t!("Arasında…", "Between…"), '\u{E8AB}'),
+            item(4, t!("Eşittir…", "Equal to…"), '\u{E73E}'),
+            item(5, t!("Metin içerir…", "Text contains…"), '\u{E8D2}'),
+            item(6, t!("Yinelenen değerler", "Duplicate values"), '\u{E8C8}'),
+            item(7, t!("Benzersiz değerler", "Unique values"), '\u{E7C3}'),
+            Row::Sep,
+            Row::Header(t!("İlk / son", "Top / bottom").into()),
+            item(10, t!("İlk N öğe…", "Top N items…"), '\u{E74A}'),
+            item(11, t!("Son N öğe…", "Bottom N items…"), '\u{E74B}'),
+            item(12, t!("İlk %N…", "Top N%…"), '\u{E74A}'),
+            item(13, t!("Ortalamanın üstü", "Above average"), '\u{E76C}'),
+            item(14, t!("Ortalamanın altı", "Below average"), '\u{E76B}'),
+            Row::Sep,
+            Row::Header(t!("Veri çubukları ve renk ölçekleri", "Data bars and color scales").into()),
+            sw(20, t!("Mavi veri çubuğu", "Blue data bar"), 0x638EC6),
+            sw(21, t!("Yeşil veri çubuğu", "Green data bar"), 0x63BE7B),
+            sw(22, t!("Turuncu veri çubuğu", "Orange data bar"), 0xFFB628),
+            sw(25, t!("Yeşil – sarı – kırmızı ölçek", "Green – yellow – red scale"), 0x63BE7B),
+            sw(26, t!("Kırmızı – sarı – yeşil ölçek", "Red – yellow – green scale"), 0xF8696B),
+            sw(27, t!("Beyaz – yeşil ölçek", "White – green scale"), 0xC6EFCE),
+            Row::Sep,
+            item(30, t!("Seçimdeki kuralları temizle", "Clear rules from selection"), '\u{E894}'),
+            item(31, t!("Sayfadaki tüm kuralları temizle", "Clear rules from sheet"), '\u{E74D}'),
+        ];
+        let Some(id) = glassmenu::run(app::hwnd(), rows, None, cursor()) else { return };
+        let avg = self.sel_avg();
+        let n = t!("Değer", "Value");
+        match id {
+            1 => self.ask(AskFor::Cf(id), t!("Şundan büyük hücreleri vurgula", "Highlight cells greater than"), &[(n, &avg)]),
+            2 => self.ask(AskFor::Cf(id), t!("Şundan küçük hücreleri vurgula", "Highlight cells less than"), &[(n, &avg)]),
+            3 => self.ask(AskFor::Cf(id), t!("Arasındaki hücreleri vurgula", "Highlight cells between"), &[(t!("En az", "From"), ""), (t!("En çok", "To"), "")]),
+            4 => self.ask(AskFor::Cf(id), t!("Şuna eşit hücreleri vurgula", "Highlight cells equal to"), &[(n, "")]),
+            5 => self.ask(AskFor::Cf(id), t!("Şu metni içeren hücreleri vurgula", "Highlight cells containing"), &[(t!("Metin", "Text"), "")]),
+            10 | 11 => self.ask(AskFor::Cf(id), if id == 10 { t!("En büyük N değeri vurgula", "Highlight the top N values") } else { t!("En küçük N değeri vurgula", "Highlight the bottom N values") }, &[(t!("Öğe sayısı", "Items"), "10")]),
+            12 => self.ask(AskFor::Cf(id), t!("En büyük %N değeri vurgula", "Highlight the top N% values"), &[(t!("Yüzde", "Percent"), "10")]),
+            6 | 7 | 13 | 14 | 20..=29 => {
+                let _ = self.cf_apply(id, &[]);
+            }
+            30 => {
+                let s = self.sel();
+                self.cf_change(|rules| {
+                    for r in rules.iter_mut() {
+                        r.areas = r.areas.iter().flat_map(|a| cf::subtract(*a, s)).collect();
+                    }
+                    rules.retain(|r| !r.areas.is_empty());
+                });
+            }
+            31 => self.cf_change(|rules| rules.clear()),
+            _ => {}
+        }
+    }
+
+    /// Seçimdeki sayıların ortalaması (büyüktür/küçüktür için önerilen değer).
+    fn sel_avg(&self) -> String {
+        let (a, b) = self.sel_used();
+        let v: Vec<f64> = self.book.sheets[self.sh].cells.range(a..=b).filter(|((_, c), _)| (a.1..=b.1).contains(c)).filter_map(|(_, x)| if let Val::Num(n) = x.v { Some(n) } else { None }).collect();
+        if v.is_empty() {
+            return String::new();
+        }
+        general((v.iter().sum::<f64>() / v.len() as f64 * 100.0).round() / 100.0)
+    }
+
+    /// Kural değişikliği: geri alınabilir, kaydederken yazılır.
+    pub(super) fn cf_change(&mut self, f: impl FnOnce(&mut Vec<cf::Rule>)) {
+        let before = self.book.sheets[self.sh].cf.clone();
+        let u = Undo { sheet: self.sh, cells: Vec::new(), sheets: Some(Box::new(self.book.sheets.clone())) };
+        let s = &mut self.book.sheets[self.sh];
+        f(&mut s.cf);
+        if s.cf != before {
+            s.cf_dirty = true;
+            self.push(u);
+        }
+    }
+
+    pub(super) fn cf_apply(&mut self, id: usize, vals: &[String]) -> Result<(), String> {
+        let num = |i: usize| -> Result<f64, String> {
+            match vals.get(i).map(|s| parse_input(s)) {
+                Some(Val::Num(n)) => Ok(n),
+                _ => Err(t!("Bir sayı yazın", "Enter a number").into()),
+            }
+        };
+        let count = |i: usize| -> Result<u32, String> {
+            let n = num(i)?;
+            if n >= 1.0 && n.fract() == 0.0 { Ok(n as u32) } else { Err(t!("1 ya da daha büyük bir tam sayı yazın", "Enter a whole number of 1 or more").into()) }
+        };
+        let (kind, fx) = match id {
+            1 => (cf::Kind::Gt(num(0)?), cf::RED),
+            2 => (cf::Kind::Lt(num(0)?), cf::RED),
+            3 => (cf::Kind::Between(num(0)?, num(1)?), cf::RED),
+            4 => (cf::Kind::Eq(num(0)?), cf::RED),
+            5 => {
+                let t = vals.first().cloned().unwrap_or_default();
+                if t.is_empty() {
+                    return Err(t!("Bir metin yazın", "Enter some text").into());
+                }
+                (cf::Kind::Text(t), cf::RED)
+            }
+            6 => (cf::Kind::Dup(false), cf::RED),
+            7 => (cf::Kind::Dup(true), cf::YELLOW),
+            10 => (cf::Kind::Top { n: count(0)?, bottom: false, percent: false }, cf::GREEN),
+            11 => (cf::Kind::Top { n: count(0)?, bottom: true, percent: false }, cf::RED),
+            12 => {
+                let n = count(0)?;
+                if n > 100 {
+                    return Err(t!("1 ile 100 arasında olmalı", "Must be between 1 and 100").into());
+                }
+                (cf::Kind::Top { n, bottom: false, percent: true }, cf::GREEN)
+            }
+            13 => (cf::Kind::Avg { below: false }, cf::GREEN),
+            14 => (cf::Kind::Avg { below: true }, cf::RED),
+            20 => (cf::Kind::Bar(0x638EC6), cf::Fx::default()),
+            21 => (cf::Kind::Bar(0x63BE7B), cf::Fx::default()),
+            22 => (cf::Kind::Bar(0xFFB628), cf::Fx::default()),
+            25 => (cf::Kind::Scale(vec![0xF8696B, 0xFFEB84, 0x63BE7B]), cf::Fx::default()),
+            26 => (cf::Kind::Scale(vec![0x63BE7B, 0xFFEB84, 0xF8696B]), cf::Fx::default()),
+            27 => (cf::Kind::Scale(vec![0xFFFFFF, 0x63BE7B]), cf::Fx::default()),
+            _ => return Ok(()),
+        };
+        let area = self.sel();
+        self.cf_change(|rules| rules.insert(0, cf::Rule { areas: vec![area], kind, fx }));
+        Ok(())
+    }
 }

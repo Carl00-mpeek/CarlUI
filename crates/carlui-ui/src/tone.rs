@@ -51,8 +51,9 @@ pub fn is_night() -> bool {
     NIGHT.load(Ordering::Relaxed) && LITERAL.load(Ordering::Relaxed)
 }
 
-/// Rengin açıklığını ters çevirir (HSL); uçlar gözü yormasın diye yumuşatılır:
-/// beyaz → #1F1F1F, siyah → #E6E6E6.
+/// Rengin parlaklığını ters çevirir; renk tonu ve doygunluk kalır. Algılanan
+/// parlaklık (luma) çevrilir ki saf mavi yazı açık maviye, sarı zemin koyu
+/// sarıya dönsün. Uçlar gözü yormasın diye yumuşatılır: beyaz → #1F1F1F, siyah → #E6E6E6.
 pub fn night_color(c: u32) -> u32 {
     let (r, g, b) = split(c);
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
@@ -60,20 +61,38 @@ pub fn night_color(c: u32) -> u32 {
     let min = r.min(g).min(b);
     let l = (max + min) / 2.0;
     let d = max - min;
-    let (h, s) = if d < 1e-6 {
-        (0.0, 0.0)
+    let q8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if d < 1e-6 {
+        let l = 0.12 + (1.0 - l) * 0.78;
+        return join(q8(l), q8(l), q8(l));
+    }
+    let h = if max == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / d + 2.0
     } else {
-        let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-        let h = if max == r {
-            (g - b) / d + if g < b { 6.0 } else { 0.0 }
-        } else if max == g {
-            (b - r) / d + 2.0
+        (r - g) / d + 4.0
+    } / 6.0;
+    let luma = |(r, g, b): (f32, f32, f32)| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let want = 0.12 + (1.0 - luma((r, g, b))) * 0.78;
+    // Renk yoğunluğu (chroma) korunur: açık pastel bir zemin koyulunca
+    // bağıran bir renge değil, yine sakin bir tona döner.
+    let at = |l: f32| hsl(h, (d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6)).min(1.0), l);
+    // Luma, HSL açıklığıyla birlikte artar; istenen lumayı veren açıklığı ara.
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..18 {
+        let mid = (lo + hi) / 2.0;
+        if luma(at(mid)) < want {
+            lo = mid;
         } else {
-            (r - g) / d + 4.0
-        };
-        (h / 6.0, s)
-    };
-    let l = 0.12 + (1.0 - l) * 0.78;
+            hi = mid;
+        }
+    }
+    let (r, g, b) = at((lo + hi) / 2.0);
+    join(q8(r), q8(g), q8(b))
+}
+
+fn hsl(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
     let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
     let p = 2.0 * l - q;
     let hue = |mut t: f32| {
@@ -93,9 +112,7 @@ pub fn night_color(c: u32) -> u32 {
             p
         }
     };
-    let (r, g, b) = if s == 0.0 { (l, l, l) } else { (hue(h + 1.0 / 3.0), hue(h), hue(h - 1.0 / 3.0)) };
-    let q8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    join(q8(r), q8(g), q8(b))
+    (hue(h + 1.0 / 3.0), hue(h), hue(h - 1.0 / 3.0))
 }
 
 /// `yes` ise `literal`: vurgu zemini üstündeki yazı beyaz kalır.

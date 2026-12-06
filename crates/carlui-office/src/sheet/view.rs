@@ -44,6 +44,8 @@ pub struct SheetView {
     /// Sayfa adına göre dondurma / süzgeç.
     pub(super) panes: HashMap<String, super::tools::Pane>,
     pub(super) find: Option<super::tools::Find>,
+    /// Değer isteyen panel (ör. koşullu biçim eşiği).
+    pub(super) ask: Option<super::ask::Ask>,
     /// Adı değiştirilen sekme.
     pub(super) rename: Option<(usize, Field)>,
     pub(super) book: Book,
@@ -74,7 +76,7 @@ pub(super) fn cursor() -> (i32, i32) {
 
 impl SheetView {
     pub fn new(book: Book) -> Self {
-        SheetView { clip: None, panes: HashMap::new(), find: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None }
+        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None }
     }
 
     /// Seçim (sol üst, sağ alt).
@@ -403,7 +405,8 @@ impl View for SheetView {
         let filtered = self.pane().is_some_and(|p| p.filter.is_some());
         x += ui::tool(p, x, y, '\u{E71C}', Act::View(Cmd::Tool(tools::FILTER)), filtered);
         x += ui::tool(p, x, y, '\u{E840}', Act::View(Cmd::Tool(tools::FREEZE)), self.frozen() != (0, 0));
-        let _ = ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
+        x += ui::tool(p, x, y, '\u{E81E}', Act::View(Cmd::Tool(tools::CF)), !self.book.sheets[self.sh].cf.is_empty());
+        let _ =ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
     }
 
     fn paint(&mut self, p: &mut Painter<Act>, area: R) {
@@ -490,6 +493,9 @@ impl View for SheetView {
     fn key(&mut self, vk: u16, k: &Keys) -> bool {
         if self.rename.is_some() {
             return self.rename_key(vk, k);
+        }
+        if self.edit.is_none() && self.ask.is_some() {
+            return self.ask_key(vk, k);
         }
         if self.edit.is_none() && self.find.as_ref().is_some_and(|f| f.active) {
             return self.find_key(vk, k);
@@ -580,6 +586,9 @@ impl View for SheetView {
     fn char(&mut self, ch: char) -> bool {
         if let Some((_, f)) = self.rename.as_mut() {
             f.insert(&ch.to_string());
+            return true;
+        }
+        if self.edit.is_none() && self.ask_char(ch) {
             return true;
         }
         if self.edit.is_none() && self.find_char(ch) {
@@ -724,6 +733,9 @@ impl View for SheetView {
 impl SheetView {
     pub(super) fn press(&mut self, m: Mouse, pt: (f32, f32), k: &Keys) {
         self.finish_rename();
+        if self.ask_press(pt, k.shift) {
+            return;
+        }
         if self.find_press(pt, k.shift) {
             return;
         }

@@ -3,7 +3,8 @@
 //! sekmeleri" sorununu çözüyor. Konum hesabı (`Geo`) her çizimde yenilenir ve
 //! fare isabeti de aynı hesabı kullanır; böylece çizim ile tıklama hep uyuşur.
 
-use super::{formula, view::SheetView, Val};
+use super::{cf, formula, view::SheetView, Val};
+use std::collections::HashMap;
 use crate::{
     app::{self, Act, Cmd},
     tl, ui,
@@ -175,6 +176,7 @@ impl SheetView {
             self.paint_headers(p, &g);
             self.paint_editor(p);
             self.paint_find(p, &g);
+            self.paint_ask(p, &g);
         });
         self.paint_tabs(p, &g);
     }
@@ -207,12 +209,29 @@ impl SheetView {
     fn paint_cells(&self, p: &mut Painter<Act>, g: &Geo) {
         let sheet = &self.book.sheets[self.sh];
         let size = self.font();
-        // Dolgular.
+        // Koşullu biçimlendirmenin görünen hücrelere etkisi.
+        let mut effs: HashMap<(u32, u32), cf::Eff> = HashMap::new();
+        if !sheet.cf.is_empty() {
+            let stats = cf::prepare(&self.book, self.sh);
+            for (r, _, _) in &g.rows {
+                for (c, _, _) in &g.cols {
+                    let e = cf::effect(&self.book, self.sh, &stats, *r, *c);
+                    if e != cf::Eff::default() {
+                        effs.insert((*r, *c), e);
+                    }
+                }
+            }
+        }
+        // Dolgular ve veri çubukları.
         for (r, y, h) in &g.rows {
             for (c, x, w) in &g.cols {
                 if let Some(cell) = sheet.get(*r, *c) {
-                    if let Some(f) = self.book.look(cell.s).fill {
+                    let e = effs.get(&(*r, *c));
+                    if let Some(f) = e.and_then(|e| e.fill).or(self.book.look(cell.s).fill) {
                         p.fill(R::new(*x, *y, *w, *h), f, 1.0);
+                    }
+                    if let Some((t, col)) = e.and_then(|e| e.bar) {
+                        p.fill(R::new(x + 2.0, y + 3.0, (w - 5.0) * t, h - 7.0), col, 0.55);
                     }
                 }
             }
@@ -231,7 +250,11 @@ impl SheetView {
                 if cell.v == Val::Empty {
                     continue;
                 }
-                let look = self.book.look(cell.s);
+                let mut look = self.book.look(cell.s);
+                if let Some(e) = effs.get(&(*r, *c)) {
+                    look.color = e.color.or(look.color);
+                    look.bold |= e.bold;
+                }
                 let mut s = self.book.display(self.sh, *r, *c);
                 if s.is_empty() {
                     continue;
@@ -322,9 +345,19 @@ impl SheetView {
     /// Seçimin içindeki etkin hücre beyaz görünür: dolgusu ve yazısı yeniden.
     fn redraw_one(&self, p: &mut Painter<Act>, cr: R) {
         let Some(cell) = self.book.sheets[self.sh].get(self.act.0, self.act.1) else { return };
-        let look = self.book.look(cell.s);
-        if let Some(f) = look.fill {
+        let mut look = self.book.look(cell.s);
+        let e = if self.book.sheets[self.sh].cf.is_empty() {
+            cf::Eff::default()
+        } else {
+            cf::effect(&self.book, self.sh, &cf::prepare(&self.book, self.sh), self.act.0, self.act.1)
+        };
+        look.color = e.color.or(look.color);
+        look.bold |= e.bold;
+        if let Some(f) = e.fill.or(look.fill) {
             p.fill(R::new(cr.x, cr.y, cr.w - 1.0, cr.h - 1.0), f, 1.0);
+        }
+        if let Some((t, col)) = e.bar {
+            p.fill(R::new(cr.x + 2.0, cr.y + 3.0, (cr.w - 5.0) * t, cr.h - 7.0), col, 0.55);
         }
         let s = self.book.display(self.sh, self.act.0, self.act.1);
         let align = match (look.align, &cell.v) {

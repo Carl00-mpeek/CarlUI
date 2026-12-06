@@ -27,6 +27,9 @@ pub const SORT: u8 = 2;
 pub const FILTER: u8 = 3;
 pub const FREEZE: u8 = 4;
 pub const FIND: u8 = 5;
+pub const CF: u8 = 6;
+pub const ASK_OK: u8 = 30;
+pub const ASK_CANCEL: u8 = 31;
 const NEXT: u8 = 20;
 const REPLACE: u8 = 21;
 const REPLACE_ALL: u8 = 22;
@@ -93,7 +96,7 @@ impl SheetView {
     }
 
     pub(super) fn tool(&mut self, id: u8) {
-        if id != NEXT && id != REPLACE && id != REPLACE_ALL && id != CLOSE {
+        if id != NEXT && id != REPLACE && id != REPLACE_ALL && id != CLOSE && id != ASK_OK && id != ASK_CANCEL {
             self.commit();
         }
         match id {
@@ -106,6 +109,9 @@ impl SheetView {
             REPLACE => self.replace_one(),
             REPLACE_ALL => self.replace_all(),
             CLOSE => self.find = None,
+            CF => self.cf_menu(),
+            ASK_OK => self.ask_ok(),
+            ASK_CANCEL => self.ask = None,
             _ => {}
         }
     }

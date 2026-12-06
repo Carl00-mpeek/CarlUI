@@ -3,6 +3,8 @@
 //! biçimleri ayrı modüllerde: `xlsx` (yerinde yamalayarak kaydeder), `xls`
 //! (yalnızca okuma; xlsx olarak kaydedilir), `csv`.
 
+mod ask;
+pub mod cf;
 pub mod csv;
 pub mod formula;
 pub mod grid;
@@ -57,6 +59,10 @@ pub struct Sheet {
     pub part: String,
     /// Değişen hücreler (kaydederken yeniden yazılır).
     pub dirty: HashSet<(u32, u32)>,
+    /// Koşullu biçimlendirme kuralları (öncelik sırasıyla).
+    pub cf: Vec<cf::Rule>,
+    /// Kurallar değişti: kaydederken `<conditionalFormatting>` yeniden yazılır.
+    pub cf_dirty: bool,
 }
 
 impl Sheet {
@@ -585,6 +591,10 @@ impl Book {
         } else {
             s.col_w = std::mem::take(&mut s.col_w).into_iter().filter_map(|(k, v)| moved(k).map(|k| (k, v))).collect();
             s.cols_dirty = true;
+        }
+        if !s.cf.is_empty() {
+            cf::shift(&mut s.cf, rows, at, n);
+            s.cf_dirty = true;
         }
         // Formüller: bu sayfadaki sayfasız başvurular ve her sayfadan bu sayfaya adla verilenler.
         for (i, sheet) in self.sheets.iter_mut().enumerate() {
