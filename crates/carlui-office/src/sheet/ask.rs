@@ -23,6 +23,8 @@ const INK: u32 = 0x1F1F1F;
 pub enum AskFor {
     /// Koşullu biçimlendirme menüsündeki kural.
     Cf(usize),
+    /// Grafik başlığı.
+    ChartTitle(usize),
 }
 
 pub struct Ask {
@@ -64,6 +66,7 @@ impl SheetView {
     fn ask_done(&mut self, what: AskFor, vals: &[String]) -> Result<(), String> {
         match what {
             AskFor::Cf(id) => self.cf_apply(id, vals),
+            AskFor::ChartTitle(i) => self.chart_title(i, vals),
         }
     }
 

@@ -336,6 +336,7 @@ impl Book {
         }
         let undo = Undo { sheet: i, cells: Vec::new(), sheets: Some(Box::new(self.sheets.clone())) };
         let old = std::mem::replace(&mut self.sheets[i].name, name.to_string());
+        super::chart::rename(&mut self.sheets, &old, name);
         self.rewrite_formulas(|f| formula::rename_refs(f, &old, Some(name)));
         self.recalc();
         Ok(undo)

@@ -28,6 +28,7 @@ pub const FILTER: u8 = 3;
 pub const FREEZE: u8 = 4;
 pub const FIND: u8 = 5;
 pub const CF: u8 = 6;
+pub const CHART: u8 = 7;
 pub const ASK_OK: u8 = 30;
 pub const ASK_CANCEL: u8 = 31;
 const NEXT: u8 = 20;
@@ -110,6 +111,7 @@ impl SheetView {
             REPLACE_ALL => self.replace_all(),
             CLOSE => self.find = None,
             CF => self.cf_menu(),
+            CHART => self.chart_menu(),
             ASK_OK => self.ask_ok(),
             ASK_CANCEL => self.ask = None,
             _ => {}

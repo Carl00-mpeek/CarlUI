@@ -375,6 +375,37 @@ impl<A: Clone> Painter<'_, A> {
         }
     }
 
+    /// Çokgen / çoklu çizgi: `fill` (renk, saydamlık), `stroke` (renk, saydamlık, kalınlık).
+    pub fn poly(&self, pts: &[(f32, f32)], closed: bool, fill: Option<(u32, f32)>, stroke: Option<(u32, f32, f32)>) {
+        if pts.len() < 2 {
+            return;
+        }
+        unsafe {
+            let Ok(factory) = self.rt.GetFactory() else { return };
+            let Ok(geo) = factory.CreatePathGeometry() else { return };
+            let Ok(sink) = geo.Open() else { return };
+            let p = |(x, y): (f32, f32)| D2D_POINT_2F { x, y };
+            sink.BeginFigure(p(pts[0]), if fill.is_some() { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+            for q in &pts[1..] {
+                sink.AddLine(p(*q));
+            }
+            sink.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+            if sink.Close().is_err() {
+                return;
+            }
+            if let Some((c, a)) = fill {
+                if let Some(b) = self.brush(c, a) {
+                    self.rt.FillGeometry(&geo, &b, None);
+                }
+            }
+            if let Some((c, a, w)) = stroke {
+                if let Some(b) = self.brush(c, a) {
+                    self.rt.DrawGeometry(&geo, &b, w, None);
+                }
+            }
+        }
+    }
+
     /// Yatay doluluk çubuğu (0..1).
     pub fn bar(&self, r: R, frac: f32, color: u32) {
         self.round(r, r.h / 2.0, 0xFFFFFF, 0.08);

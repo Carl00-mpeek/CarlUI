@@ -36,6 +36,8 @@ pub(super) enum Drag {
     Field,
     /// Doldurma tutamacı sürükleniyor; `to` farenin üstündeki hücre.
     Fill { to: (u32, u32) },
+    /// Grafik taşınıyor ya da boyutlanıyor.
+    Chart { i: usize, edges: u8, pt0: (f32, f32), from0: super::chart::Anchor, to0: super::chart::Anchor },
 }
 
 pub struct SheetView {
@@ -64,6 +66,10 @@ pub struct SheetView {
     pub(super) dirty: bool,
     pub(super) drag: Drag,
     pub(super) rt: Option<ID2D1RenderTarget>,
+    /// Seçili grafik (sayfa, sıra).
+    pub(super) chart: Option<(usize, usize)>,
+    /// Sürüklenen grafiğin önceki hâli.
+    pub(super) chart_undo: Option<Undo>,
 }
 
 pub(super) fn cursor() -> (i32, i32) {
@@ -76,7 +82,7 @@ pub(super) fn cursor() -> (i32, i32) {
 
 impl SheetView {
     pub fn new(book: Book) -> Self {
-        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None }
+        SheetView { clip: None, panes: HashMap::new(), find: None, ask: None, rename: None, book, sh: 0, act: (0, 0), end: (0, 0), top: 0, left: 0, zoom: 1.0, edit: None, geo: Default::default(), undo: Vec::new(), redo: Vec::new(), dirty: false, drag: Drag::None, rt: None, chart: None, chart_undo: None }
     }
 
     /// Seçim (sol üst, sağ alt).
@@ -406,6 +412,7 @@ impl View for SheetView {
         x += ui::tool(p, x, y, '\u{E71C}', Act::View(Cmd::Tool(tools::FILTER)), filtered);
         x += ui::tool(p, x, y, '\u{E840}', Act::View(Cmd::Tool(tools::FREEZE)), self.frozen() != (0, 0));
         x += ui::tool(p, x, y, '\u{E81E}', Act::View(Cmd::Tool(tools::CF)), !self.book.sheets[self.sh].cf.is_empty());
+        x += ui::tool(p, x, y, '\u{E9D2}', Act::View(Cmd::Tool(tools::CHART)), self.chart.is_some_and(|(s, _)| s == self.sh));
         let _ =ui::tool(p, x, y, '\u{E721}', Act::View(Cmd::Tool(tools::FIND)), self.find.is_some());
     }
 
@@ -527,6 +534,9 @@ impl View for SheetView {
             }
             return true;
         }
+        if self.chart_key(vk) {
+            return true;
+        }
         let a = self.act;
         let from = if k.shift { self.end } else { self.act };
         match vk {
@@ -641,9 +651,13 @@ impl View for SheetView {
                         e.field.click(rt, self.geo.bar, 13.0, pt.0, true);
                     }
                 }
+                Drag::Chart { i, edges, pt0, from0, to0 } => self.chart_drag(i, edges, pt0, from0, to0, pt),
                 Drag::None => {}
             },
             Mouse::Up => {
+                if matches!(self.drag, Drag::Chart { .. }) {
+                    self.chart_drop();
+                }
                 if let Drag::Fill { to } = self.drag {
                     if let Some(plan) = self.fill_plan(to) {
                         self.fill_to(plan);
@@ -652,6 +666,9 @@ impl View for SheetView {
                 self.drag = Drag::None;
             }
             Mouse::Right => {
+                if self.chart_right(pt) {
+                    return;
+                }
                 let (a, b) = self.sel();
                 match self.spot(pt) {
                     grid::Spot::Cell(r, c) if r < a.0 || r > b.0 || c < a.1 || c > b.1 => {
@@ -737,6 +754,9 @@ impl SheetView {
             return;
         }
         if self.find_press(pt, k.shift) {
+            return;
+        }
+        if self.chart_press(m == Mouse::Double, pt) {
             return;
         }
         // Doldurma tutamacı (formül yazarken değil).

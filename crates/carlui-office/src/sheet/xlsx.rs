@@ -271,6 +271,7 @@ pub fn load(bytes: &[u8]) -> Result<Book, String> {
             sh.part = part.clone();
             if let Some(src) = z.read_str(part) {
                 load_sheet(&src, &sst, &mut sh, &dxfs);
+                sh.charts = super::chart::load(&z, part, &src);
             }
             book.sheets.push(sh);
         }
@@ -736,6 +737,11 @@ pub fn save(book: &mut Book) -> Result<Vec<u8>, String> {
         }
         any = true;
         z.set(&sh.part, patch_sheet(&src, sh, &dxf_ids[i])?.into_bytes());
+    }
+    for i in 0..book.sheets.len() {
+        if book.sheets[i].charts_dirty {
+            super::chart::save_sheet(&mut z, book, i)?;
+        }
     }
     if any {
         remove_calc_chain(&mut z, &wb_part);

@@ -5,6 +5,7 @@
 
 mod ask;
 pub mod cf;
+pub mod chart;
 pub mod csv;
 pub mod formula;
 pub mod grid;
@@ -63,6 +64,10 @@ pub struct Sheet {
     pub cf: Vec<cf::Rule>,
     /// Kurallar değişti: kaydederken `<conditionalFormatting>` yeniden yazılır.
     pub cf_dirty: bool,
+    /// Grafikler (hücrelere bağlı).
+    pub charts: Vec<chart::Chart>,
+    /// Grafikler değişti: kaydederken çizim yeniden yazılır.
+    pub charts_dirty: bool,
 }
 
 impl Sheet {
@@ -481,6 +486,13 @@ impl Book {
     pub fn restore(&mut self, u: Undo) -> Undo {
         if let Some(sheets) = u.sheets {
             let back = std::mem::replace(&mut self.sheets, *sheets);
+            // Anlık görüntüdeki eski bayraklar kaybolmasın: her şey yeniden yazılır.
+            for s in self.sheets.iter_mut() {
+                s.cf_dirty = true;
+                s.charts_dirty = true;
+                s.cols_dirty = true;
+                s.dirty.insert((0, 0));
+            }
             self.recalc();
             return Undo { sheet: u.sheet, cells: u.cells, sheets: Some(Box::new(back)) };
         }
@@ -596,6 +608,7 @@ impl Book {
             cf::shift(&mut s.cf, rows, at, n);
             s.cf_dirty = true;
         }
+        chart::shift(&mut self.sheets, sh, rows, at, n);
         // Formüller: bu sayfadaki sayfasız başvurular ve her sayfadan bu sayfaya adla verilenler.
         for (i, sheet) in self.sheets.iter_mut().enumerate() {
             let here = i == sh;

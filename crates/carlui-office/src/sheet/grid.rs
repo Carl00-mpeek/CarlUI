@@ -163,6 +163,7 @@ impl SheetView {
             self.paint_cells(p, &g);
             self.paint_filter_buttons(p, &g);
             self.paint_selection(p, &g);
+            self.paint_charts(p);
             // Donmuş bölmenin sınırı.
             if g.split.0 > 0.0 {
                 p.fill(R::new(g.split.0 - 1.0, g.grid.y, 1.5, g.grid.h), 0x8A8A8A, 1.0);
