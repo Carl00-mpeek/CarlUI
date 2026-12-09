@@ -66,6 +66,30 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
             on,
             Act::ArchivesDefault,
         );
+        f.toggle_sub(
+            p,
+            t!("Aç/Kaydet kutularında Carl ile seç", "Pick with Carl in Open/Save dialogs"),
+            t!(
+                "Herhangi bir uygulamada Aç ya da Kaydet kutusu açılınca sol altta bir düğme çıkar. Dosyayı Carl Dosyalar'da seçince kutuya yazılır ve onaylanır.",
+                "When any app shows an Open or Save dialog, a button appears at its bottom left. Pick the file in Carl Files and it is filled into the dialog and confirmed."
+            ),
+            "",
+            None,
+            c.dialog_button,
+            |c| c.tools.dialog_button ^= true,
+        );
+        f.toggle_sub(
+            p,
+            t!("Aç/Kaydet yerine doğrudan Carl Dosyalar", "Carl Files instead of Open/Save dialogs"),
+            t!(
+                "Bir uygulama Aç ya da Kaydet kutusu açınca kutu yerine doğrudan Carl Dosyalar gelir. Vazgeçerseniz kutu da kapanır; \"Windows kutusu\" ile kutuya dönebilirsiniz.",
+                "When an app shows an Open or Save dialog, Carl Files opens instead. Cancelling closes the dialog too; \"Windows dialog\" brings the dialog back."
+            ),
+            "",
+            None,
+            c.dialog_direct,
+            |c| c.tools.dialog_direct ^= true,
+        );
     }
     f.toggle_sub(
         p,

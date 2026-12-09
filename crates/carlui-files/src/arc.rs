@@ -718,6 +718,16 @@ pub fn unpack(file: &Path, prog: &Progress) -> Result<(PathBuf, Report), Report>
     }
 }
 
+/// Dışarı sürükleme için benzersiz, boş bir geçici klasör. Zip içindeki öğeler
+/// diskte olmadığından, masaüstüne/Gezgin'e sürüklemeden önce buraya çıkarılır.
+/// `sweep` bir günden eski olanları temizler.
+pub fn drag_stage() -> PathBuf {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let dir = std::env::temp_dir().join("CarlUI-files").join(format!("surukle-{:x}-{nanos:x}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 /// Eski geçici çıkarmaları temizler (bir günden eski olanlar).
 pub fn sweep() {
     let base = std::env::temp_dir().join("CarlUI-files");

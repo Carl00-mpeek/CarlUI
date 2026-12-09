@@ -69,6 +69,12 @@ impl Supervisor {
 
     /// `run_module` gibi, süreci verilen argümanlarla başlatır.
     pub fn run_module_with(&self, name: &'static str, exe: &'static str, args: &'static [&'static str]) {
+        self.run_module_after(Duration::ZERO, name, exe, args);
+    }
+
+    /// `run_module_with` gibi, ama modülü `delay` sonra başlatır. Açılışta ekranda
+    /// görünmeyen modüller bekler; Windows ve dock o sırada işlemciyi paylaşmaz.
+    pub fn run_module_after(&self, delay: Duration, name: &'static str, exe: &'static str, args: &'static [&'static str]) {
         let path = paths::sibling_exe(exe);
         let job = self.job;
         let shutting = self.shutting_down.clone();
@@ -77,6 +83,13 @@ impl Supervisor {
         std::thread::Builder::new()
             .name(format!("mod-{name}"))
             .spawn(move || {
+                let start = Instant::now() + delay;
+                while Instant::now() < start {
+                    if shutting.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
                 let mut crashes: VecDeque<Instant> = VecDeque::new();
                 let mut noted: Option<Instant> = None;
                 while !shutting.load(Ordering::SeqCst) {

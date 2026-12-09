@@ -4,7 +4,8 @@
 //! içine klasör gibi girilir; rar, 7z, tar, iso… açılıp salt okunur gezilir.
 //! Üstteki arama kutusu bu klasörde ya da tüm disklerde ada göre arar.
 //!
-//! Komut satırı: `carlui-files [sol yol] [sağ yol]`.
+//! Komut satırı: `carlui-files [sol yol] [sağ yol]`; `carlui-files --pick <kutu>`
+//! bir Aç/Kaydet kutusu için seçici kipte açılır (seçilen yol kutuya yazılır).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -36,9 +37,18 @@ fn main() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
     }
-    let args: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).collect();
+    let mut args: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(std::path::PathBuf::from).collect();
+    // `--pick <kutu>`: başka bir uygulamanın Aç/Kaydet kutusu için seçici kip.
+    let pick = match args.first().and_then(|a| a.to_str()) {
+        Some("--pick") => {
+            let h = args.get(1).and_then(|a| a.to_str()).and_then(|s| s.parse::<isize>().ok()).filter(|h| *h != 0);
+            args.drain(..args.len().min(2));
+            h
+        }
+        _ => None,
+    };
     std::thread::spawn(arc::sweep);
-    if let Err(e) = ui::run(args) {
+    if let Err(e) = ui::run(args, pick) {
         error!("files: {e}");
     }
 }

@@ -33,7 +33,7 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     top(ui, p, w);
     let y0 = 8.0 + 34.0 + GAP;
     // Alt çubuk yalnız bir iş (kopyalama, silme…) sürerken görünür.
-    let bottom = if ui.job.is_some() { h - PAD - BAR - GAP } else { h - PAD };
+    let bottom = if ui.job.is_some() || ui.pick.is_some() { h - PAD - BAR - GAP } else { h - PAD };
     let ph = (bottom - y0).max(120.0);
     let side_w = if w < 760.0 { 0.0 } else { side_width(ui.side_w, w) };
     if side_w > 0.0 {
@@ -566,6 +566,23 @@ fn bottom_bar(ui: &mut Ui, p: &mut P, r: R) {
         p.text(&pct, R::new(bx + bw + 8.0, r.y, 48.0, r.h), 12.0, false, TEXT, 0.8, Align::Left);
         p.text(&cur, R::new(bx + bw + 58.0, r.y, r.right() - (bx + bw + 58.0) - 110.0, r.h), 12.0, false, TEXT, 0.55, Align::Left);
         p.button(R::new(r.right() - 100.0, r.y + 4.0, 94.0, r.h - 8.0), Some('\u{E711}'), t!("İptal", "Cancel"), A::Cancel, !j.prog.cancelled(), true);
+    } else if ui.pick.is_some() {
+        // Seçici kip: Aç/Kaydet kutusu için dosya ya da klasör seçilir.
+        p.card(r);
+        let bw = [94.0, 156.0, 98.0, 140.0];
+        let right = r.right() - 6.0 - bw.iter().sum::<f32>() - 18.0;
+        p.glyph('\u{E8B7}', R::new(r.x + 10.0, r.y, 20.0, r.h), 14.0, p.accent, 1.0);
+        let hint = t!("Dosyaya çift tıklayın. Ctrl+Enter bu klasörü verir.", "Double-click a file. Ctrl+Enter uses this folder.");
+        p.text(hint, R::new(r.x + 36.0, r.y, (right - r.x - 40.0).max(0.0), r.h), 12.5, false, TEXT, 0.75, Align::Left);
+        let mut x = r.right() - 6.0 - bw[2];
+        p.button(R::new(x, r.y + 4.0, bw[2], r.h - 8.0), Some('\u{E711}'), t!("Vazgeç", "Cancel"), A::PickCancel, true, false);
+        x -= bw[1] + 6.0;
+        p.button(R::new(x, r.y + 4.0, bw[1], r.h - 8.0), Some('\u{E8B7}'), t!("Bu klasörü kullan", "Use this folder"), A::PickDir, ui.panels[ui.side].loc.dir().is_some(), false);
+        x -= bw[0] + 6.0;
+        let any = ui.panels[ui.side].selected().any(|e| !e.dir);
+        p.button(R::new(x, r.y + 4.0, bw[0], r.h - 8.0), Some('\u{E73E}'), t!("Seç", "Pick"), A::PickSel, any, false);
+        x -= bw[3] + 6.0;
+        p.button(R::new(x, r.y + 4.0, bw[3], r.h - 8.0), Some('\u{E737}'), t!("Windows kutusu", "Windows dialog"), A::PickNative, true, false);
     }
 }
 
@@ -586,7 +603,7 @@ fn toast(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     let Some((lines, _, bad)) = &ui.toast else { return };
     let tw = lines.iter().enumerate().map(|(i, l)| p.fonts.width(l, 13.0, i == 0)).fold(0.0f32, f32::max).min(w * 0.6) + 32.0;
     let th = lines.len() as f32 * 20.0 + 16.0;
-    let foot = if ui.job.is_some() { BAR + GAP } else { 0.0 };
+    let foot = if ui.job.is_some() || ui.pick.is_some() { BAR + GAP } else { 0.0 };
     let r = R::new(w - PAD - tw, h - PAD - foot - 8.0 - th, tw, th);
     p.round(r, 8.0, 0x1C1C22, 0.96);
     p.outline(r, 8.0, if *bad { RED } else { p.accent }, 0.7);

@@ -4,7 +4,7 @@ members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/ca
     "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files"]
 
 [workspace.package]
-version = "1.5.8"
+version = "1.5.9"
 edition = "2021"
 license = "MIT"
 authors = ["Demhat Dayan <maildemhat@gmail.com>"]

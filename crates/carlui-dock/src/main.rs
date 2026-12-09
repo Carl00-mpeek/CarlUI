@@ -599,6 +599,7 @@ fn first_run_import(cfg: &mut Config) {
 fn main() -> Result<()> {
     let sandboxed = sandbox::on();
     log::init(if sandboxed { "dock-sandbox" } else { "dock" });
+    let began = std::time::Instant::now();
     unsafe {
         let child = if sandboxed { None } else { screens::child() };
         let _mutex = CreateMutexW(None, true, &screens::mutex_name())?;
@@ -653,7 +654,6 @@ fn main() -> Result<()> {
         if child.is_none() && !sandboxed {
             start_guard::start();
         }
-        let radial = if child.is_none() && !sandboxed { radial::Radial::new(&gfx, &dock.theme).map_err(|e| carlui_core::warn!("çark dock kurulamadı: {e}")).ok() } else { None };
 
         let inbox: Arc<Mutex<VecDeque<Event>>> = Arc::default();
         let inbox_bus = inbox.clone();
@@ -685,7 +685,7 @@ fn main() -> Result<()> {
                 hwnd,
                 dock,
                 popup,
-                radial,
+                radial: None,
                 tracker,
                 input: None,
                 bus,
@@ -704,10 +704,18 @@ fn main() -> Result<()> {
         with_app(|a| {
             a.start_input();
             a.arm_autohide(1500);
+        });
+        // Dock önce görünür; canlı dock, pil sekmesi ve çark arkasından kurulur.
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        info!("dock göründü ({} ms)", began.elapsed().as_millis());
+        with_app(|a| {
+            if child.is_none() && !sandboxed {
+                a.radial = radial::Radial::new(&a.gfx, &a.dock.theme).map_err(|e| carlui_core::warn!("çark dock kurulamadı: {e}")).ok();
+            }
             a.rebuild_live();
             a.sync_battery();
         });
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        info!("dock hazır ({} ms)", began.elapsed().as_millis());
         screens::spawn(cfg.dock.other_screens);
         if sandbox::cycle() {
             SetTimer(hwnd, sandbox::TIMER_CYCLE, sandbox::CYCLE_MS, None);

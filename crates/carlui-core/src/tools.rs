@@ -101,6 +101,10 @@ pub struct ToolsConfig {
     pub expand_on: ExpandTrigger,
     /// Bu uygulamalarda (exe adı, ör. "cs2.exe", "WindowsTerminal") genişletici çalışmaz.
     pub expand_excluded: Vec<String>,
+    /// Aç/Kaydet kutularında "Carl ile seç" düğmesi gösterilsin.
+    pub dialog_button: bool,
+    /// Aç/Kaydet kutusu açılınca doğrudan Carl Dosyalar seçicisi gelsin (kutu arkada gizli bekler).
+    pub dialog_direct: bool,
 }
 
 impl Default for ToolsConfig {
@@ -123,6 +127,8 @@ impl Default for ToolsConfig {
             ],
             expand_on: ExpandTrigger::Immediate,
             expand_excluded: vec!["WindowsTerminal.exe".into(), "cmd.exe".into(), "powershell.exe".into()],
+            dialog_button: true,
+            dialog_direct: true,
         }
     }
 }

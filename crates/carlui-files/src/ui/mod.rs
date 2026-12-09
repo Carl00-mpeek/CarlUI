@@ -35,6 +35,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Ole::*},
         UI::{
+            HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{GetDoubleClickTime, ReleaseCapture},
             Shell::{Common::ITEMIDLIST, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, BHID_DataObject},
             WindowsAndMessaging::*,
@@ -80,6 +81,14 @@ pub enum A {
     ModalCancel,
     /// Sol menü ile liste arasındaki ayırıcı (sürüklenir).
     Splitter,
+    /// Seçici kip: bulunulan klasörü kutuya ver.
+    PickDir,
+    /// Seçici kip: seçili dosyaları kutuya ver.
+    PickSel,
+    /// Seçici kip: vazgeç (gizli kutu da iptal edilir).
+    PickCancel,
+    /// Seçici kip: Windows'un kendi kutusuna dön.
+    PickNative,
 }
 
 /// Aktarımın gideceği yer.
@@ -98,6 +107,8 @@ enum Op {
     Menu { side: usize, row: Option<usize> },
     /// Geri Dönüşüm Kutusu: seçilileri kalıcı sil.
     Purge(Vec<Entry>),
+    /// Zip'ten çıkarılanlar hazır: süren sürüklemeyi Windows'a devret.
+    DragOut,
 }
 
 /// İş bitince yapılacak.
@@ -107,6 +118,17 @@ enum After {
     Enter { side: usize, archive: PathBuf, root: PathBuf },
     /// Arşivden çıkarılan tek dosyayı aç.
     Launch(PathBuf),
+    /// Zip'ten dışarı sürüklenenler geçici klasöre çıkarıldı.
+    Staged(Staged),
+}
+
+/// Zip'ten dışarı sürüklenirken geçici klasöre çıkarılan öğeler. Aynı seçim
+/// yeniden sürüklenirse bir daha çıkarılmaz.
+struct Staged {
+    zip: PathBuf,
+    stamp: u64,
+    picks: Vec<String>,
+    made: Vec<PathBuf>,
 }
 
 enum Msg {
@@ -260,6 +282,9 @@ pub struct Ui {
     pub modal: Option<Modal>,
     pub toast: Option<(Vec<String>, Instant, bool)>,
     drag: Option<Drag>,
+    staged: Option<Staged>,
+    /// Çıkarma bitmeden masaüstüne bırakıldı: bitince oraya taşınır.
+    drop_desktop: bool,
     pub band: Option<Band>,
     pub drag_at: (f32, f32),
     last_click: Option<(usize, usize, Instant)>,
@@ -273,6 +298,8 @@ pub struct Ui {
     pub hover_thumb: Option<(PathBuf, u64, R)>,
     /// Farenin aynı küçük resimde beklemeye başladığı an.
     pub hover_since: Option<(PathBuf, Instant)>,
+    /// Seçici kip: seçilen yolun yazılacağı Aç/Kaydet kutusu.
+    pub pick: Option<isize>,
     /// Başlık çubuğunda gösterilen ad (son yazılan).
     shown: String,
     hwnd: HWND,
@@ -296,6 +323,18 @@ fn cursor() -> (i32, i32) {
         let _ = GetCursorPos(&mut pt);
     }
     (pt.x, pt.y)
+}
+
+fn desktop() -> Option<PathBuf> {
+    fsx::places().into_iter().find(|p| p.1 == '\u{E8FC}').map(|p| p.2)
+}
+
+/// Fare masaüstünün (simge alanının) üstünde mi.
+fn over_desktop() -> bool {
+    let (x, y) = cursor();
+    let mut b = [0u16; 32];
+    let n = unsafe { GetClassNameW(GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT), &mut b) };
+    matches!(String::from_utf16_lossy(&b[..n.max(0) as usize]).as_str(), "Progman" | "WorkerW")
 }
 
 fn item(id: usize, text: &str, g: char) -> Row {
@@ -484,6 +523,34 @@ impl Ui {
                     self.report(&title, &rep);
                 } else {
                     fsx::open(&p);
+                }
+                return;
+            }
+            After::Staged(st) => {
+                let to_desktop = std::mem::take(&mut self.drop_desktop);
+                let held = self.drag.as_ref().is_some_and(|d| d.moved);
+                if rep.cancelled || st.made.is_empty() {
+                    self.drag = None;
+                    self.report(&title, &rep);
+                    return;
+                }
+                let made = st.made.clone();
+                self.staged = Some(st);
+                if !rep.failed.is_empty() {
+                    self.report(&title, &rep);
+                }
+                if held {
+                    // Fare pencereye geri döndüyse yeniden çıkınca devredilir.
+                    if self.outside(self.drag_at) {
+                        self.later(Op::DragOut);
+                    }
+                } else if let (true, Some(to)) = (to_desktop, desktop()) {
+                    self.staged = None;
+                    let src = made[0].parent().map(Path::to_path_buf).unwrap_or_default();
+                    let items = made.into_iter().map(|p| Entry { name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), dir: p.is_dir(), path: p, ..Default::default() }).collect();
+                    self.later(Op::Transfer { items, src: Loc::Dir(src), ro: false, to: Target::Dir(to), mv: true });
+                } else if rep.failed.is_empty() {
+                    self.say(vec![t!("Dosyalar hazır; şimdi yeniden sürükleyip bırakın.", "Files are ready; drag them out again.").into()], false);
                 }
                 return;
             }
@@ -765,6 +832,8 @@ impl Ui {
             }
             // Kutudaki klasörün içi gezilmez (içinde değişiklik yapılabilirdi).
             Loc::Trash if e.dir => self.say(vec![t!("Klasörü açmak için önce geri yükleyin.", "Restore the folder first to open it.").into()], false),
+            // Seçici kip: dosya (arşiv de) kutuya verilir.
+            Loc::Dir(_) | Loc::Search(..) if !e.dir && self.pick.is_some() => self.pick_paths(vec![e.path]),
             _ => {
                 if e.dir {
                     self.navigate(side, Loc::Dir(e.path));
@@ -777,6 +846,46 @@ impl Ui {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------- seçici kip
+
+    /// Yolları Aç/Kaydet kutusuna yazar ve onaylar; başarılıysa pencere kapanır.
+    fn pick_paths(&mut self, paths: Vec<PathBuf>) {
+        let Some(dlg) = self.pick else { return };
+        let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+        if carlui_core::filedlg::deliver(HWND(dlg as _), &list) {
+            info!("seçici: {} öğe kutuya verildi", list.len());
+            self.pick = None;
+            // Kutu kapanmazsa onu pencere hâlâ öndeyken geri göster (sonra öne getirme izni kalmaz).
+            carlui_core::filedlg::finish(HWND(dlg as _), true);
+            unsafe {
+                let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        } else {
+            self.say(vec![t!("Seçim kutuya yazılamadı; kutu kapanmış ya da yanıt vermiyor olabilir.", "Couldn't fill the dialog; it may be closed or not responding.").into()], true);
+        }
+    }
+
+    /// Bulunulan klasörü kutuya verir (kutu o klasöre gider).
+    fn pick_dir(&mut self) {
+        match self.panels[self.side].loc.dir().map(Path::to_path_buf) {
+            Some(d) => self.pick_paths(vec![d]),
+            None => self.say(vec![t!("Burası bir klasör değil.", "This isn't a folder.").into()], false),
+        }
+    }
+
+    /// Seçili dosyaları kutuya verir; dosya seçili değilse imleçteki öğeyi açar
+    /// (klasörse içine girer).
+    fn pick_selected(&mut self) {
+        let p = &self.panels[self.side];
+        if matches!(p.loc, Loc::Dir(_) | Loc::Search(..)) {
+            let files: Vec<PathBuf> = p.selected().filter(|e| !e.dir).map(|e| e.path.clone()).collect();
+            if !files.is_empty() {
+                return self.pick_paths(files);
+            }
+        }
+        self.open_current(self.side);
     }
 
     fn unpack(&mut self, side: usize, file: PathBuf) {
@@ -1191,12 +1300,34 @@ impl Ui {
     fn drag_out(&mut self, hwnd: HWND) {
         let Some(d) = self.drag.as_ref() else { return };
         let src = &self.panels[d.side];
-        // Arşiv içindekiler diskte yok; yerinde kalır (panel içi sürükleme sürer).
-        if matches!(src.loc, Loc::Zip(..) | Loc::Drives | Loc::Trash) {
+        if matches!(src.loc, Loc::Drives | Loc::Trash) {
             return;
         }
-        let ro = src.read_only() && !matches!(src.loc, Loc::Search(..));
-        let paths: Vec<PathBuf> = src.selected().map(|e| e.path.clone()).collect();
+        let mut ro = src.read_only() && !matches!(src.loc, Loc::Search(..));
+        let mut paths: Vec<PathBuf> = src.selected().map(|e| e.path.clone()).collect();
+        // Zip içindekiler diskte yok: önce arka planda geçici klasöre çıkarılır,
+        // bitince (`After::Staged`) sürükleme buradan sürer.
+        if let Loc::Zip(f, base) = &src.loc {
+            let picks: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let stamp = dir_stamp(f);
+            match self.staged.as_ref().filter(|s| s.zip == *f && s.stamp == stamp && s.picks == picks && s.made.iter().all(|m| m.exists())) {
+                Some(s) => paths = s.made.clone(),
+                None => {
+                    // Fare her kıpırdadığında buraya gelinir; iş bir kez başlar.
+                    if self.job.is_none() && !picks.is_empty() {
+                        let (zip, base) = (f.clone(), base.clone());
+                        self.drop_desktop = false;
+                        self.start(t!("Çıkarılıyor", "Extracting").into(), move |prog| {
+                            let rep = arc::zip_extract(&zip, &picks, &base, &arc::drag_stage(), Clash::Overwrite, prog);
+                            let made = rep.made.clone();
+                            (rep, After::Staged(Staged { zip, stamp, picks, made }))
+                        });
+                    }
+                    return;
+                }
+            }
+            ro = true;
+        }
         self.drag = None;
         if paths.is_empty() {
             return;
@@ -1222,6 +1353,10 @@ impl Ui {
                 self.refresh(side);
             }
         }
+    }
+
+    fn outside(&self, at: (f32, f32)) -> bool {
+        at.0 < 0.0 || at.1 < 0.0 || at.0 >= self.win_w || at.1 >= self.win_h
     }
 
     /// Alt ile sürüklenen klasör: yan panelde açılacak yer.
@@ -1458,6 +1593,19 @@ impl View for Ui {
                 self.panels[s].filter.clear();
                 self.panels[s].refilter_keep(show_hidden());
             }
+            A::PickDir => self.pick_dir(),
+            A::PickSel => self.pick_selected(),
+            A::PickCancel => unsafe {
+                let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            },
+            A::PickNative => {
+                if let Some(d) = self.pick.take() {
+                    carlui_core::filedlg::reveal(HWND(d as _));
+                }
+                unsafe {
+                    let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
             A::Cancel => {
                 if let Some(j) = &self.job {
                     j.prog.cancel.store(true, Ordering::Relaxed);
@@ -1588,8 +1736,7 @@ impl View for Ui {
             }
         }
         // Pencerenin dışına çıktı: Windows sürükle-bırakına devret (masaüstü, Gezgin…).
-        let outside = at.0 < 0.0 || at.1 < 0.0 || at.0 >= self.win_w || at.1 >= self.win_h;
-        if outside && self.win_h > 0.0 && self.drag.as_ref().is_some_and(|d| d.moved) && !alt() {
+        if self.outside(at) && self.win_h > 0.0 && self.drag.as_ref().is_some_and(|d| d.moved) && !alt() {
             self.drag_out(ctx.hwnd);
             return;
         }
@@ -1668,6 +1815,11 @@ impl View for Ui {
             let items = src.picked();
             let mv = !view::ctrl();
             self.later(Op::Transfer { items, src: src.loc.clone(), ro: src.unpacked.is_some(), to: Target::Dir(dir), mv });
+            return;
+        }
+        // Zip'ten çıkarma sürerken masaüstüne bırakıldı: bitince oraya konur.
+        if self.job.is_some() && matches!(self.panels[d.side].loc, Loc::Zip(..)) && self.outside(at) {
+            self.drop_desktop = over_desktop();
             return;
         }
         let Some((side, row)) = target else { return };
@@ -1797,6 +1949,13 @@ impl View for Ui {
     }
 
     fn tick(&mut self, _ctx: &mut Ctx) {
+        // Kutu kapandıysa (uygulamada İptal) seçicinin işi kalmadı.
+        if self.pick.is_some_and(|d| !unsafe { IsWindow(HWND(d as _)).as_bool() }) {
+            self.pick = None;
+            unsafe {
+                let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
         let msgs = std::mem::take(&mut *self.mail.queue.lock().unwrap_or_else(|e| e.into_inner()));
         for m in msgs {
             self.receive(m);
@@ -1808,6 +1967,7 @@ impl View for Ui {
                 Op::Open { side, entry } => self.run_open(side, entry),
                 Op::Menu { side, row } => self.run_menu(side, row),
                 Op::Purge(items) => self.run_trash(items, true),
+                Op::DragOut => self.drag_out(self.hwnd),
             }
         }
         self.ticks = self.ticks.wrapping_add(1);
@@ -1862,6 +2022,8 @@ impl Ui {
             0x09 if self.split => {
                 self.side = 1 - self.side;
             }
+            0x0D if self.pick.is_some() && ctrl => self.pick_dir(),
+            0x0D if self.pick.is_some() => self.pick_selected(),
             0x0D => self.open_current(self.side),
             0x08 => {
                 let p = self.panel();
@@ -1934,7 +2096,7 @@ impl Ui {
     }
 }
 
-pub fn run(args: Vec<PathBuf>) -> Result<()> {
+pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
     let saved: Saved = std::fs::read(saved_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     HIDDEN.store(saved.hidden, Ordering::Relaxed);
     let start = |arg: Option<&PathBuf>, last: Option<PathBuf>, fallback: PathBuf| -> Loc {
@@ -1984,6 +2146,8 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         modal: None,
         toast: None,
         drag: None,
+        staged: None,
+        drop_desktop: false,
         band: None,
         drag_at: (0.0, 0.0),
         last_click: None,
@@ -1995,6 +2159,7 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
         icons: Icons::new()?,
         hover_thumb: None,
         hover_since: None,
+        pick,
         shown: String::new(),
         hwnd: HWND::default(),
         ticks: 0,
@@ -2003,7 +2168,18 @@ pub fn run(args: Vec<PathBuf>) -> Result<()> {
     if let Some(a) = archive {
         ui.pending = Some(Op::Open { side: 0, entry: Entry { name: a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), path: a, ..Default::default() } });
     }
-    let ui = view::run(ui, Opts { title: t!("Carl Dosyalar", "Carl Files").into(), w: 1240.0, h: 760.0, resizable: true, timer_ms: 500, class: "CarlFiles.Window", ..Default::default() })?;
+    // Seçici, kutunun bulunduğu yerin ortasında açılır.
+    let at = pick.and_then(|d| unsafe {
+        let d = HWND(d as _);
+        let mut r = RECT::default();
+        GetWindowRect(d, &mut r).ok()?;
+        let k = GetDpiForWindow(d).max(96) as f32 / 96.0;
+        Some(((r.left + r.right) / 2 - (620.0 * k) as i32, (r.top + r.bottom) / 2 - (380.0 * k) as i32))
+    });
+    let ui = view::run(ui, Opts { title: t!("Carl Dosyalar", "Carl Files").into(), w: 1240.0, h: 760.0, resizable: true, timer_ms: 500, class: "CarlFiles.Window", at, ..Default::default() })?;
+    if let Some(d) = pick {
+        carlui_core::filedlg::finish(HWND(d as _), ui.pick.is_none());
+    }
     for s in &ui.stops {
         s.store(true, Ordering::Relaxed);
     }

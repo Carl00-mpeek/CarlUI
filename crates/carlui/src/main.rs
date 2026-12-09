@@ -17,6 +17,7 @@ mod autostart;
 mod focus_log;
 mod click;
 mod corners;
+mod filedlg;
 mod fullscreen;
 mod hotkey;
 mod layouts;
@@ -542,6 +543,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     wallpaper::sync(&new.theme);
                     zones::sync(&new, h.fullscreen.active);
                     corners::sync(&new, h.fullscreen.active);
+                    filedlg::sync(new.tools.dialog_button, new.tools.dialog_direct);
                     h.cfg = new;
                 });
                 LRESULT(0)
@@ -673,12 +675,16 @@ fn run() -> Result<()> {
         if cfg.cursor.enabled {
             pointer::sync(&cfg.cursor);
         }
+        // Ekranda görünenler önce açılır. Windows yeni açıldıysa diğerleri bekler ki
+        // açılış sırasında işlemciyi dock ve Windows'la paylaşmasınlar.
+        let booting = windows::Win32::System::SystemInformation::GetTickCount64() < 3 * 60 * 1000;
+        let later = |secs: u64| Duration::from_secs(if booting { secs } else { 0 });
         sup.run_module("dock", "carlui-dock.exe");
         sup.run_module("tray", "carlui-tray.exe");
         sup.run_module("island", "carlui-island.exe");
-        sup.run_module("start", "carlui-start.exe");
-        sup.run_module("expand", "carlui-expand.exe");
-        sup.run_module_with("assist", "carlui-convert.exe", &["--assist-warm"]);
+        sup.run_module_after(later(2), "start", "carlui-start.exe", &[]);
+        sup.run_module_after(later(20), "expand", "carlui-expand.exe", &[]);
+        sup.run_module_after(later(30), "assist", "carlui-convert.exe", &["--assist-warm"]);
         std::thread::spawn(remove_old_replay);
 
         // Vurgu "duvar kâğıdından" ise rengi arka planda hesaplayıp ayara yazar.
@@ -731,6 +737,7 @@ fn run() -> Result<()> {
         with_host(|h| listen_mouse(h.hwnd, &h.cfg.cursor, false));
         with_host(|h| zones::sync(&h.cfg, h.fullscreen.active));
         with_host(|h| corners::sync(&h.cfg, h.fullscreen.active));
+        with_host(|h| filedlg::sync(h.cfg.tools.dialog_button, h.cfg.tools.dialog_direct));
         info!("hazır");
 
         let mut msg = MSG::default();
