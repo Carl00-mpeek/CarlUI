@@ -185,7 +185,17 @@ impl Viewer {
                 let a = alpha * if sel || hv { 1.0 } else { 0.78 };
                 unsafe { p.rt.DrawBitmap(&g.bmp, Some(&dst), a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&src)) };
             }
-            if is_video(&self.items[i]) {
+            if is_audio(&self.items[i]) {
+                // Şarkı işareti: kapak yoksa ortada, varsa köşede nota.
+                let has = self.thumbs.get(&self.items[i]).and_then(Slot::gpu).is_some();
+                if has {
+                    let b = R::new(r.x + 4.0, r.bottom() - 20.0, 16.0, 16.0);
+                    p.round(b, 8.0, 0x000000, 0.6 * alpha);
+                    p.glyph('\u{E8D6}', b, 8.0, TEXT, 0.95 * alpha);
+                } else {
+                    p.glyph('\u{E8D6}', r, 20.0, TEXT, 0.7 * alpha);
+                }
+            } else if is_video(&self.items[i]) {
                 // Video işareti: köşede küçük oynat simgesi.
                 let b = R::new(r.x + 4.0, r.bottom() - 20.0, 16.0, 16.0);
                 p.round(b, 8.0, 0x000000, 0.6 * alpha);

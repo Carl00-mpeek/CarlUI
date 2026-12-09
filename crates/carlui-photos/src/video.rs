@@ -9,7 +9,7 @@
 //! kaydırılır ve döndürülür.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicIsize, Ordering},
+    atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering},
     Arc, Once,
 };
 use windows::{
@@ -31,6 +31,7 @@ use windows::{
 #[derive(Default)]
 struct Flags {
     error: AtomicBool,
+    code: AtomicU32,
     ended: AtomicBool,
 }
 
@@ -45,6 +46,7 @@ impl IMFMediaEngineNotify_Impl for Notify_Impl {
         match event as i32 {
             x if x == MF_MEDIA_ENGINE_EVENT_ERROR.0 => {
                 carlui_core::warn!("photos: video hatası {:#x}", p2);
+                self.flags.code.store(p2, Ordering::Relaxed);
                 self.flags.error.store(true, Ordering::Relaxed);
             }
             x if x == MF_MEDIA_ENGINE_EVENT_ENDED.0 => self.flags.ended.store(true, Ordering::Relaxed),
@@ -138,6 +140,12 @@ impl Video {
 
     pub fn failed(&self) -> bool {
         self.flags.error.load(Ordering::Relaxed)
+    }
+
+    /// Hata, bilgisayarda ses çıkışı olmamasından mı (hoparlör ya da ses kartı yok)?
+    pub fn no_audio(&self) -> bool {
+        let c = self.flags.code.load(Ordering::Relaxed) as i32;
+        [MF_E_CANNOT_CREATE_SINK, MF_E_NO_AUDIO_PLAYBACK_DEVICE, MF_E_AUDIO_PLAYBACK_DEVICE_INVALIDATED].iter().any(|e| e.0 == c)
     }
 
     pub fn playing(&self) -> bool {

@@ -68,7 +68,7 @@ impl View for Viewer {
             || (self.appear.is_some() && self.fade() < 1.0)
             || self.full.values().chain(self.thumbs.values()).any(|s| matches!(s, Slot::Pending(_)))
             || self.shown_gpu().is_some_and(|g| !g.more.is_empty())
-            || self.video.as_ref().is_some_and(|v| v.playing() || self.vgpu.is_none() && !v.failed())
+            || self.video.as_ref().is_some_and(|v| v.playing() || self.vgpu.is_none() && !self.is_song() && !v.failed())
             || self.seek_drag
     }
 
@@ -114,22 +114,33 @@ impl View for Viewer {
             p.glyph('\u{E91B}', R::new(vp.x, cy - 90.0, vp.w, 60.0), 44.0, TEXT, 0.5);
             p.text(t!("Görüntülenecek fotoğraf yok", "No photo to show"), R::new(vp.x, cy - 20.0, vp.w, 28.0), 16.0, true, TEXT, 0.85, Align::Center);
             p.button(R::new(vp.x + vp.w / 2.0 - 80.0, cy + 22.0, 160.0, 34.0), Some('\u{E8E5}'), t!("Dosya aç", "Open file"), A::Open, true, false);
-        } else if self.failed() && self.shown_gpu().is_none() {
+        } else if self.failed() && !self.is_song() && self.shown_gpu().is_none() {
             let cy = vp.y + vp.h / 2.0;
             p.glyph('\u{E7BA}', R::new(vp.x, cy - 60.0, vp.w, 40.0), 32.0, TEXT, 0.6);
             p.text(t!("Bu dosya açılamadı", "Couldn't open this file"), R::new(vp.x, cy - 10.0, vp.w, 26.0), 15.0, true, TEXT, 0.85, Align::Center);
             p.text(t!("Biçim desteklenmiyor ya da dosya bozuk olabilir.", "The format may be unsupported or the file damaged."), R::new(vp.x, cy + 16.0, vp.w, 22.0), 12.5, false, TEXT, 0.55, Align::Center);
+        } else if self.is_song() && self.shown_gpu().is_none() && self.path().is_some_and(|p| matches!(self.full.get(p), Some(Slot::Failed))) {
+            // Kapağı olmayan şarkı: nota simgesi ve adı.
+            let cy = vp.y + vp.h / 2.0;
+            let d = 132.0;
+            p.round(R::new(vp.x + vp.w / 2.0 - d / 2.0, cy - d / 2.0 - 30.0, d, d), 18.0, 0xFFFFFF, 0.07);
+            p.glyph('\u{E8D6}', R::new(vp.x, cy - d / 2.0 - 30.0, vp.w, d), 52.0, TEXT, 0.7);
+            let name = self.path().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            p.text(&name, R::new(vp.x + 24.0, cy + d / 2.0 - 14.0, (vp.w - 48.0).max(1.0), 26.0), 15.0, true, TEXT, 0.85, Align::Center);
         } else if self.shown_gpu().is_none() && self.leaving.is_none() {
             p.text(t!("Yükleniyor…", "Loading…"), R::new(vp.x, vp.y + vp.h / 2.0 - 12.0, vp.w, 24.0), 13.0, false, TEXT, 0.5, Align::Center);
         }
-        if self.is_vid() && self.video_err && self.shown_gpu().is_some() {
+        if self.is_vid() && self.video_err && (self.shown_gpu().is_some() || self.is_song()) {
             let r = R::new(vp.x + vp.w / 2.0 - 170.0, vp.bottom() - 64.0, 340.0, 40.0);
             p.round(r, 8.0, 0x202024, 0.85);
-            p.text(t!("Bu video oynatılamadı (codec eksik olabilir)", "Couldn't play this video (codec may be missing)"), r, 12.5, false, TEXT, 0.9, Align::Center);
+            let msg = if self.video.as_ref().is_some_and(|v| v.no_audio()) {
+                t!("Ses çıkışı bulunamadı (hoparlör ya da ses kartı yok)", "No audio output found (no speakers or sound card)")
+            } else if self.is_song() { t!("Bu şarkı çalınamadı (codec eksik olabilir)", "Couldn't play this song (codec may be missing)") } else { t!("Bu video oynatılamadı (codec eksik olabilir)", "Couldn't play this video (codec may be missing)") };
+            p.text(msg, r, 12.5, false, TEXT, 0.9, Align::Center);
         }
         // Duraklatılmış videoda ortada büyük oynat düğmesi.
         if let Some(v) = &self.video {
-            let show = !v.playing() && self.vgpu.is_some() && self.drag.is_none();
+            let show = !v.playing() && !self.video_err && (self.vgpu.is_some() || self.is_song()) && self.drag.is_none();
             let a = tween::to(tween::key("play-overlay"), if show { 1.0 } else { 0.0 }, 12.0);
             if a > 0.01 {
                 let d = 64.0 + 8.0 * a;

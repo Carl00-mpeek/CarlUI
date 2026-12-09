@@ -33,7 +33,7 @@ impl Step {
 
     pub fn title(self) -> &'static str {
         match self {
-            Step::Hello => t!("CarlUI'ye hoş geldin", "Welcome to CarlUI"),
+            Step::Hello => t!("CarlUI'a hoş geldin", "Welcome to CarlUI"),
             Step::Look => t!("Bir görünüm seç", "Pick a look"),
             Step::Pet => t!("Dock'ta bir arkadaş", "A friend on your dock"),
             Step::Dock => t!("Dock nerede dursun?", "Where should the dock go?"),

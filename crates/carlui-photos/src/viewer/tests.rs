@@ -7,6 +7,8 @@ fn extensions() {
     assert!(!is_image(Path::new("x.mp4")));
     assert!(is_video(Path::new("x.MKV")));
     assert!(!is_video(Path::new("x")));
+    assert!(is_audio(Path::new("Song.MP3")) && is_media(Path::new("a.flac")));
+    assert!(!is_audio(Path::new("x.mp4")) && !is_image(Path::new("x.mp3")));
 }
 
 #[test]

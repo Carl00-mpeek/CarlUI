@@ -58,6 +58,8 @@ mod view_impl;
 
 pub const EXTS: [&str; 20] = ["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "dib", "gif", "tif", "tiff", "ico", "webp", "heic", "heif", "avif", "jxr", "wdp", "hdp", "dds", "jxl"];
 pub const VIDEO_EXTS: [&str; 13] = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts", "m2ts", "mts", "3gp"];
+/// Windows 10 ve 11'in kendi codec'leriyle çalınan ses türleri.
+pub const AUDIO_EXTS: [&str; 6] = ["mp3", "wav", "flac", "m4a", "aac", "wma"];
 
 const TOP: f32 = 48.0;
 const BOTTOM: f32 = 48.0;
@@ -106,11 +108,21 @@ pub fn is_video(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// Şarkı: video oynatıcısıyla çalar, görüntü yerine albüm kapağı gösterilir.
+pub fn is_audio(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Oynatıcıyla açılan öğe (video ya da ses).
+pub fn is_media(p: &Path) -> bool {
+    is_video(p) || is_audio(p)
+}
+
 /// Gezgin'deki gibi doğal sıralı klasör listesi ve açılan dosyanın sırası.
 pub fn folder(start: &Path) -> (Vec<PathBuf>, usize) {
     let (dir, want) = if start.is_dir() { (start.to_path_buf(), None) } else { (start.parent().map(Path::to_path_buf).unwrap_or_default(), Some(start.to_path_buf())) };
     let mut v: Vec<(HSTRING, PathBuf)> = std::fs::read_dir(&dir)
-        .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file() && (is_image(p) || is_video(p))).map(|p| (HSTRING::from(p.file_name().unwrap_or_default()), p)).collect())
+        .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file() && (is_image(p) || is_media(p))).map(|p| (HSTRING::from(p.file_name().unwrap_or_default()), p)).collect())
         .unwrap_or_default();
     v.sort_by(|a, b| unsafe { StrCmpLogicalW(PCWSTR(a.0.as_ptr()), PCWSTR(b.0.as_ptr())) }.cmp(&0));
     let mut list: Vec<PathBuf> = v.into_iter().map(|(_, p)| p).collect();
@@ -459,8 +471,13 @@ impl Viewer {
         }
     }
 
+    /// Oynatıcıyla açılan öğe (video ya da şarkı).
     fn is_vid(&self) -> bool {
-        self.path().is_some_and(|p| is_video(p))
+        self.path().is_some_and(|p| is_media(p))
+    }
+
+    fn is_song(&self) -> bool {
+        self.path().is_some_and(|p| is_audio(p))
     }
 
     /// Geçerli resmin çizilebilen hali (video karesi, tam boy, yoksa küçük resim).
@@ -500,8 +517,8 @@ impl Viewer {
 
     fn fit_zoom(&self) -> f32 {
         let Some((w, h)) = self.dims() else { return 1.0 };
-        // Resimler büyütülmez; videolar (Filmler ve TV gibi) alanı doldurur.
-        let cap = if self.is_vid() { f32::MAX } else { 1.0 };
+        // Resimler ve albüm kapakları büyütülmez; videolar (Filmler ve TV gibi) alanı doldurur.
+        let cap = if self.is_vid() && !self.is_song() { f32::MAX } else { 1.0 };
         ((self.vp.w * self.s) / w).min((self.vp.h * self.s) / h).min(cap).max(1e-4)
     }
 

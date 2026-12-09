@@ -1,27 +1,20 @@
 ## Türkçe
 
-**CarlUI 1.5.7: Carl Office tabloda grafikler, koşullu biçimlendirme, sıralama ve süzme; yazdırma ve PDF olarak kaydetme.**
+**CarlUI 1.5.8: Carl Fotoğraflar şarkı da çalar; CarlUI yeni kurulmuş Windows'ta da açılır.**
 
 **Değişiklikler**
-- **Tablo temelleri:** doldurma tutamacı, formüllü yapıştırma, otomatik toplam (Σ, Alt+=), sıralama ve süzgeç, bölmeleri dondurma, bul/değiştir, sayfa sekmesi menüsü, satır ve sütun ekleyip silme.
-- **Grafikler:** sütun, çubuk, çizgi ve pasta grafikleri hücrelere bağlıdır; xlsx dosyasıyla birlikte kaydedilir.
-- **Koşullu biçimlendirme:** kurala uyan hücreleri renklendirme, renk ölçeği, ortalamanın üstü/altı gibi kurallar.
-- **Veri araçları:** veri doğrulama ve açılır liste (Alt+Aşağı), yinelenenleri kaldırma, metni sütunlara bölme, fazla boşlukları temizleme, metni sayıya çevirme, özel yapıştırma ve yeni metin işlevleri.
-- **Yazdırma ve PDF:** yazdırma ve PDF olarak kaydetme; tabloda sayfa düzeni ayarları.
-- **Koyu kâğıt:** tablo ve belgeler koyu zeminde gösterilebilir.
-- **Düzeltmeler:** stil bilgisi olmayan xlsx dosyaları kaydedilebiliyor; hücreye sığmayan tarih ve sayılar sütunu kendiliğinden genişletiyor; uyarılar onay işareti yerine bilgi simgesiyle gösteriliyor.
+- **Şarkılar:** Carl Fotoğraflar MP3, WAV, FLAC, M4A, AAC ve WMA dosyalarını çalar. Şarkının kapak resmi varsa o gösterilir, yoksa nota simgesi ve şarkının adı. Kurucu bu türleri de "Birlikte aç" listesine ekler.
+- **Ses çıkışı yoksa:** hoparlör ya da ses kartı bulunamayınca "codec eksik" yerine bunu söyleyen bir uyarı çıkar.
+- **Yeni Windows'ta açılma:** C çalışma zamanı artık exe'lerin içinde. `VCRUNTIME140.dll` olmayan, yeni kurulmuş Windows'ta da kurucu ve CarlUI açılır; Visual C++ Redistributable kurmak gerekmez.
+- **Düzeltme:** hoş geldin penceresinde "CarlUI'ye" yazım hatası "CarlUI'a" oldu.
 
 ---
 
 ## English
 
-**CarlUI 1.5.7: charts, conditional formatting, sorting and filtering in Carl Office sheets; printing and saving as PDF.**
+**CarlUI 1.5.8: Carl Photos plays songs too; CarlUI starts on a freshly installed Windows.**
 
 **Changes**
-- **Sheet basics:** fill handle, pasting with formulas, AutoSum (Σ, Alt+=), sorting and filtering, freeze panes, find and replace, a sheet tab menu, and inserting and deleting rows and columns.
-- **Charts:** column, bar, line and pie charts are linked to cells and saved with the xlsx file.
-- **Conditional formatting:** colour cells that match a rule, colour scales, above/below average and more.
-- **Data tools:** data validation with drop-down lists (Alt+Down), remove duplicates, split text to columns, clean extra spaces, convert text to numbers, paste special and new text functions.
-- **Printing and PDF:** print or save as PDF, with page layout settings for sheets.
-- **Dark paper:** sheets and documents can be shown on a dark background.
-- **Fixes:** xlsx files without style information can be saved; dates and numbers that do not fit widen their column automatically; warnings show an information icon instead of a check mark.
+- **Songs:** Carl Photos plays MP3, WAV, FLAC, M4A, AAC and WMA files. It shows the song's cover art if it has one, otherwise a music note and the song's name. The installer adds these types to "Open with" as well.
+- **No audio output:** when no speakers or sound card are found, a warning says so instead of "codec may be missing".
+- **Starts on a new Windows:** the C runtime is now built into the exe files. The installer and CarlUI start on a freshly installed Windows without `VCRUNTIME140.dll`; there is no need to install the Visual C++ Redistributable.

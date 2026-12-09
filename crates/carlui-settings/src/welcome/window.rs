@@ -249,7 +249,7 @@ pub fn run() -> Result<()> {
         }
         let (aw, ah) = (wa.right - wa.left, wa.bottom - wa.top);
         let (ww, wh) = ((rc.right - rc.left).min(aw - 16), (rc.bottom - rc.top).min(ah - 16));
-        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &HSTRING::from(carlui_core::t!("CarlUI'ye hoş geldin", "Welcome to CarlUI")), style, wa.left + (aw - ww) / 2, wa.top + (ah - wh) / 2, ww, wh, None, None, inst, None)?;
+        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &HSTRING::from(carlui_core::t!("CarlUI'a hoş geldin", "Welcome to CarlUI")), style, wa.left + (aw - ww) / 2, wa.top + (ah - wh) / 2, ww, wh, None, None, inst, None)?;
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
         carlui_ui::tone::caption(hwnd);

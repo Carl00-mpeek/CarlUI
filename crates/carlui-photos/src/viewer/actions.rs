@@ -45,8 +45,8 @@ impl Viewer {
 
     pub(super) fn open_dialog(&mut self) {
         let mut buf = vec![0u16; 4096];
-        let pats = EXTS.iter().chain(VIDEO_EXTS.iter()).map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-        let filter: Vec<u16> = format!("{}\0{pats}\0{}\0*.*\0\0", t!("Fotoğraflar ve videolar", "Photos and videos"), t!("Tüm dosyalar", "All files")).encode_utf16().collect();
+        let pats = EXTS.iter().chain(VIDEO_EXTS.iter()).chain(AUDIO_EXTS.iter()).map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+        let filter: Vec<u16> = format!("{}\0{pats}\0{}\0*.*\0\0", t!("Fotoğraflar, videolar ve şarkılar", "Photos, videos and songs"), t!("Tüm dosyalar", "All files")).encode_utf16().collect();
         let mut ofn = OPENFILENAMEW {
             lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
             hwndOwner: self.hwnd,

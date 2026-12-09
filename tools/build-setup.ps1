@@ -20,6 +20,11 @@ $target = Join-Path $root 'target\dist'
 $crates = 'carlui', 'carlui-dock', 'carlui-tray', 'carlui-island', 'carlui-start', 'carlui-settings', 'carlui-taskmgr', 'carlui-convert', 'carlui-sensors', 'carlui-vault', 'carlui-remover', 'carlui-office', 'carlui-tools', 'carlui-expand', 'carlui-replay', 'carlui-photos', 'carlui-files'
 $pkgs = $crates | ForEach-Object { '-p'; $_ }
 
+# C çalışma zamanı exe'lerin içine gömülür: VCRUNTIME140.dll olmayan temiz
+# Windows'ta da kurucu ve CarlUI açılır. GitHub'daki sürüm derlemesi de bu
+# betiği çalıştırdığı için ayar burada bir kez yapılır.
+if ($env:RUSTFLAGS -notmatch 'crt-static') { $env:RUSTFLAGS = ("$env:RUSTFLAGS -C target-feature=+crt-static").Trim() }
+
 Write-Host '1/3  CarlUI exe dosyaları derleniyor…'
 cargo build --release --target-dir $target @pkgs
 if ($LASTEXITCODE -ne 0) { throw 'exe derlemesi başarısız' }

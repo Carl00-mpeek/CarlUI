@@ -83,7 +83,8 @@ fn flip_for(o: u16) -> WICBitmapTransformOptions {
 /// uzun kenar `FULL_MAX`'ı geçmesin. WIC açamazsa (JXL, BC7 DDS…) yedek
 /// çözücü denenir.
 pub fn decode(f: &IWICImagingFactory, path: &Path, thumb: bool) -> Result<Pixels, String> {
-    if crate::viewer::is_video(path) {
+    // Şarkıda gömülü albüm kapağı; yoksa hata döner ve nota simgesi çizilir.
+    if crate::viewer::is_media(path) {
         return shell_thumb(f, path, thumb);
     }
     if !thumb {
