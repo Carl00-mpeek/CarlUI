@@ -1,6 +1,6 @@
-//! Bu modül "hoparlöre giden sesi nasıl dinleriz?" sorununu çözüyor: varsayılan
-//! çıkış aygıtında WASAPI geri döngü (loopback) yakalama açılır, paketler mono
-//! kayan noktaya çevrilip verilir. Ses çalmıyorsa Windows paket göndermez.
+//! Bu modül "çalan sesi nasıl dinleriz?" sorununu çözüyor: tek bir uygulamanın
+//! ya da varsayılan çıkış aygıtının sesi WASAPI geri döngüsüyle (loopback)
+//! yakalanır, paketler mono kayan noktaya çevrilip verilir. Ses çalmıyorsa Windows paket göndermez.
 
 use windows::{
     core::*,
@@ -22,8 +22,6 @@ pub struct Capture {
     ch: usize,
     kind: Sample,
     pub rate: u32,
-    /// Açıldığı aygıt: varsayılan değişince yeniden açmak için.
-    pub device: String,
 }
 
 /// Varsayılan çıkış aygıtının kimliği.
@@ -38,13 +36,33 @@ pub fn default_id() -> Option<String> {
 }
 
 impl Capture {
-    pub fn open() -> Result<Self> {
+    /// Yalnızca `pid` sürecinin (ve alt süreçlerinin) sesi.
+    pub fn app(pid: u32) -> Result<Self> {
+        const RATE: u32 = 48_000;
+        const CH: u16 = 2;
+        let frame = CH * 4;
+        // Sanal aygıtın kendi biçimi yoktur; istenen biçimi biz söyleriz (3 = kayan nokta).
+        let wf = WAVEFORMATEX { wFormatTag: 3, nChannels: CH, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * frame as u32, nBlockAlign: frame, wBitsPerSample: 32, cbSize: 0 };
+        let client = super::app_client::open(pid)?;
+        unsafe {
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 2_000_000, 0, &wf, None)?;
+        }
+        Self::begin(client, CH as usize, Sample::F32, RATE)
+    }
+
+    fn begin(client: IAudioClient, ch: usize, kind: Sample, rate: u32) -> Result<Self> {
+        unsafe {
+            let cap: IAudioCaptureClient = client.GetService()?;
+            client.Start()?;
+            Ok(Self { client, cap, ch, kind, rate })
+        }
+    }
+
+    /// Hoparlöre giden karışık ses.
+    pub fn mix() -> Result<Self> {
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let p = dev.GetId()?;
-            let device = p.to_string().unwrap_or_default();
-            CoTaskMemFree(Some(p.0 as _));
             let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
             let wf = client.GetMixFormat()?;
             let f = &*wf;
@@ -63,9 +81,7 @@ impl Capture {
             let Some(kind) = kind.filter(|_| ch > 0) else {
                 return Err(Error::new(windows::Win32::Foundation::E_FAIL, "desteklenmeyen ses biçimi"));
             };
-            let cap: IAudioCaptureClient = client.GetService()?;
-            client.Start()?;
-            Ok(Self { client, cap, ch, kind, rate, device })
+            Self::begin(client, ch, kind, rate)
         }
     }
 

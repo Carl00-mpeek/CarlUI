@@ -3,7 +3,8 @@
 //! uygulamalar) medya uygulamasına ait olanlar ve diğerleri diye ayrılır;
 //! her adımda iki grubun tepe değerleri okunur. Medya kimliği ses oturumuna
 //! eşlenemezse (ör. tanınmayan bir oynatıcı) sesli sohbet uygulamaları dışındaki
-//! her şey medya sayılır.
+//! her şey medya sayılır. Hoparlörü dinleyen oturumların (CarlUI'nin kendisi,
+//! Discord) ölçeri tüm karışımı gösterir; bunlar `mix::other` ile ayıklanır.
 
 use carlui_core::quick::process_exe;
 use std::collections::HashSet;
@@ -26,20 +27,32 @@ pub fn is_voice(exe: &str) -> bool {
 }
 
 struct Meter {
+    pid: u32,
     m: IAudioMeterInformation,
     vol: ISimpleAudioVolume,
-    media: bool,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Media,
+    Other,
+    /// CarlUI'nin geri döngü oturumu: ölçeri hoparlöre giden karışımın tepesidir.
+    Own,
 }
 
 pub struct Sessions {
     meters: Vec<Meter>,
+    /// Medya uygulamasının ses oturumu gerçekten bulundu mu?
+    known: bool,
 }
 
 /// Bir adımdaki ölçüm.
 pub struct Levels {
     pub media: f32,
     pub other: f32,
-    /// Medya oturumlarının en yüksek ses kaydırıcısı (0..1).
+    /// Sesi çıkan (tepesi en yüksek) medya oturumunun ses kaydırıcısı (0..1).
+    /// Aynı uygulamanın boşta duran başka oturumu %100'de olabilir.
     pub volume: f32,
 }
 
@@ -59,7 +72,7 @@ impl Sessions {
                 let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None).ok()?;
                 mgr.GetSessionEnumerator().ok()
             })();
-            let Some(list) = all else { return Self { meters } };
+            let Some(list) = all else { return Self { meters, known: false } };
             for i in 0..list.GetCount().unwrap_or(0) {
                 let Ok(ctl) = list.GetSession(i) else { continue };
                 if ctl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
@@ -68,26 +81,41 @@ impl Sessions {
                 let (Ok(m), Ok(vol)) = (ctl.cast::<IAudioMeterInformation>(), ctl.cast::<ISimpleAudioVolume>()) else { continue };
                 let pid = pid_of(&vol).unwrap_or(0);
                 let is_media = if media.is_empty() { pid != 0 && !is_voice(&process_exe(pid)) } else { media.contains(&pid) };
-                meters.push(Meter { m, vol, media: is_media });
+                let kind = match pid {
+                    p if p == std::process::id() => Kind::Own,
+                    _ if is_media => Kind::Media,
+                    _ => Kind::Other,
+                };
+                meters.push(Meter { pid, m, vol, kind });
             }
         }
-        Self { meters }
+        Self { meters, known: !media.is_empty() }
+    }
+
+    /// Medya uygulamasının ses oturumları: süreç ve o anki tepe. Uygulama
+    /// tanınmadıysa boştur (o zaman "medya" yalnızca tahmindir).
+    pub fn media(&self) -> Vec<(u32, f32)> {
+        let all = self.meters.iter().filter(|s| self.known && s.kind == Kind::Media);
+        all.map(|s| (s.pid, unsafe { s.m.GetPeakValue().unwrap_or(0.0) })).collect()
     }
 
     pub fn read(&self) -> Levels {
-        let mut l = Levels { media: 0.0, other: 0.0, volume: 0.0 };
+        let mut mix = 0.0f32;
+        let mut rest = Vec::with_capacity(self.meters.len());
+        let mut l = Levels { media: 0.0, other: 0.0, volume: 1.0 };
         for s in &self.meters {
             let p = unsafe { s.m.GetPeakValue().unwrap_or(0.0) };
-            if s.media {
-                l.media = l.media.max(p);
-                l.volume = l.volume.max(unsafe { s.vol.GetMasterVolume().unwrap_or(1.0) });
-            } else {
-                l.other += p;
+            match s.kind {
+                Kind::Media if p > l.media => {
+                    l.media = p;
+                    l.volume = unsafe { s.vol.GetMasterVolume().unwrap_or(1.0) };
+                }
+                Kind::Media => {}
+                Kind::Other => rest.push(p),
+                Kind::Own => mix = mix.max(p),
             }
         }
-        if l.volume == 0.0 {
-            l.volume = 1.0;
-        }
+        l.other = super::mix::other(l.media, mix, &rest);
         l
     }
 }

@@ -1,24 +1,22 @@
 //! Bu modül "medya ekolayzırı sese göre değil, ezbere zıplıyor" sorununu
-//! çözüyor: medya çalarken hoparlöre giden ses dinlenir (bkz. `capture.rs`),
+//! çözüyor: medya çalarken onu çalan uygulamanın sesi dinlenir (bkz. `source.rs`),
 //! bas/orta/tiz seviyelerine ayrılır (bkz. `bands.rs`) ve saniyede ~30 kez
 //! adaya iletilir. Çubuklar bu değerleri compositor'de yumuşakça izler.
-//! Hoparlöre giden ses karışıktır (Discord, oyun…); yalnızca medya
-//! uygulamasının payı geçirilir (bkz. `mix.rs`, `sessions.rs`).
 //! Medya durunca yakalama kapanır; boşta CPU harcanmaz. Ses yakalanamazsa
 //! (aygıt yok, biçim desteklenmiyor) `live` false olur ve çubuklar eski
 //! ezbere animasyona döner.
 
+mod app_client;
 mod bands;
 mod capture;
 mod mix;
 mod sessions;
+mod source;
 #[cfg(test)]
 mod tests;
 
 use bands::Bands;
-use capture::Capture;
-use mix::Smooth;
-use sessions::Sessions;
+use source::Source;
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -31,8 +29,8 @@ use windows::Win32::{
 
 /// Seviye iletilerinin aralığı.
 const TICK: Duration = Duration::from_millis(33);
-/// Varsayılan aygıt bu kadar adımda bir denetlenir (~2 sn).
-const DEVICE_EVERY: u32 = 60;
+/// Çıkış aygıtı ve ses oturumları bu kadar adımda bir denetlenir (~2 sn).
+const CHECK_EVERY: u32 = 60;
 
 /// Çalan medyanın kimliği; çalmıyorsa `None`.
 static WANT: Mutex<Option<String>> = Mutex::new(None);
@@ -65,34 +63,25 @@ pub fn start(hwnd: isize, msg: u32) {
         let post = |code: usize| unsafe {
             let _ = PostMessageW(HWND(hwnd as _), msg, WPARAM(code), LPARAM(0));
         };
-        let mut cap: Option<(Capture, Bands)> = None;
+        let mut src: Option<(String, Source, Bands)> = None;
         let mut last = usize::MAX;
         let mut tick = 0u32;
         let mut at = Instant::now();
-        // Ses oturumları ve hangi medya kimliği için tarandıkları.
-        let mut sess: Option<(String, Sessions)> = None;
-        let mut share = Smooth::default();
         loop {
             std::thread::sleep(TICK);
             let Some(app) = wanted() else {
-                cap = None;
-                sess = None;
-                share = Smooth::default();
+                src = None;
                 continue;
             };
             tick = tick.wrapping_add(1);
-            if cap.as_ref().is_some_and(|(c, _)| tick.is_multiple_of(DEVICE_EVERY) && capture::default_id().is_some_and(|id| id != c.device)) {
-                cap = None;
+            if src.as_mut().is_some_and(|(a, s, _)| *a != app || (tick.is_multiple_of(CHECK_EVERY) && !s.refresh(&app))) {
+                src = None;
             }
-            // Yeni açılan uygulamalar ve aygıt değişimi için arada bir yeniden tara.
-            if tick.is_multiple_of(DEVICE_EVERY) || sess.as_ref().is_none_or(|(a, _)| *a != app) {
-                sess = Some((app.clone(), Sessions::scan(&app)));
-            }
-            if cap.is_none() {
-                match Capture::open() {
-                    Ok(c) => {
-                        let b = Bands::new(c.rate);
-                        cap = Some((c, b));
+            if src.is_none() {
+                match Source::open(&app) {
+                    Ok(s) => {
+                        let b = Bands::new(s.rate());
+                        src = Some((app, s, b));
                         at = Instant::now();
                     }
                     Err(_) => {
@@ -107,13 +96,9 @@ pub fn start(hwnd: isize, msg: u32) {
                     }
                 }
             }
-            let Some((c, b)) = cap.as_mut() else { continue };
-            let g = sess.as_ref().map_or(1.0, |(_, s)| {
-                let l = s.read();
-                mix::gain(share.update(mix::share(l.media, l.other)), l.volume)
-            });
-            if c.read(|x| b.push(x * g)).is_err() {
-                cap = None;
+            let Some((_, s, b)) = src.as_mut() else { continue };
+            if s.read(|x| b.push(x)).is_err() {
+                src = None;
                 continue;
             }
             let now = Instant::now();
