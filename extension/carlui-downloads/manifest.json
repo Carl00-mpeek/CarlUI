@@ -2,10 +2,10 @@
   "manifest_version": 3,
   "name": "CarlUI",
   "short_name": "CarlUI",
-  "version": "1.8.7",
+  "version": "1.8.8",
   "default_locale": "en",
   "description": "__MSG_desc__",
-  "permissions": ["downloads", "downloads.ui", "cookies", "activeTab", "scripting", "storage", "contextMenus"],
+  "permissions": ["downloads", "downloads.ui", "cookies", "activeTab", "scripting", "storage", "contextMenus", "webRequest", "webRequestBlocking"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1:47321/*"],
   "content_scripts": [
     { "matches": ["https://*/*", "http://localhost/*"], "js": ["passkey-page.js"], "run_at": "document_start", "world": "MAIN" },
@@ -15,7 +15,7 @@
   ],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["background.js", "menu.js"]
+    "scripts": ["background.js", "menu.js", "capture.js"]
   },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "96": "icons/icon-96.png", "128": "icons/icon-128.png" },
   "action": {

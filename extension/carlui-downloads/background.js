@@ -159,12 +159,16 @@ API.downloads.onCreated.addListener(async (item) => {
 
 // İndirmeyi CarlUI adasına "İndirme bilgisi" kartı olarak sorar (çerezler yalnızca
 // bu indirme için yerel adrese gider) ve karar gelene dek bekler.
-async function offerDownload(url, filename, size, referrer) {
-  let cookies = "";
-  try {
-    const list = await API.cookies.getAll({ url });
-    cookies = list.map((c) => `${c.name}=${c.value}`).join("; ");
-  } catch {}
+// `sent`: tarayıcının bu istekte gönderdiği Cookie başlığı (capture.js); yoksa
+// çerez deposundan toplanır.
+async function offerDownload(url, filename, size, referrer, sent) {
+  let cookies = sent || "";
+  if (!cookies) {
+    try {
+      const list = await API.cookies.getAll({ url });
+      cookies = list.map((c) => `${c.name}=${c.value}`).join("; ");
+    } catch {}
+  }
 
   const offer = await call("/offer", { v: 2, url, filename, size, referrer, cookies, ua: navigator.userAgent }, 10000);
 
@@ -370,4 +374,4 @@ API.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // Chrome tek servis çalışanı dosyası yükler; Firefox listedeki dosyaları sırayla yükler.
-if (typeof importScripts === "function") importScripts("menu.js");
+if (typeof importScripts === "function") importScripts("menu.js", "capture.js");

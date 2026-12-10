@@ -412,7 +412,9 @@ fn handle(mut s: TcpStream, hwnd: isize) {
             let size = v.get("size").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) as u64;
             let late = Arc::new(Mutex::new(None));
             let host = card_host(&url);
-            info!("tarayıcıdan indirme teklifi: {name} ({host})");
+            // Çerezlerin yalnızca sayısı yazılır (oturum sorunlarını ayırmak için), değerleri asla.
+            let jar = g("cookies").split(';').filter(|c| c.contains('=')).count();
+            info!("tarayıcıdan indirme teklifi: {name} ({host}, {jar} çerez)");
             if let Ok(mut q) = OFFERS.lock() {
                 q.push_back(Offer { url: url.clone(), name, size, host, headers: headers.clone(), job: 0, reply: Some(tx), late: late.clone() });
             }

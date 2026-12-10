@@ -49,7 +49,8 @@ pub fn probe(url: &str, headers: &str) -> Result<Info, Fail> {
         let (at, hdrs) = (c.url.clone(), c.headers.clone());
         drop(c);
         let html = body(&http::get(&at, &hdrs)?);
-        match page::next(&html, &at) {
+        // Form aynı yere dönüyorsa sunucu onayı kabul etmiyor (ör. oturum yok): boşuna dönme.
+        match page::next(&html, &at).filter(|n| *n != url && *n != at) {
             Some(n) => {
                 info!("dosya yerine onay sayfası geldi; sayfadaki indirme adresi izleniyor");
                 url = n;
