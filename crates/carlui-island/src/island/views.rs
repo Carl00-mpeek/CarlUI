@@ -12,6 +12,7 @@ impl Island {
         self.progress = None;
         self.volume = None;
         self.elapsed = None;
+        self.shift_want = 0.0;
         let compact_h = (30.0 * s).round();
         let (_, _, time, date) = now_hm();
         let time = m.timer.clone().unwrap_or(time);
@@ -20,14 +21,26 @@ impl Island {
             View::Clock => {
                 // İndirme hapı uzun olabilir (ad, boyut, hız, kalan süre).
                 let (t, tw, th) = self.label(gfx, &time, 13.5, true, 560.0 * s, 0.95)?;
-                let extra = if m.badge > 0 { 26.0 * s } else { 0.0 };
+                let badge = if m.badge > 0 { Some(self.badge(gfx, &m.badge_apps, m.badge, compact_h)?) } else { None };
+                let extra = badge.as_ref().map_or(0.0, |b| b.1 + 8.0 * s);
                 let w = (tw + 40.0 * s + extra).max(84.0 * s).round();
-                Self::place(&t, (w - tw - extra) / 2.0, self.mid_top(&time, 13.5, true, 560.0 * s, th, compact_h))?;
+                let tx = (w - tw - extra) / 2.0;
+                Self::place(&t, tx, self.mid_top(&time, 13.5, true, 560.0 * s, th, compact_h))?;
                 kids.InsertAtTop(&t)?;
-                if m.badge > 0 {
-                    self.badge(gfx, &kids, (w + tw - extra) / 2.0 + 8.0 * s, compact_h, m.badge)?;
+                if let Some((b, _)) = badge {
+                    Self::place(&b, (tx + tw + 8.0 * s).round(), 0.0)?;
+                    kids.InsertAtTop(&b)?;
                 }
-                (w, compact_h)
+                // İndirme: hap sağa doğru uzar, saat yerinde kalır.
+                match &m.dl {
+                    Some(d) => {
+                        let more = (dlview::CHIP_EXTRA * s).round();
+                        self.dl_chip(gfx, &kids, w - 10.0 * s, compact_h, d)?;
+                        self.shift_want = more / 2.0;
+                        (w + more, compact_h)
+                    }
+                    None => (w, compact_h),
+                }
             }
             View::Date => {
                 let (d, dw, _) = self.label(gfx, &date, 13.0, false, 260.0 * s, 0.7)?;
@@ -45,18 +58,31 @@ impl Island {
             View::Media => {
                 let Some(snap) = m.media else { return self.build(gfx, View::Clock, m) };
                 let (t, tw, th) = self.label(gfx, &time, 13.5, true, 200.0 * s, 0.95)?;
-                let w = (tw + 130.0 * s).max(196.0 * s).round();
+                let badge = if m.badge > 0 { Some(self.badge(gfx, &m.badge_apps, m.badge, compact_h)?) } else { None };
+                // Logolar çoğaldıkça hap biraz uzar.
+                let grow = badge.as_ref().map_or(0.0, |b| (b.1 - 18.0 * s).max(0.0) * 2.0);
+                let w = ((tw + 130.0 * s).max(196.0 * s) + grow).round();
                 let apx = (20.0 * s).round();
                 let a = self.art_or_glyph(gfx, snap, apx, 6.0 * s)?;
                 Self::place(&a, (6.0 * s).round(), ((compact_h - apx) / 2.0).round())?;
                 kids.InsertAtTop(&a)?;
                 Self::place(&t, (w - tw) / 2.0, self.mid_top(&time, 13.5, true, 200.0 * s, th, compact_h))?;
                 kids.InsertAtTop(&t)?;
-                if m.badge > 0 {
-                    self.badge(gfx, &kids, (w + tw) / 2.0 + 8.0 * s, compact_h, m.badge)?;
+                if let Some((b, _)) = badge {
+                    Self::place(&b, ((w + tw) / 2.0 + 8.0 * s).round(), 0.0)?;
+                    kids.InsertAtTop(&b)?;
                 }
                 self.equalizer(&kids, w - 12.0 * s - 13.0 * s, ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
-                (w, compact_h)
+                // İndirme: ekolayzırın sağına simge; hap sağa doğru uzar.
+                match &m.dl {
+                    Some(d) => {
+                        let more = (dlview::CHIP_EXTRA * s).round();
+                        self.dl_chip(gfx, &kids, w - 4.0 * s, compact_h, d)?;
+                        self.shift_want = more / 2.0;
+                        (w + more, compact_h)
+                    }
+                    None => (w, compact_h),
+                }
             }
             View::Osd => match (m.osd, m.media) {
                 (Some(Osd::Volume { level, muted }), _) => {
@@ -236,6 +262,10 @@ impl Island {
             View::Clip => self.build_clip(gfx, &kids, m)?,
             View::Hub => self.build_hub(gfx, &kids, m)?,
             View::Offer => self.build_offer(gfx, &kids, m)?,
+            View::Download => match &m.dl {
+                Some(d) => self.build_dl(gfx, &kids, d)?,
+                None => return self.build(gfx, View::Clock, m),
+            },
         };
         Ok((c, w, h))
     }

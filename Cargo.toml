@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/carlui-dock", "crates/carlui-tray", "crates/carlui-island", "crates/carlui-launcher", "crates/carlui-clip", "crates/carlui-sys", "crates/carlui-sensors", "crates/carlui-taskmgr", "crates/carlui-convert", "crates/carlui-settings", "crates/carlui-start", "crates/carlui-setup", "crates/carlui-vault",
-    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files"]
+    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files", "crates/carlui-dl", "crates/carlui-downloads"]
 
 [workspace.package]
-version = "1.5.9"
+version = "1.5.10"
 edition = "2021"
 license = "MIT"
 authors = ["Demhat Dayan <maildemhat@gmail.com>"]
@@ -12,6 +12,7 @@ authors = ["Demhat Dayan <maildemhat@gmail.com>"]
 [workspace.dependencies]
 carlui-core = { path = "crates/carlui-core" }
 carlui-ui = { path = "crates/carlui-ui" }
+carlui-dl = { path = "crates/carlui-dl" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -102,6 +103,7 @@ features = [
     "Win32_System_Power",
     "Win32_System_Shutdown",
     "Win32_System_TaskScheduler",
+    "Win32_System_Time",
     "Win32_System_Threading",
     "Win32_System_WinRT",
     "Win32_System_WinRT_Composition",

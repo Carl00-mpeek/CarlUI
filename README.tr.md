@@ -279,9 +279,11 @@ SHA-256 değerini Releases sayfasındakiyle karşılaştırabilirsin.
   anakart sabit bir değer yazıyorsa yok sayılır). Hiçbiri yoksa "—" görünür.
 - **Tarayıcı eklentisi:** Tarayıcıda başlayan indirmeleri adaya taşır
   ve giriş sayfalarını Carl Vault kasasından doldurur.
-  `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads` klasöründe gelir;
-  tarayıcının eklentiler sayfasında geliştirici modunu açıp **Paketlenmemiş öğe
-  yükle** ile bu klasörü seç. Ayrıntı: **Ayarlar → Arama → Tarayıcı eklentisi**.
+  Firefox: [Firefox eklenti mağazasından](https://addons.mozilla.org/tr/firefox/addon/carlui/)
+  kur. Chrome / Edge: `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads`
+  klasöründe gelir; eklentiler sayfasında geliştirici modunu açıp **Paketlenmemiş
+  öğe yükle** ile bu klasörü seç. Ayrıntı: **Ayarlar → İndirmeler → Tarayıcı
+  eklentisi**.
 - **Duvar kâğıdı:** Kurucuda "CarlUI duvar kâğıdı" seçeneği. Dosya
   [assets/wallpaper/carlui.png](assets/wallpaper/carlui.png); kurucuda küçük
   resmin üstüne gelince önizlemesi açılır.

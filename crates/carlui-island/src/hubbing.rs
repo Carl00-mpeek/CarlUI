@@ -152,7 +152,7 @@ impl App {
 
     /// Fare hapın üstünde kımıldadı.
     pub(crate) fn hub_hover(&mut self) {
-        if self.hub.hovering || matches!(self.island.view, View::Search | View::Note | View::Hidden) {
+        if self.hub.hovering || matches!(self.island.view, View::Search | View::Note | View::Hidden | View::Download) {
             return;
         }
         self.hub.hovering = true;

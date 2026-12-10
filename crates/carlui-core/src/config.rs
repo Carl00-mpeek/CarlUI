@@ -207,7 +207,7 @@ impl ThemeConfig {
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            palette: Palette::BluePurple,
+            palette: Palette::Logo,
             glass_density: 0.5,
             corner_radius: 1.0,
             animation_speed: 1.0,

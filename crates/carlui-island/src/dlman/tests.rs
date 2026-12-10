@@ -1,0 +1,46 @@
+use super::*;
+
+#[test]
+fn short_names() {
+    assert_eq!(short_name("rapor.pdf", 26), "rapor.pdf");
+    assert_eq!(short_name("ubuntu-24.04.3-desktop-amd64.iso", 20), "ubuntu-24.04.3-d…iso");
+    assert_eq!(short_name("çok-uzun-bir-dosya-adı-uzantısız", 10), "çok-uzun-…");
+}
+
+#[test]
+fn etas() {
+    carlui_core::lang::apply("tr");
+    assert_eq!(eta(45), "45 sn kaldı");
+    assert_eq!(eta(185), "3 dk kaldı");
+    assert_eq!(eta(3900), "1 sa 5 dk kaldı");
+}
+
+/// Arka planda inen dosya, sonradan "Farklı kaydet" ile seçilen yere taşınır
+/// ve sonradan seçim gelince de (dosya çoktan indiyse) aynısı olur.
+#[test]
+fn settle_moves_to_chosen_path() {
+    let dir = std::env::temp_dir().join(format!("carlui-early-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("a.bin"), dir.join("b.bin"));
+    std::fs::write(&a, b"veri").unwrap();
+    let j = Job::new(1, "http://x/a.bin".into(), String::new(), "a.bin".into(), None, None);
+    *j.moveto.lock().unwrap() = (Some(b.clone()), false);
+    early::settle(&j, a.clone());
+    assert!(!a.exists());
+    assert_eq!(std::fs::read(&b).unwrap(), b"veri");
+    assert_eq!(j.name(), "b.bin");
+    assert!(j.moveto.lock().unwrap().1, "dosya yerine oturdu");
+    // Aynı yer: dokunulmaz.
+    assert_eq!(early::relocate(&b, &b), b);
+    assert!(b.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Haptaki halkanın oranı: toplam bilinmiyorsa 0, aşarsa 1'de durur.
+#[test]
+fn ring_fraction() {
+    assert_eq!(super::mini::frac(0, 0), 0.0);
+    assert_eq!(super::mini::frac(50, 200), 0.25);
+    assert_eq!(super::mini::frac(300, 200), 1.0);
+}

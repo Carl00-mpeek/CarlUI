@@ -139,11 +139,19 @@ pub struct DownloadConfig {
     /// Başka programların (Steam, Epic, torrent…) indirmeleri: ağ alımı ve
     /// disk yazımından tahmin edilir.
     pub others: bool,
+    /// Bir indirme için en çok bağlantı (8, 16, 32, 64).
+    pub connections: u32,
+    /// İndirilenler\Programlar, Sıkıştırılmış… tür klasörleri.
+    pub sort: bool,
+    /// Bitince "Aç / Klasörü aç" penceresi (kapalıysa ada bildirimi).
+    pub done_window: bool,
+    /// Karar beklerken (İndir'e basılmadan) arka planda inmeye başlar.
+    pub early: bool,
 }
 
 impl Default for DownloadConfig {
     fn default() -> Self {
-        Self { name: true, percent: true, size: true, speed: true, eta: true, others: true }
+        Self { name: true, percent: true, size: true, speed: true, eta: true, others: true, connections: 16, sort: true, done_window: true, early: true }
     }
 }
 

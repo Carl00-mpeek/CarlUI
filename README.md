@@ -274,9 +274,12 @@ compare the SHA-256 of your download with the one on the Releases page.
   ignored if the board reports a fixed value). If none is available it shows "—".
 - **Browser extension:** Moves downloads started in the browser to the island
   and fills login pages from Carl Vault.
-  It ships in `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads`; turn
-  on developer mode on your browser's extensions page and use **Load unpacked**
-  on that folder. See **Settings → Search → Browser extension**.
+  Firefox: install it from the
+  [Firefox add-ons store](https://addons.mozilla.org/firefox/addon/carlui/).
+  Chrome / Edge: it ships in
+  `%LOCALAPPDATA%\Programs\CarlUI\extension\carlui-downloads`; turn on developer
+  mode on the extensions page and use **Load unpacked** on that folder. See
+  **Settings → Downloads → Browser extension**.
 - **Wallpaper:** The installer's "CarlUI wallpaper" option. The file is
   [assets/wallpaper/carlui.png](assets/wallpaper/carlui.png); the installer shows
   a preview when you hover its thumbnail.

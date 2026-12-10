@@ -2,8 +2,8 @@
 # Hepsi aynı aileden: sakin, dikey degradeli yuvarlak kare ve ortada beyaz,
 # sade bir işaret. Her .ico 16-256 px arası katmanlar içerir. Ayrıca tarayıcı
 # eklentisinin simgelerini de aynı tarzda yeniler.
-# Kullanım: powershell -ExecutionPolicy Bypass -File tools\make-icons.ps1 [-Palette azure|blue|graphite|slate] [-Preview yol.png]
-param([string]$Palette = 'azure', [string]$Preview = '')
+# Kullanım: powershell -ExecutionPolicy Bypass -File tools\make-icons.ps1 [-Palette azure|blue|graphite|slate] [-Preview yol.png] [-Only ad]
+param([string]$Palette = 'azure', [string]$Preview = '', [string]$Only = '')
 
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path $PSScriptRoot -Parent
@@ -155,7 +155,19 @@ if ($Preview) {
     return
 }
 
+# İndirmeler (uygulama ve tarayıcı eklentisi): aynı zemin üstünde indirme oku.
+$marks['downloads'] = {
+    param($g, $s, $b)
+    $pen = New-Object System.Drawing.Pen $white, ([float](0.078 * $s))
+    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+    $g.DrawLine($pen, (0.38 * $s), (0.26 * $s), (0.62 * $s), (0.26 * $s))
+    $g.DrawLine($pen, (0.5 * $s), (0.41 * $s), (0.5 * $s), (0.68 * $s))
+    $g.DrawLines($pen, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF (0.37 * $s), (0.56 * $s)), (New-Object System.Drawing.PointF (0.5 * $s), (0.69 * $s)), (New-Object System.Drawing.PointF (0.63 * $s), (0.56 * $s))))
+    $g.DrawLine($pen, (0.33 * $s), (0.79 * $s), (0.67 * $s), (0.79 * $s))
+}
+
 foreach ($name in $marks.Keys) {
+    if ($Only -and $name -ne $Only) { continue }
     $pngs = @($sizes | ForEach-Object { , (Render $name $_) })
     $fs = New-Object System.IO.MemoryStream
     $w = New-Object System.IO.BinaryWriter $fs
@@ -173,21 +185,11 @@ foreach ($name in $marks.Keys) {
     [IO.File]::WriteAllBytes((Join-Path $out "$name.png"), $pngs[-1])
     Write-Output "$name.ico"
 }
-
-# Tarayıcı eklentisi (CarlUI İndirmeler): aynı zemin üstünde indirme oku.
-$marks['download'] = {
-    param($g, $s, $b)
-    $pen = New-Object System.Drawing.Pen $white, ([float](0.078 * $s))
-    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
-    $g.DrawLine($pen, (0.38 * $s), (0.26 * $s), (0.62 * $s), (0.26 * $s))
-    $g.DrawLine($pen, (0.5 * $s), (0.41 * $s), (0.5 * $s), (0.68 * $s))
-    $g.DrawLines($pen, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF (0.37 * $s), (0.56 * $s)), (New-Object System.Drawing.PointF (0.5 * $s), (0.69 * $s)), (New-Object System.Drawing.PointF (0.63 * $s), (0.56 * $s))))
-    $g.DrawLine($pen, (0.33 * $s), (0.79 * $s), (0.67 * $s), (0.79 * $s))
-}
+if ($Only) { return }
 $forcePng = $true
 $ext = Join-Path $root 'extension'
 foreach ($s in 16, 32, 48, 96, 128) {
-    [IO.File]::WriteAllBytes((Join-Path $ext "carlui-downloads\icons\icon-$s.png"), (Render 'download' $s))
+    [IO.File]::WriteAllBytes((Join-Path $ext "carlui-downloads\icons\icon-$s.png"), (Render 'downloads' $s))
 }
-[IO.File]::WriteAllBytes((Join-Path $ext 'carlui-extension-logo.png'), (Render 'download' 1024))
+[IO.File]::WriteAllBytes((Join-Path $ext 'carlui-extension-logo.png'), (Render 'downloads' 1024))
 Write-Output 'extension icons'

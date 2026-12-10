@@ -84,6 +84,8 @@ pub enum Act {
     Backup(bool),
     /// CPU sıcaklığı görevini yönetici izniyle kur.
     SensorsSetup,
+    /// Yönetici uygulamalarında Win tuşu yardımcısını aç (true) / kapat.
+    AdminKeys(bool),
     /// Yapay zekâ modelini indir (true) ya da sil (false).
     Model(&'static str, bool),
     /// İçerik alanı (tekerlek kaydırma hedefi).
@@ -304,6 +306,7 @@ impl App {
                 }
             }
             Act::SensorsSetup => pages::sensors::setup(self.hwnd),
+            Act::AdminKeys(on) => pages::admin_keys::set(self.hwnd, on),
             Act::Studio => {
                 let _ = std::process::Command::new(carlui_core::paths::sibling_exe("carlui-convert.exe")).arg("--studio").spawn();
             }
@@ -327,7 +330,7 @@ impl App {
                 let b = pages::extension::browsers();
                 let target = match k {
                     0 => b.dir.as_ref().map(|d| (d.display().to_string(), String::new())),
-                    1 => b.firefox.clone().map(|f| (f, "about:debugging#/runtime/this-firefox".to_string())),
+                    1 => b.firefox.clone().map(|f| (f, pages::extension::FIREFOX_STORE.to_string())),
                     _ => b.chromium.as_ref().map(|(exe, url, _)| (exe.clone(), url.to_string())),
                 };
                 if let Some((file, args)) = target {

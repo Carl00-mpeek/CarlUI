@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 carlui-clip = { path = "../carlui-clip" }
 carlui-core.workspace = true
+carlui-dl.workspace = true
 carlui-launcher = { path = "../carlui-launcher" }
 carlui-sys = { path = "../carlui-sys" }
 carlui-ui.workspace = true

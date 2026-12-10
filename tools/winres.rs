@@ -37,6 +37,7 @@ fn describe(pkg: &str) -> (&'static str, &'static str) {
         "carlui-photos" => ("CarlUI Fotoğraflar", "CarlUI Photos"),
         "carlui-files" => ("Carl Dosyalar", "Carl Files"),
         "carlui-office" => ("Carl Office", "Carl Office"),
+        "carlui-downloads" => ("CarlUI İndirmeler", "CarlUI Downloads"),
         "carlui-setup" => ("CarlUI Kurulum", "CarlUI Setup"),
         _ => ("CarlUI", "CarlUI"),
     }

@@ -1,6 +1,7 @@
 //! Ayar sayfaları. Her sayfa `paint(app, painter, flow)` ile satırlarını dizer;
 //! değişiklik `Act::Edit` kapanışıyla `Config`'e uygulanır ve hemen kaydedilir.
 
+pub mod admin_keys;
 pub mod ai;
 pub mod backup;
 mod backup_set;
@@ -10,6 +11,7 @@ mod contacts;
 mod cursor;
 mod dock;
 mod dock_live;
+mod downloads;
 pub mod dock_live_photo;
 mod dock_live_photo_job;
 pub mod dock_live_thumbs;
@@ -40,6 +42,7 @@ pub enum Page {
     Look,
     Dock,
     Island,
+    Downloads,
     Search,
     Clipboard,
     Game,
@@ -51,7 +54,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Dock, Page::Island, Page::Search, Page::Clipboard, Page::Tools, Page::Ai, Page::Game, Page::Vault, Page::Shortcuts, Page::Update];
+    pub const ALL: [Page; 13] = [Page::General, Page::Look, Page::Dock, Page::Island, Page::Downloads, Page::Search, Page::Clipboard, Page::Tools, Page::Ai, Page::Game, Page::Vault, Page::Shortcuts, Page::Update];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -59,6 +62,7 @@ impl Page {
             Page::Look => carlui_core::t!("Görünüm", "Appearance"),
             Page::Dock => "Dock",
             Page::Island => carlui_core::t!("Ada ve bildirimler", "Island and notifications"),
+            Page::Downloads => carlui_core::t!("İndirmeler", "Downloads"),
             Page::Search => carlui_core::t!("Arama", "Search"),
             Page::Clipboard => carlui_core::t!("Pano", "Clipboard"),
             Page::Game => carlui_core::t!("Oyun modu", "Game mode"),
@@ -76,6 +80,7 @@ impl Page {
             Page::Look => '\u{E790}',
             Page::Dock => '\u{E75B}',
             Page::Island => '\u{EA8F}',
+            Page::Downloads => '\u{E896}',
             Page::Search => '\u{E721}',
             Page::Clipboard => '\u{E77F}',
             Page::Game => '\u{E7FC}',
@@ -94,6 +99,7 @@ impl Page {
             Page::Look => "look",
             Page::Dock => "dock",
             Page::Island => "island",
+            Page::Downloads => "downloads",
             Page::Search => "search",
             Page::Clipboard => "clipboard",
             Page::Game => "game",
@@ -112,6 +118,7 @@ impl Page {
             "look" | "theme" | "gorunum" | "görünüm" => Page::Look,
             "dock" => Page::Dock,
             "island" | "ada" | "sensors" | "sicaklik" | "sıcaklık" => Page::Island,
+            "downloads" | "indirmeler" | "indirme" => Page::Downloads,
             "search" | "arama" => Page::Search,
             "clipboard" | "pano" => Page::Clipboard,
             "game" | "oyun" => Page::Game,
@@ -139,6 +146,7 @@ pub fn paint_page(app: &App, page: Page, p: &mut P, f: &mut Flow) {
         Page::Look => look::paint(app, p, f),
         Page::Dock => dock::paint(app, p, f),
         Page::Island => island::paint(app, p, f),
+        Page::Downloads => downloads::paint(app, p, f),
         Page::Search => search::paint(app, p, f),
         Page::Clipboard => clipboard::paint(app, p, f),
         Page::Game => game::paint(app, p, f),

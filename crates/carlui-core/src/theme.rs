@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Palette {
+    /// Logoların mavisi (make-icons, azure); varsayılan.
     #[default]
+    Logo,
     BluePurple,
     OceanBlue,
     Violet,
@@ -22,7 +24,8 @@ pub enum Palette {
 pub struct Rgba(pub u8, pub u8, pub u8, pub u8);
 
 impl Palette {
-    pub const ALL: [Palette; 7] = [
+    pub const ALL: [Palette; 8] = [
+        Palette::Logo,
         Palette::BluePurple,
         Palette::OceanBlue,
         Palette::Violet,
@@ -34,6 +37,7 @@ impl Palette {
 
     pub fn name(self) -> &'static str {
         match self {
+            Palette::Logo => t!("CarlUI Mavisi", "CarlUI Blue"),
             Palette::BluePurple => t!("Mavi-Mor", "Blue-Purple"),
             Palette::OceanBlue => "Ocean Blue",
             Palette::Violet => "Violet",
@@ -47,6 +51,7 @@ impl Palette {
     /// Vurgu degradesinin iki ucu (başlangıç, bitiş).
     pub fn accent(self) -> (Rgba, Rgba) {
         match self {
+            Palette::Logo => (Rgba(0x39, 0x8F, 0xE0, 255), Rgba(0x23, 0x76, 0xC8, 255)),
             Palette::BluePurple => (Rgba(0x4F, 0x8B, 0xFF, 255), Rgba(0x8B, 0x5C, 0xF6, 255)),
             Palette::OceanBlue => (Rgba(0x1E, 0x90, 0xFF, 255), Rgba(0x00, 0xB4, 0xD8, 255)),
             Palette::Violet => (Rgba(0x7C, 0x3A, 0xED, 255), Rgba(0xA8, 0x55, 0xF7, 255)),

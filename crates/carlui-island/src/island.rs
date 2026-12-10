@@ -36,11 +36,17 @@ use windows::{
 };
 
 mod clipview;
+mod badge;
+pub use badge::distinct as badge_apps;
+#[cfg(test)]
+mod badge_tests;
+mod dlview;
 mod fx;
 mod hub;
 mod listen;
 mod mood;
 mod offer;
+mod offer_extra;
 mod spot;
 mod wave;
 mod views;
@@ -70,6 +76,8 @@ pub enum View {
     Hub,
     /// Tarayıcıdan gelen indirme: "İndirme bilgisi" kartı.
     Offer,
+    /// Haptaki indirme simgesine basınca: indirmeler büyük.
+    Download,
     /// Şarkı ya da ses değişince kısa süre görünen gösterge.
     Osd,
 }
@@ -83,8 +91,14 @@ pub enum Osd {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hit {
-    /// İndirme kartı düğmeleri: 0 İndir, 1 Farklı kaydet, 2 Tarayıcıya bırak.
+    /// İndirme kartı düğmeleri: 0 İndir, 1 Sonra indir, 2 İptal.
     OfferBtn(u8),
+    /// İndirme kartının ayar düğmesi (bağlantı sayısı).
+    OfferGear,
+    /// İndirme kartını küçültme düğmesi (kart simgeye iner).
+    OfferFold,
+    /// Haptaki indirme simgesi.
+    DlBadge,
     /// Asistan onay düğmeleri: 0 vazgeç, 1 düzenle, 2 gönder.
     ListenBtn(u8),
     None,
@@ -134,9 +148,13 @@ pub struct Model<'a> {
     pub hub: Option<HubView<'a>>,
     /// Saklanan bildirim sayısı (küçük hapta rozet).
     pub badge: usize,
+    /// Göstergede logosu çıkan uygulamalar (her birinden en yeni bildirim).
+    pub badge_apps: Vec<&'a Note>,
     /// Zamanlayıcı metni ("⏱ 04:32"): hapta saatin yerine geçer.
     pub timer: Option<String>,
     pub offer: Option<OfferView<'a>>,
+    /// Süren indirmelerin özeti (haptaki simge ve açılan panel).
+    pub dl: Option<crate::dlman::Mini>,
 }
 
 struct Bar {
@@ -246,6 +264,10 @@ pub struct Island {
     pub view: View,
     /// Hapın hedef boyutu.
     size: (f32, f32),
+    /// Hapın ortadan sağa kayması: indirme simgesi hapı yalnız sağa uzatır,
+    /// saat yerinde kalır. `build` istediğini `shift_want`e yazar.
+    shift: f32,
+    shift_want: f32,
     content: Option<ContainerVisual>,
     old: Vec<ContainerVisual>,
     pub win_w: f32,
@@ -256,6 +278,9 @@ pub struct Island {
     lift: f32,
     pub slid_up: bool,
     hits: Vec<(Hit, RECT)>,
+    /// Son çizilen indirme kartının işi: aynı kart saniyelik yenilenirken
+    /// giriş animasyonu yeniden oynamaz.
+    offer_key: u64,
     progress: Option<Bar>,
     volume: Option<Bar>,
     elapsed: Option<(SpriteVisual, f32)>,
@@ -327,6 +352,8 @@ impl Island {
             text: Text::new()?,
             view: View::Hidden,
             size: (80.0 * s, 30.0 * s),
+            shift: 0.0,
+            shift_want: 0.0,
             content: None,
             old: Vec::new(),
             win_w,
@@ -336,6 +363,7 @@ impl Island {
             lift: 0.0,
             slid_up: false,
             hits: Vec::new(),
+            offer_key: 0,
             progress: None,
             volume: None,
             elapsed: None,
@@ -374,7 +402,7 @@ impl Island {
     pub fn set_top(&mut self, top_margin: f32) {
         self.top = if self.style == IslandStyle::Notch { 0.0 } else { (top_margin * self.s).round() };
         if !self.slid_up {
-            let _ = self.glass.root.SetOffset(v3(self.win_w / 2.0, self.glass_y()));
+            let _ = self.glass.root.SetOffset(v3(self.win_w / 2.0 + self.shift, self.glass_y()));
         }
     }
 
@@ -456,7 +484,7 @@ impl Island {
             Hit::Volume => self.volume.as_ref()?,
             _ => return None,
         };
-        let ox = (self.win_w - self.size.0) / 2.0;
+        let ox = self.ox();
         let v = ((x as f32 - ox - b.x0) / b.w).clamp(0.0, 1.0);
         Self::set_bar(b, v);
         Some(v)
@@ -470,7 +498,7 @@ impl Island {
         if let Some(c) = self.card_hit(x, y) {
             return c;
         }
-        let ox = ((self.win_w - self.size.0) / 2.0) as i32;
+        let ox = self.ox() as i32;
         let oy = self.top as i32;
         let (lx, ly) = (x - ox, y - oy);
         if lx < 0 || ly < 0 || lx >= self.size.0 as i32 || ly >= self.size.1 as i32 {
@@ -483,9 +511,14 @@ impl Island {
             .unwrap_or(Hit::Pill)
     }
 
+    /// Hapın pencere içindeki sol kenarı.
+    pub(crate) fn ox(&self) -> f32 {
+        (self.win_w - self.size.0) / 2.0 + self.shift
+    }
+
     /// Hapın pencere içindeki dikdörtgeni (hedef boyuta göre).
     pub fn pill_rect(&self) -> RECT {
-        let ox = (self.win_w - self.size.0) / 2.0;
+        let ox = self.ox();
         RECT { left: ox as i32, top: self.top as i32, right: (ox + self.size.0) as i32, bottom: (self.top + self.size.1) as i32 }
     }
 
@@ -539,6 +572,12 @@ impl Island {
         }
 
         let (c, w, h) = self.build(gfx, view, m)?;
+        if self.shift_want != self.shift {
+            self.shift = self.shift_want;
+            if !self.slid_up {
+                mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0 + self.shift, 0.85, 50, 0)?;
+            }
+        }
         self.follow_content(&c, w)?;
         c.SetSize(v2(w, h))?;
         self.glass.content.Children()?.InsertAtTop(&c)?;
@@ -578,7 +617,7 @@ impl Island {
                 self.glass.set_radius(d / 2.0)?;
                 self.glass.root.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
                 mo.fade(&self.glass.root, h!("Opacity"), 1.0, 60, 0)?;
-                mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0, 1.0, 26, 0)?;
+                mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0 + self.shift, 1.0, 26, 0)?;
                 mo.animate(&self.glass.root, h!("Offset.Y"), self.glass_y(), 1.0, 26, 0)?;
                 mo.animate(&self.glass.root, h!("Size.X"), w, 0.8, 34, 95)?;
                 mo.animate(&self.glass.root, h!("Size.Y"), gh, 0.8, 36, 95)?;

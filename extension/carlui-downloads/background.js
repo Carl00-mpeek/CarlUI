@@ -1,8 +1,9 @@
 // CarlUI İndirmeler: indirme yöneticisi gibi çalışır. Tarayıcıda başlayan indirme
-// anında iptal edilir (duraklatmak aktarımı her zaman durdurmaz) ve CarlUI adasına
-// "İndirme bilgisi" kartı olarak sorulur; onay gelmeden hiçbir şey inmez. Karar
-// CarlUI'nın indirmesiyse ya da iptalse tarayıcıda başka bir şey yapılmaz; "Tarayıcıya
-// bırak" denirse indirme tarayıcıda yeniden başlatılır. CarlUI çalışmıyorsa ya da
+// anında iptal edilir (tarayıcının indirme balonu da gizlenir) ve CarlUI adasına
+// "İndirme bilgisi" kartı olarak sorulur; CarlUI karar beklerken dosyayı arka planda
+// indirmeye başlar, reddedilirse siler. Karar
+// ne olursa olsun tarayıcıda başka bir şey yapılmaz. Sağ tık menüsündeki "CarlUI
+// ile indir" bağlantıyı, resmi ya da videoyu aynı karta gönderir (bkz. menu.js). CarlUI çalışmıyorsa ya da
 // indirme yöneticisi kapalıysa hiçbir şeye dokunmaz; o durumda tarayıcının kendi
 // indirmelerinin ilerlemesini adaya bildirir.
 //
@@ -81,60 +82,114 @@ async function call(path, body, timeoutMs) {
 // Chromium `byExtensionId` alanını onCreated'da doldurmuyor, ona güvenilemez.
 const allowed = new Set();
 
+// İndirme yöneticisi açık mı (son /ping). Açık bilindiğinde indirme hiç
+// beklemeden tarayıcıdan alınır; tarayıcı dosyayı göstermez, indirmez.
+let managerOn = null;
+
+async function ping() {
+  const p = await call("/ping", undefined, 800);
+  managerOn = !!(p && p.enabled);
+  if (p && (p.lang === "tr" || p.lang === "en")) lang = p.lang;
+  browserUi(!managerOn);
+  return p;
+}
+
+// Chrome'un indirme balonu/çubuğu: CarlUI indirirken gizli (Firefox'ta yok).
+function browserUi(on) {
+  try { API.downloads.setUiOptions?.({ enabled: on })?.catch?.(() => {}); } catch {}
+}
+
+// Tarayıcıya kalan indirmenin bekletilen "dosya adı" adımı (Chrome): kayıt
+// penceresi CarlUI kararından önce açılmasın diye tutulur.
+const held = new Map();
+
+function release(id) {
+  const suggest = held.get(id);
+  held.delete(id);
+  try { suggest?.(); } catch {}
+}
+
+API.downloads.onDeterminingFilename?.addListener((item, suggest) => {
+  const url = item.finalUrl || item.url || "";
+  if (managerOn !== true || !/^https?:/i.test(url) || allowed.has(item.url) || allowed.has(url)) return false;
+  held.set(item.id, suggest);
+  // Bir şey ters giderse indirme sonsuza dek takılı kalmasın.
+  setTimeout(() => release(item.id), 15000);
+  return true;
+});
+
+ping();
+
 API.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url || "";
   // blob:/data: adresleri yalnızca tarayıcıda anlamlı; onlara karışma.
-  if (!/^https?:/i.test(url) || item.byExtensionId || item.state !== "in_progress") return;
+  if (!/^https?:/i.test(url) || item.byExtensionId || item.state !== "in_progress") {
+    browserUi(true);
+    return;
+  }
   if (allowed.delete(item.url) || allowed.delete(url)) {
     watchProgress();
     return;
   }
 
-  const ping = await call("/ping", undefined, 800);
-  if (!ping || !ping.enabled) {
-    watchProgress();
-    return;
+  if (managerOn === true) {
+    // Yönetici açık: hiç beklemeden al. Sonra doğrula; az önce kapandıysa
+    // indirme tarayıcıda yeniden başlatılır.
+    const stopped = stop(item);
+    const p = await ping();
+    await stopped;
+    if (!p || !p.enabled) return toBrowser(url);
+  } else {
+    // Bilinmiyor: önce dur, sor. CarlUI ya da yönetici kapalıysa kaldığı yerden sürer.
+    const paused = API.downloads.pause(item.id).catch(() => {});
+    const p = await ping();
+    await paused;
+    if (!p || !p.enabled) {
+      release(item.id);
+      try { await API.downloads.resume(item.id); } catch {}
+      watchProgress();
+      return;
+    }
+    await stop(item);
   }
 
-  await stop(item);
+  const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : 0;
+  await offerDownload(url, item.filename || "", size, item.referrer || "");
+});
 
+// İndirmeyi CarlUI adasına "İndirme bilgisi" kartı olarak sorar (çerezler yalnızca
+// bu indirme için yerel adrese gider) ve karar gelene dek bekler.
+async function offerDownload(url, filename, size, referrer) {
   let cookies = "";
   try {
     const list = await API.cookies.getAll({ url });
     cookies = list.map((c) => `${c.name}=${c.value}`).join("; ");
   } catch {}
 
-  const offer = await call(
-    "/offer",
-    {
-      v: 2,
-      url,
-      filename: item.filename || "",
-      size: item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : 0,
-      referrer: item.referrer || "",
-      cookies,
-      ua: navigator.userAgent,
-    },
-    10000
-  );
+  const offer = await call("/offer", { v: 2, url, filename, size, referrer, cookies, ua: navigator.userAgent }, 10000);
 
   // Kart açılamadıysa (CarlUI az önce kapandı) karar soran kimse yok: CarlUI
   // kapalıyken olduğu gibi tarayıcı indirir.
   const action = offer?.id ? await decision(offer.id) : (offer?.action ?? "browser");
-  if (action === "browser") {
-    allowed.add(url);
-    try {
-      await API.downloads.download({ url });
-    } catch {
-      allowed.delete(url);
-    }
+  if (action === "browser") await toBrowser(url);
+}
+
+// İndirmeyi tarayıcıda yeniden başlatır (bu kez sorulmaz, balon görünür).
+async function toBrowser(url) {
+  allowed.add(url);
+  browserUi(true);
+  try {
+    await API.downloads.download({ url });
+  } catch {
+    allowed.delete(url);
   }
-});
+}
 
 // Tarayıcıdaki indirmeyi durdurur ve listeden siler. Küçük dosya iptalden önce
 // bitmiş olabilir; onaysız dosya kalmasın diye o da silinir.
 async function stop(item) {
   try { await API.downloads.cancel(item.id); } catch {}
+  held.delete(item.id);
   try {
     const [d] = await API.downloads.search({ id: item.id });
     if (d?.state === "complete") await API.downloads.removeFile(item.id);
@@ -313,3 +368,6 @@ API.runtime.onMessage.addListener((msg, sender, reply) => {
   run.then((r) => reply(r ?? { ok: false, closed: true, message: L("CarlUI çalışmıyor.", "CarlUI isn't running.") }));
   return true;
 });
+
+// Chrome tek servis çalışanı dosyası yükler; Firefox listedeki dosyaları sırayla yükler.
+if (typeof importScripts === "function") importScripts("menu.js");

@@ -37,7 +37,7 @@ fn is_windows_start(hwnd: HWND) -> bool {
 
 /// Pencerenin süreci yönetici yetkisiyle mi çalışıyor? Belirtecini okuyamıyorsak
 /// (yönetici süreçlerinde normal kullanıcıya erişim verilmez) evet sayılır.
-fn elevated(hwnd: HWND) -> bool {
+pub(crate) fn elevated(hwnd: HWND) -> bool {
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));

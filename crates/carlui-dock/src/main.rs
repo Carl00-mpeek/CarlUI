@@ -26,6 +26,7 @@ mod radial;
 mod resolver;
 mod sandbox;
 mod start_guard;
+mod admin_keys;
 mod screens;
 mod tracker;
 mod bus_events;
@@ -597,6 +598,22 @@ fn first_run_import(cfg: &mut Config) {
 }
 
 fn main() -> Result<()> {
+    // Yönetici yardımcısı ve görevi (bkz. admin_keys): dock'un kendisi açılmaz.
+    match std::env::args().nth(1).as_deref() {
+        Some("--admin-keys") => {
+            admin_keys::run();
+            return Ok(());
+        }
+        Some("--admin-keys-install") => {
+            log::init("dock-admin");
+            std::process::exit(if admin_keys::task::install() { 0 } else { 4 });
+        }
+        Some("--admin-keys-uninstall") => {
+            log::init("dock-admin");
+            std::process::exit(if admin_keys::task::uninstall() { 0 } else { 4 });
+        }
+        _ => {}
+    }
     let sandboxed = sandbox::on();
     log::init(if sandboxed { "dock-sandbox" } else { "dock" });
     let began = std::time::Instant::now();

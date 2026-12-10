@@ -1,19 +1,27 @@
 ## Türkçe
 
-**CarlUI 1.5.9: Aç/Kaydet kutularında Carl Dosyalar; bilgisayar açılırken CarlUI daha hızlı görünür.**
+**CarlUI 1.5.10: IDM benzeri indirme yöneticisi, logo mavisi varsayılan renk ve yönetici uygulamalarında da çalışan Win tuşu.**
 
 **Değişiklikler**
-- **Carl ile seç:** herhangi bir uygulamada Aç ya da Kaydet kutusu açılınca doğrudan Carl Dosyalar gelir. Seçilen dosya kutuya yazılır ve onaylanır. "Windows kutusu" ile Windows'un kutusuna dönebilirsiniz. İsterseniz kutunun sol altına yalnızca bir "Carl ile seç" düğmesi konur. İkisi de Ayarlar > Araçlar'dan açılıp kapatılır.
-- **Daha hızlı açılış:** Windows yeni açıldığında önce ekranda görünenler (dock, tepsi, ada) başlar. Başlat menüsü 2 saniye, genişletici ve asistan 20–30 saniye sonra açılır; böylece açılış sırasında işlemciyi paylaşmazlar.
-- **Dock önce görünür:** dock penceresi hemen ekrana gelir, canlı dock, pil sekmesi ve çark arkasından kurulur.
+- **İndirme kartı:** tarayıcıda bir indirme başlayınca adada bir kart açılır: Sonra indir · İndir · İptal. İndir'e basılana kadar dosya inmez.
+- **Kendiliğinden küçülme:** kart 5 saniye yanıtsız kalırsa adada küçük bir indirme simgesine döner; tıklayınca yeniden açılır. Kartın üstündeki düğmeyle hemen de küçültülebilir.
+- **İlerleme:** inen dosya adada halka olarak görünür (müzik çalarken de). Tıklayınca açılan panelde mavi çubuk ve hız yer alır. Bitince ortada bir pencere çıkar.
+- **Sağ tık "CarlUI ile indir":** Firefox eklentisinde bir bağlantıya sağ tıklayıp doğrudan CarlUI ile indirebilirsiniz.
+- **Logo mavisi:** mor renk her yerden kaldırıldı; varsayılan vurgu rengi artık logo mavisi. Ayarlardan başka bir renk seçilirse o kullanılır.
+- **Bildirim göstergesi:** adadaki bildirim sayısı gri, en fazla 9+ olarak yazılır; yanında bildirimi gönderen uygulamaların logoları görünür.
+- **Yönetici uygulamalarında da çalış:** yönetici olarak çalışan bir uygulama öndeyken Win tuşu artık Windows'un Başlat'ı yerine CarlUI'yi açabilir. Ayarlar > Genel'in en üstünde, önerilir. Bir kez yönetici izni ister; yalnızca Win tuşunu dinleyen küçük bir parça yönetici olarak çalışır.
 
 ---
 
 ## English
 
-**CarlUI 1.5.9: Carl Files in Open/Save dialogs; CarlUI shows up faster when the PC starts.**
+**CarlUI 1.5.10: an IDM-like download manager, logo blue as the default colour, and a Win key that works over admin apps.**
 
 **Changes**
-- **Pick with Carl:** when any app shows an Open or Save dialog, Carl Files opens instead. The picked file is filled into the dialog and confirmed. "Windows dialog" brings the Windows dialog back. If you prefer, only a "Pick with Carl" button is placed at the dialog's bottom left. Both are turned on and off in Settings > Tools.
-- **Faster start:** right after Windows starts, what is on screen (dock, tray, island) starts first. The Start menu opens 2 seconds later, the expander and the assistant 20–30 seconds later, so they don't compete for the CPU during startup.
-- **Dock shows first:** the dock window appears right away; the live dock, battery tab and wheel are set up after it.
+- **Download card:** when a download starts in the browser, a card opens on the island: Download later · Download · Cancel. Nothing is downloaded until you press Download.
+- **Folds by itself:** if the card gets no answer for 5 seconds, it folds into a small download icon on the island; clicking it opens the card again. The button on the card folds it right away.
+- **Progress:** the running download shows as a ring on the island (also while music plays). Clicking opens a panel with a blue bar and the speed. When it finishes, a window appears in the middle of the screen.
+- **Right-click "Download with CarlUI":** in the Firefox extension, right-click a link to download it straight with CarlUI.
+- **Logo blue:** purple is gone everywhere; the default accent is now logo blue. A colour picked in Settings is used instead.
+- **Notification badge:** the island's notification count is grey and shows at most 9+, next to the logos of the apps that sent them.
+- **Work over admin apps too:** while an app running as admin is in front, the Win key can now open CarlUI instead of the Windows Start menu. It's at the top of Settings > General and recommended. It asks for admin rights once; only a small part that listens for the Win key runs as admin.

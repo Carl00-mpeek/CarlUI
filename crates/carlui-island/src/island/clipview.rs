@@ -592,7 +592,7 @@ impl Island {
     pub fn preview_point(&self, x: i32, y: i32) -> Option<(f32, f32)> {
         let p = &self.clip_pv;
         p.inner.as_ref()?;
-        let lx = x as f32 - (self.win_w - self.size.0) / 2.0 - p.origin.0 - p.ox;
+        let lx = x as f32 - self.ox() - p.origin.0 - p.ox;
         let ly = y as f32 - self.top - p.origin.1 - p.oy;
         (lx >= 0.0 && ly >= 0.0 && lx < p.vw && ly < p.vh).then_some((lx, ly))
     }
@@ -770,7 +770,7 @@ impl Island {
         let key = self.clip_pv.pane_key.clone();
         let surf = self.clip_pv.surfaces.iter().find(|x| x.0 == key).map(|x| (x.1.clone(), x.2, x.3));
         self.drop_old_cards();
-        let ox = ((self.win_w - self.size.0) / 2.0).round();
+        let ox = self.ox().round();
         self.overlay.SetOffset(v3(ox, self.top))?;
         let mo = self.motion.clone();
         let head = (CARD_HEAD * s).round();
@@ -886,7 +886,7 @@ impl Island {
             return None;
         }
         let (surf, w, h) = p.surfaces.iter().find(|x| x.0 == p.pane_key).map(|x| (x.1.clone(), x.2, x.3))?;
-        let ox = ((self.win_w - self.size.0) / 2.0).round();
+        let ox = self.ox().round();
         let (px, py, pw, ph) = p.pane;
         let (vx, vy, vw, vh) = (px + 6.0 * self.s, py + (PV_HEAD * self.s).round(), pw - 12.0 * self.s, ph - (PV_HEAD * self.s).round() - 6.0 * self.s);
         let fit = (vw / w).min(vh / h).min(1.0);
@@ -909,7 +909,7 @@ impl Island {
     /// Düzenleyicinin yeri (pencere istemci koordinatı).
     pub fn card_edit_rect(&self) -> Option<RECT> {
         let c = self.clip_pv.card.as_ref()?;
-        let ox = ((self.win_w - self.size.0) / 2.0).round();
+        let ox = self.ox().round();
         let (x, y, w, h) = c.edit;
         Some(RECT { left: (ox + x) as i32, top: (self.top + y) as i32, right: (ox + x + w) as i32, bottom: (self.top + y + h) as i32 })
     }
@@ -925,7 +925,7 @@ impl Island {
     /// Kart açıkken tıklama bölgesi: hap + kart + gölge payı.
     pub(super) fn card_region(&self) -> Option<RECT> {
         let c = self.clip_pv.card.as_ref()?;
-        let ox = ((self.win_w - self.size.0) / 2.0).round();
+        let ox = self.ox().round();
         let m = CARD_SHADOW * self.s;
         let pill = self.pill_rect();
         let (x, y, w, h) = c.to;
@@ -940,7 +940,7 @@ impl Island {
     /// Kart açıkken: düğmeler `Hit::CardBtn`, kartın üstü `Hit::Card`, dışı `Hit::None`.
     pub(super) fn card_hit(&self, x: i32, y: i32) -> Option<Hit> {
         let c = self.clip_pv.card.as_ref()?;
-        let lx = x - ((self.win_w - self.size.0) / 2.0).round() as i32;
+        let lx = x - self.ox().round() as i32;
         let ly = y - self.top as i32;
         if let Some((id, _)) = c.buttons.iter().find(|(_, r)| lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom) {
             return Some(Hit::CardBtn(*id));

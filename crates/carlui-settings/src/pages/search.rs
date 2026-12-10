@@ -71,7 +71,6 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let each = if items.len() > 4 { 88.0 } else { 104.0 };
     f.choice(p, t!("Web araması", "Web search"), t!("Sonuç bulunamayınca bu sitede aranır.", "Searches this site when nothing else matches."), &items, sel.unwrap_or(items.len() - 1), each);
     engines_row(app, p, f, sel.filter(|&i| i >= ENGINES.len()).map(|i| all[i].0.clone()));
-    super::extension::paint(p, f);
 
     // Arama kısaltmalarının listesi bölüm başlığının "i" düğmesinde (paragraf başına bir satır).
     f.section_info(

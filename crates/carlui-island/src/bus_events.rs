@@ -181,6 +181,8 @@ impl App {
                             self.dl_start(g("url"));
                         }
                     }
+                    // İndirmeler uygulamasının komutları.
+                    carlui_dl::cmd::EVENT => self.dl_command(&data),
                     n if n.starts_with("search-") => self.search_event(n, &data),
                     n if n.starts_with("clip-") => self.clip_event(n, &data),
                     n if n.starts_with("hub-") => self.hub_event(n, &data),

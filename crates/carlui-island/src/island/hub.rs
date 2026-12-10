@@ -120,7 +120,7 @@ impl Island {
         Ok(())
     }
 
-    fn hub_icon(&mut self, gfx: &Gfx, n: &Note, px: f32) -> Result<Visual> {
+    pub(super) fn hub_icon(&mut self, gfx: &Gfx, n: &Note, px: f32) -> Result<Visual> {
         if let Some(b) = &n.logo {
             if let Some(v) = self.art(gfx, b, px, 8.0 * self.s)? {
                 return v.cast();
@@ -273,7 +273,7 @@ impl Island {
         kids.InsertAtTop(&track)?;
         let fw = (bw * d.frac()).round();
         if fw >= 1.0 {
-            let fill = if d.paused { self.solid(Rgba(255, 255, 255, 0x66))? } else { self.accent_brush()? };
+            let fill = if d.paused { self.solid(Rgba(255, 255, 255, 0x66))? } else { self.dl_brush()? };
             let (f, _) = self.rrect(fw, bh, bh / 2.0, &fill)?;
             f.SetOffset(v3(PAD * s, by))?;
             kids.InsertAtTop(&f)?;
@@ -389,24 +389,6 @@ impl Island {
             }
         }
         any
-    }
-
-    /// Hapın küçük hâlinde, saklanan bildirim sayısı (saatin sağında).
-    pub(super) fn badge(&self, gfx: &Gfx, kids: &VisualCollection, x: f32, h: f32, n: usize) -> Result<f32> {
-        let s = self.s;
-        let txt = if n > 9 { "9+".to_string() } else { n.to_string() };
-        let (t, tw, th) = carlui_ui::tone::literal(|| self.label(gfx, &txt, 10.0, true, 30.0 * s, 0.95))?;
-        let bh = (16.0 * s).round();
-        let bw = (tw + 9.0 * s).max(bh).round();
-        let (b, _) = self.rrect(bw, bh, bh / 2.0, &self.accent_brush()?)?;
-        let by = ((h - bh) / 2.0).round();
-        b.SetOffset(v3(x.round(), by))?;
-        kids.InsertAtTop(&b)?;
-        // Yazı kutusu değil, rakamın kendisi zeminin ortasına gelsin.
-        let (cx, cy) = self.text.ink(&txt, 10.0 * s, true, 30.0 * s).map_or((tw / 2.0, th / 2.0), |i| (i.mid_x(), i.mid_y()));
-        Self::place(&t, x + bw / 2.0 - cx, by + bh / 2.0 - cy)?;
-        kids.InsertAtTop(&t)?;
-        Ok(bw)
     }
 }
 

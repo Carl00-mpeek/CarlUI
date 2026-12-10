@@ -79,10 +79,32 @@ impl App {
                 self.show_next_note();
             }
             View::Offer => {
-                if let Hit::OfferBtn(b) = h {
-                    self.offer_choice(b);
+                match h {
+                    Hit::OfferBtn(b) => self.offer_choice(b),
+                    Hit::OfferGear => self.offer_gear(),
+                    Hit::OfferFold => {
+                        self.offer_folded = true;
+                        self.refresh(false);
+                    }
+                    _ => {}
                 }
             }
+            View::Clock | View::Media if h == Hit::DlBadge => {
+                // Küçülmüş kart varsa önce o açılır; yoksa indirme paneli.
+                if self.offer_waiting() {
+                    self.offer_unfold();
+                } else {
+                    self.dl_open = true;
+                }
+                self.refresh(false);
+            }
+            View::Download => match h {
+                Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),
+                _ => {
+                    self.dl_open = false;
+                    self.refresh(false);
+                }
+            },
             View::Clock if self.hub_click() => {}
             View::Media | View::Osd if self.hub_click() => {}
             View::Hub => match h {

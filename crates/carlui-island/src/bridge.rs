@@ -47,6 +47,13 @@ use std::{
 pub const PORT: u16 = 47321;
 pub const WM_APP_OFFER: u32 = WM_APP + 30;
 
+/// Sağ tıkla gönderilen, akışla oynatılan videonun sayfası (bkz. `take_stream`).
+static STREAM: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn take_stream() -> Option<String> {
+    STREAM.lock().ok()?.take()
+}
+
 /// Ayarlardaki "İndirme yöneticisi".
 pub static ENABLED: AtomicBool = AtomicBool::new(true);
 /// Ayarlardaki Carl Vault → "Tarayıcıda doldurma" (kasa kapalıyken de eklenti
@@ -57,6 +64,8 @@ pub static VAULT_FILL: AtomicBool = AtomicBool::new(true);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     CarlUI,
+    /// Eklenti protokolünün parçası; kart artık bu seçeneği sunmuyor.
+    #[cfg_attr(not(test), allow(dead_code))]
     Browser,
     Cancel,
 }
@@ -85,10 +94,11 @@ pub struct Offer {
     pub size: u64,
     pub host: String,
     pub headers: String,
-    pub at: Instant,
-    /// Eklenti kararı `/offer/wait` ile soruyor (eski sürüm tek istekte bekler).
-    polled: bool,
+    /// Karar beklerken arka planda başlayan iş (0 = yok; bkz. `dlman::early`).
+    pub job: u64,
     reply: Option<mpsc::Sender<Choice>>,
+    /// Sunucudan arkadan gelen ad ve boyut (kart beklemeden açılır).
+    late: Arc<Mutex<Option<(Option<String>, u64)>>>,
 }
 
 /// Eski eklentinin isteği bu kadar açık kalır.
@@ -97,22 +107,24 @@ const OFFER_TTL: Duration = Duration::from_secs(235);
 const POLL: Duration = Duration::from_secs(20);
 /// Sahipsiz kalan bilet (tarayıcı kapandı) bu kadar sonra atılır.
 const TICKET_TTL: Duration = Duration::from_secs(3600);
-/// Sunucu yanıt vermezse kart ad ve boyutu beklemeden açılır.
-const PROBE_WAIT: Duration = Duration::from_secs(6);
 
 impl Offer {
+    /// Sunucudan gelen ad ve boyutu karta işler; değiştiyse `true`.
+    pub fn fill(&mut self) -> bool {
+        let Some((name, size)) = self.late.lock().ok().and_then(|mut l| l.take()) else { return false };
+        if let Some(n) = name {
+            self.name = n;
+        }
+        if size > 0 {
+            self.size = size;
+        }
+        true
+    }
+
     pub fn answer(&mut self, c: Choice) {
         if let Some(tx) = self.reply.take() {
             let _ = tx.send(c);
         }
-    }
-
-    /// Karar hâlâ tarayıcıya ulaşır mı? Kapanan eklenti indirmeyi yeniden başlatamaz.
-    pub fn browser_listening(&self) -> bool {
-        if !self.polled {
-            return self.at.elapsed() < OFFER_TTL;
-        }
-        LAST_POLL.lock().is_ok_and(|t| t.is_some_and(|t| t.elapsed() < POLL + Duration::from_secs(10)))
     }
 }
 
@@ -151,16 +163,6 @@ fn poll(id: u64) -> &'static str {
             "wait"
         }
     }
-}
-
-/// Ad ve boyut sunucudan; asılı kalan sunucu kartı geciktirmesin.
-fn probe(url: &str, headers: &str) -> (Option<String>, u64) {
-    let (tx, rx) = mpsc::channel();
-    let (url, headers) = (url.to_string(), headers.to_string());
-    std::thread::spawn(move || {
-        let _ = tx.send(crate::dlman::probe(&url, &headers));
-    });
-    rx.recv_timeout(PROBE_WAIT).unwrap_or((None, 0))
 }
 
 pub fn take_offers() -> Vec<Offer> {
@@ -265,7 +267,7 @@ fn handle(mut s: TcpStream, hwnd: isize) {
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let on = ENABLED.load(Ordering::Relaxed);
-    let post = |m: u32, w: usize| unsafe {
+    let post = move |m: u32, w: usize| unsafe {
         let _ = PostMessageW(HWND(hwnd as _), m, WPARAM(w), LPARAM(0));
     };
     match (method.as_str(), path.as_str()) {
@@ -403,21 +405,38 @@ fn handle(mut s: TcpStream, hwnd: isize) {
             } else {
                 Some(rx)
             };
-            // Ad ve boyut sunucudan (IDM'deki gibi): tarayıcı çoğu zaman henüz bilmiyor.
-            let (probed, psize) = probe(&url, &headers);
+            // Kart hemen açılır (tarayıcının bildiği ad ve boyutla); sunucudan
+            // gelen ad ve boyut arkadan işlenir (IDM'deki gibi).
             let given = g("filename").rsplit(['\\', '/']).next().unwrap_or("").to_string();
-            let name = probed.or((!given.is_empty()).then_some(given)).unwrap_or_else(|| crate::dlman::name_from_url(&url));
-            let size = if psize > 0 { psize } else { v.get("size").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) as u64 };
+            let name = if given.is_empty() { crate::dlman::name_from_url(&url) } else { carlui_dl::names::clean(&given) };
+            let size = v.get("size").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) as u64;
+            let late = Arc::new(Mutex::new(None));
             let host = card_host(&url);
             info!("tarayıcıdan indirme teklifi: {name} ({host})");
             if let Ok(mut q) = OFFERS.lock() {
-                q.push_back(Offer { url, name, size, host, headers, at: Instant::now(), polled, reply: Some(tx) });
+                q.push_back(Offer { url: url.clone(), name, size, host, headers: headers.clone(), job: 0, reply: Some(tx), late: late.clone() });
             }
             post(WM_APP_OFFER, 0);
+            std::thread::spawn(move || {
+                if let Ok(i) = carlui_dl::probe(&url, &headers) {
+                    if let Ok(mut l) = late.lock() {
+                        *l = Some((i.name, i.total));
+                    }
+                    post(WM_APP_OFFER, 0);
+                }
+            });
             if let Some(rx) = waiting {
                 let c = rx.recv_timeout(OFFER_TTL).unwrap_or(Choice::Cancel);
                 respond(&mut s, "200 OK", &format!("{{\"action\":\"{}\"}}", c.legacy_action()));
             }
+        }
+        // Sağ tıkla "CarlUI ile indir": akışla oynatılan video (blob:), elde yalnız sayfa adresi var.
+        ("POST", "/offer/page") => {
+            if let Ok(mut p) = STREAM.lock() {
+                *p = Some(g("url"));
+            }
+            post(WM_APP_OFFER, 0);
+            respond(&mut s, "200 OK", "{\"ok\":true}");
         }
         ("POST", "/offer/wait") => {
             let a = poll(v.get("id").and_then(|x| x.as_u64()).unwrap_or(0));
@@ -485,7 +504,6 @@ mod tests {
         let mut o = next_offer();
         o.answer(Choice::Browser);
         assert_eq!(wait(&r), "browser");
-        assert!(o.browser_listening());
 
         // Yanıtsız kalan teklif tarayıcıya dönmez, iptal olur.
         let r = post(addr, "/offer", offer);

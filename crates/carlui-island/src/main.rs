@@ -28,6 +28,8 @@ mod clipping;
 mod dlman;
 mod listening;
 mod offering;
+mod offer_gear;
+mod offer_fold;
 mod pairing;
 mod downloads;
 mod editor;
@@ -154,6 +156,10 @@ struct App {
     /// Dock'taki hayvana son bildirilen çalma durumu (bkz. `pet_signal`).
     pet_music: Option<bool>,
     expanded: bool,
+    /// Haptaki indirme simgesine basıldı: indirme paneli açık.
+    dl_open: bool,
+    /// Yanıtsız kalan indirme kartı haptaki simgeye indi (bkz. `offer_fold`).
+    offer_folded: bool,
     date: bool,
     fullscreen: bool,
     desktop_fg: bool,
@@ -271,11 +277,14 @@ impl App {
         if self.fullscreen {
             return if self.osd.is_some() { View::Osd } else { View::Hidden };
         }
-        if !self.offers.is_empty() {
+        if !self.offers.is_empty() && !self.offer_folded {
             return View::Offer;
         }
         if self.note.is_some() {
             return View::Note;
+        }
+        if self.dl_open && dlman::pill(&self.cfg.download).is_some() {
+            return View::Download;
         }
         if self.hub.level > 0 {
             return View::Hub;
@@ -294,7 +303,7 @@ impl App {
             return View::Media;
         }
         match self.cfg.clock.mode {
-            _ if self.timer.is_some() || dlman::pill(&self.cfg.download).is_some() => View::Clock,
+            _ if self.timer.is_some() || self.offer_waiting() || dlman::pill(&self.cfg.download).is_some() => View::Clock,
             ClockMode::Always => View::Clock,
             // Masaüstünde gizliyken fare üst kenara gidince saat görünür.
             _ if self.peek => View::Clock,
@@ -335,13 +344,17 @@ impl App {
             clip: None,
             hub: if view == View::Hub { Some(self.hub.view(media_on)) } else { None },
             badge: self.hub.notes.len(),
-            timer: self.timer.as_ref().map(|t| t.text()).or_else(|| dlman::pill(&self.cfg.download)),
+            badge_apps: island::badge_apps(&self.hub.notes),
+            timer: self.timer.as_ref().map(|t| t.text()),
+            dl: matches!(view, View::Clock | View::Media | View::Download).then(|| self.dl_mini()).flatten(),
             offer: self.offers.front().filter(|_| view == View::Offer).map(|o| island::OfferView {
                 name: &o.name,
                 size: o.size,
                 host: &o.host,
                 folder: &self.offer_folder,
                 more: self.offers.len() - 1,
+                id: o.job,
+                conns: self.cfg.download.connections,
             }),
         };
         if view != self.island.view {
@@ -730,6 +743,8 @@ fn main() -> Result<()> {
                 recent: VecDeque::new(),
                 pet_music: None,
                 expanded: false,
+                dl_open: false,
+                offer_folded: false,
                 date: false,
                 fullscreen: false,
                 desktop_fg: false,
@@ -767,6 +782,7 @@ fn main() -> Result<()> {
         });
         bridge::start(hwnd.0 as isize);
         appfill::start();
+        with_app(|a| a.dl_restore());
         with_app(|a| {
             bridge::ENABLED.store(a.cfg.launcher.download_manager, Ordering::Relaxed);
             bridge::VAULT_FILL.store(a.cfg.vault.browser_fill, Ordering::Relaxed);

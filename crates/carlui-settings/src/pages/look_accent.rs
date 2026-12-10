@@ -73,7 +73,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let c = &app.cfg.theme;
     let custom = parse_hex(&c.custom_accent);
     let wall = parse_hex(&c.wallpaper_accent);
-    // 7 palet + duvar kâğıdı + özel + renk seçici.
+    // Paletler + duvar kâğıdı + özel + renk seçici.
     let n = Palette::ALL.len() as f32 + 3.0;
     let r = f.row_sub(
         p,

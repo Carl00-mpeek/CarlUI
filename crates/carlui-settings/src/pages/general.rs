@@ -10,6 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let c = &app.cfg.general;
+    // En üstte: önerilen ayar.
+    super::admin_keys::paint(app, p, f);
     f.section(p, t!("Dil", "Language"));
     let langs: [(&str, crate::Act); 3] = [
         (t!("Otomatik", "Auto"), edit(|c| set_lang(c, "auto"))),

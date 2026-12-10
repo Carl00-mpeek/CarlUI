@@ -14,6 +14,9 @@ use windows::{
     },
 };
 
+/// Mozilla'nın onayladığı Firefox eklentisi.
+pub const FIREFOX_STORE: &str = "https://addons.mozilla.org/tr/firefox/addon/carlui/";
+
 pub struct Browsers {
     pub dir: Option<PathBuf>,
     pub firefox: Option<String>,
@@ -75,12 +78,8 @@ pub fn paint(p: &mut P, f: &mut Flow) {
     let r = f.row(p, &name, t!("Geliştirici modu → Paketlenmemiş öğe yükle → eklenti klasörünü seçin.", "Developer mode → Load unpacked → choose the extension folder."), 150.0);
     p.button(R::new(r.right() - 16.0 - 134.0, r.y + (r.h - 32.0) / 2.0, 134.0, 32.0), None, &label, Act::Ext(2), b.chromium.is_some() && b.dir.is_some(), false);
 
-    // Kalıcı kurulum notu da Firefox satırının açıklamasında.
-    let ff_info = t!(
-        "Geçici Eklenti Yükle → klasördeki manifest.json. Firefox kapanınca silinir.\nFirefox'ta kalıcı kurulum Mozilla imzası ister; adımlar klasördeki KURULUM.md dosyasında.",
-        "Load Temporary Add-on → manifest.json in the folder. Removed when Firefox closes.\nA permanent Firefox install needs Mozilla signing; steps are in KURULUM.md in the folder."
-    );
-    let r = f.row(p, t!("Firefox (geçici)", "Firefox (temporary)"), ff_info, 150.0);
-    let ff = if b.firefox.is_some() { t!("Firefox'ta aç", "Open in Firefox") } else { t!("Firefox yok", "No Firefox") };
-    p.button(R::new(r.right() - 16.0 - 134.0, r.y + (r.h - 32.0) / 2.0, 134.0, 32.0), None, ff, Act::Ext(1), b.firefox.is_some() && b.dir.is_some(), false);
+    // Firefox: Mozilla'nın onayladığı eklenti, mağazadan tek tıkla kurulur.
+    let r = f.row(p, "Firefox", t!("Firefox eklenti mağazasından kurulur; güncellemeler kendiliğinden gelir.", "Installs from the Firefox add-ons store; updates arrive by themselves."), 150.0);
+    let ff = if b.firefox.is_some() { t!("Mağazadan kur", "Install") } else { t!("Firefox yok", "No Firefox") };
+    p.button(R::new(r.right() - 16.0 - 134.0, r.y + (r.h - 32.0) / 2.0, 134.0, 32.0), None, ff, Act::Ext(1), b.firefox.is_some(), false);
 }

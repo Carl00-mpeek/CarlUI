@@ -84,10 +84,20 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
         }
     }
 
+    // Yönetici uygulamalarında Win tuşu yardımcısı (ayarlardan açıldıysa).
+    let dock = dir.join("carlui-dock.exe");
+    if dock.exists() && shell::run_hidden("schtasks", &["/Query", "/TN", "CarlUI Admin Keys", "/XML"]).is_some_and(|x| points_into(&x, dir)) {
+        match shell::run_elevated(HWND(rep.hwnd as _), &dock, "--admin-keys-uninstall") {
+            shell::Elevated::Done(_) => {}
+            shell::Elevated::Declined => notes.push(t!("Yönetici tuş görevi kaldırılmadı (yönetici izni verilmedi)", "Admin keys task not removed (admin rights declined)").into()),
+            shell::Elevated::Failed(e) => notes.push(t!(format!("Yönetici tuş görevi kaldırılamadı: {e}"), format!("Couldn't remove the admin keys task: {e}"))),
+        }
+    }
+
     rep.step(t!("Kısayollar ve kayıtlar kaldırılıyor", "Removing shortcuts and registry entries"), 0.55);
     if let Some(m) = shell::menu_dir() {
         // Kurulum hangi dilde yapıldıysa o adlar; ikisi de denenir.
-        for n in ["CarlUI.lnk", "CarlUI Ayarları.lnk", "CarlUI'yi kaldır.lnk", "CarlUI Settings.lnk", "Uninstall CarlUI.lnk", "Carl Vault.lnk", "CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk", "Carl Dosyalar.lnk", "Carl Files.lnk", office::LINK, photos::LINK] {
+        for n in ["CarlUI.lnk", "CarlUI Ayarları.lnk", "CarlUI'yi kaldır.lnk", "CarlUI Settings.lnk", "Uninstall CarlUI.lnk", "Carl Vault.lnk", "CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk", "Carl Dosyalar.lnk", "Carl Files.lnk", "CarlUI İndirmeler.lnk", "CarlUI Downloads.lnk", office::LINK, photos::LINK] {
             let _ = std::fs::remove_file(m.join(n));
         }
         let _ = std::fs::remove_dir(&m);
