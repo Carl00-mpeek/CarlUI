@@ -44,3 +44,15 @@ fn ring_fraction() {
     assert_eq!(super::mini::frac(50, 200), 0.25);
     assert_eq!(super::mini::frac(300, 200), 1.0);
 }
+
+/// İptal istenen iş, bağlantıları kapanmadan listeden kalkar ve geçmişe
+/// "iptal" olarak yazılır.
+#[test]
+fn cancelling_job_leaves_list_at_once() {
+    let j = Job::new(u64::MAX - 7, "http://x/c.bin".into(), String::new(), "c.bin".into(), None, None);
+    j.ctl.pause.store(true, Ordering::Relaxed);
+    assert_eq!(keep::item(&j).state, carlui_dl::store::State::Paused);
+    j.ctl.cancel.store(true, Ordering::Relaxed);
+    assert!(j.cancelling());
+    assert_eq!(keep::item(&j).state, carlui_dl::store::State::Cancelled);
+}

@@ -13,6 +13,7 @@ fn state(j: &Job) -> State {
         FAILED => State::Failed,
         CANCELLED => State::Cancelled,
         PAUSED => State::Paused,
+        _ if j.cancelling() => State::Cancelled,
         _ if j.paused() => State::Paused,
         _ => State::Running,
     }

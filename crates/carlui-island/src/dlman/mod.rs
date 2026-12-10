@@ -63,6 +63,9 @@ pub(crate) struct Job {
     pending: std::sync::atomic::AtomicBool,
     /// Karttan "Tarayıcıya bırak" ya da "İptal": inen dosya da silinir.
     discard: std::sync::atomic::AtomicBool,
+    /// Duraklatma bitmeden "Sürdür"e basıldı: iş parçacığı duraklamış olarak
+    /// çıkarsa hemen yeniden başlatılır.
+    again: std::sync::atomic::AtomicBool,
     /// "Farklı kaydet" ile sonradan seçilen yol ve dosyanın asıl adını alıp almadığı.
     moveto: Mutex<(Option<PathBuf>, bool)>,
 }
@@ -84,6 +87,7 @@ impl Job {
             hidden: Default::default(),
             pending: Default::default(),
             discard: Default::default(),
+            again: Default::default(),
             moveto: Mutex::new((None, false)),
         }
     }
@@ -94,6 +98,11 @@ impl Job {
 
     fn target(&self) -> Option<PathBuf> {
         self.target.lock().ok().and_then(|t| t.clone())
+    }
+
+    /// İptal istendi: bağlantılar arkada kapanırken bile listede görünmez.
+    fn cancelling(&self) -> bool {
+        self.ctl.cancel.load(Ordering::Relaxed)
     }
 
     fn paused(&self) -> bool {
@@ -165,7 +174,7 @@ impl DlRow {
 }
 
 pub fn rows() -> Vec<DlRow> {
-    live().iter().filter(|j| !j.pending.load(Ordering::Relaxed)).map(|j| DlRow { id: j.id, name: j.name(), got: j.got(), total: j.total(), speed: j.ctl.speed(), paused: j.paused() }).collect()
+    live().iter().filter(|j| !j.pending.load(Ordering::Relaxed) && !j.cancelling()).map(|j| DlRow { id: j.id, name: j.name(), got: j.got(), total: j.total(), speed: j.ctl.speed(), paused: j.paused() }).collect()
 }
 
 /// Süren indirmeler: (ad, inen, toplam (0 = bilinmiyor), bayt/sn). Duraklatılanlar hızsız.

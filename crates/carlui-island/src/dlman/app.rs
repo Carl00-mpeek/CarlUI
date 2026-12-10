@@ -55,7 +55,7 @@ impl App {
             .name("download".into())
             .spawn(move || {
                 let r = run(&job, o);
-                let state = match &r {
+                let mut state = match &r {
                     Ok(()) => DONE,
                     Err(e) if e == CANCEL => CANCELLED,
                     Err(e) if e == PAUSE => PAUSED,
@@ -66,6 +66,16 @@ impl App {
                         FAILED
                     }
                 };
+                if state != DONE && job.cancelling() {
+                    // İptal, bağlantılar kapanırken başka bir sonla yarıştı: yarım dosya kalmasın.
+                    if state != CANCELLED {
+                        keep::drop_part(&keep::item(&job));
+                    }
+                    state = CANCELLED;
+                } else if matches!(state, PAUSED | FAILED) && job.again.load(Ordering::Relaxed) {
+                    // Duraklarken "Sürdür" denmişti: zamanlayıcı yeniden başlatır.
+                    state = PAUSED;
+                }
                 job.ctl.speed.store(0f64.to_bits(), Ordering::Relaxed);
                 job.state.store(state, Ordering::Relaxed);
                 unsafe {
@@ -90,11 +100,20 @@ impl App {
             }
             PAUSED => {
                 info!("indirme sürdürülüyor: {} ({} bayt sonrası)", j.url, j.got());
+                j.again.store(false, Ordering::Relaxed);
                 j.ctl.pause.store(false, Ordering::Relaxed);
                 j.state.store(RUNNING, Ordering::Relaxed);
                 self.dl_spawn(j);
             }
-            // Duraklatma isteği verildi, iş parçacığı henüz bırakmadı: bekle.
+            // Duraklatma isteği verildi, bağlantılar henüz kapanmadı (yavaş sunucuda
+            // sürebilir): beklemeden sürdürülür. Hâlâ açık bağlantılar devam eder;
+            // hepsi kapanmışsa iş parçacığı çıkınca yeniden başlatılır.
+            RUNNING => {
+                info!("indirme duraklarken sürdürüldü: {}", j.url);
+                j.again.store(true, Ordering::Relaxed);
+                j.ctl.pause.store(false, Ordering::Relaxed);
+                self.refresh(true);
+            }
             _ => {}
         }
         keep::save();
@@ -104,11 +123,18 @@ impl App {
     pub(crate) fn dl_cancel_one(&mut self, id: u64) {
         let Some(j) = find(id) else { return };
         j.ctl.cancel.store(true, Ordering::Relaxed);
+        j.again.store(false, Ordering::Relaxed);
         if j.state.load(Ordering::Relaxed) == PAUSED {
             // Çalışan iş parçacığı yok: yarım dosyayı burada sil.
             keep::drop_part(&keep::item(&j));
             j.state.store(CANCELLED, Ordering::Relaxed);
             self.dl_tick();
+        } else {
+            // Bağlantılar arkada kapanır (yavaş sunucuda birkaç saniye sürebilir);
+            // satır hemen kalkar, iş parçacığı çıkınca yarım dosya silinir.
+            info!("indirme iptal ediliyor: {}", j.url);
+            keep::save();
+            self.refresh(true);
         }
     }
 
@@ -120,6 +146,14 @@ impl App {
     }
 
     pub(crate) fn dl_tick(&mut self) {
+        // Duraklarken "Sürdür" denen ve duraklamış olarak çıkan işler.
+        for j in jobs() {
+            if j.state.load(Ordering::Relaxed) == PAUSED && !j.paused() && !j.cancelling() && j.again.swap(false, Ordering::Relaxed) {
+                info!("indirme sürdürülüyor: {} ({} bayt sonrası)", j.url, j.got());
+                j.state.store(RUNNING, Ordering::Relaxed);
+                self.dl_spawn(j);
+            }
+        }
         let finished: Vec<Arc<Job>> = {
             let Ok(mut v) = JOBS.lock() else { return };
             let (done, keep): (Vec<_>, Vec<_>) = v.drain(..).partition(|j| !j.pending.load(Ordering::Relaxed) && matches!(j.state.load(Ordering::Relaxed), DONE | FAILED | CANCELLED));
