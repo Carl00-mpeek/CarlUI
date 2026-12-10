@@ -37,18 +37,26 @@ pub fn content_range_start(v: &str) -> Option<u64> {
 }
 
 /// Dosyayı tanır. Dosya yerine sayfa gelirse (Drive'ın "Yine de indir"
-/// onayı) sayfadaki indirme formu izlenir; izlenemezse `page::message` hatası.
+/// onayı) sayfadaki indirme formu izlenir; sayfanın verdiği çerezler (onay
+/// çerezi) sonraki isteğe eklenir. İzlenemezse `page::message` hatası.
 pub fn probe(url: &str, headers: &str) -> Result<Info, Fail> {
-    let mut url = url.to_string();
+    let (mut url, mut headers) = (url.to_string(), headers.to_string());
     for _ in 0..3 {
-        let c = http::get_with(&url, headers, "Range: bytes=0-0")?;
+        let c = http::get_with(&url, &headers, "Range: bytes=0-0")?;
         let disposition = c.header(WINHTTP_QUERY_CONTENT_DISPOSITION);
         if !page::is_page(c.header(WINHTTP_QUERY_CONTENT_TYPE).as_deref(), disposition.as_deref(), &c.url) {
             return Ok(info(&c, disposition));
         }
-        let (at, hdrs) = (c.url.clone(), c.headers.clone());
+        let at = c.url.clone();
+        let first = c.set_cookies();
+        let hdrs = http::with_cookies(&c.headers, &first);
         drop(c);
-        let html = body(&http::get(&at, &hdrs)?);
+        let p = http::get(&at, &hdrs)?;
+        let second = p.set_cookies();
+        info!("onay sayfası {} yeni çerez verdi", first.len() + second.len());
+        headers = http::with_cookies(&p.headers, &second);
+        let html = body(&p);
+        drop(p);
         // Form aynı yere dönüyorsa sunucu onayı kabul etmiyor (ör. oturum yok): boşuna dönme.
         match page::next(&html, &at).filter(|n| *n != url && *n != at) {
             Some(n) => {

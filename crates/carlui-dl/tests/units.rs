@@ -153,3 +153,12 @@ fn history_keeps_live() {
     assert_eq!(out[0].id, 0, "süren kayıt atılmaz");
     assert_eq!(out[1].id, 11);
 }
+
+#[test]
+fn set_cookies_merge() {
+    use carlui_dl::http::with_cookies;
+    let set = vec!["b=2; Path=/; Secure".to_string(), "c=3".to_string()];
+    assert_eq!(with_cookies("Referer: x\r\nCookie: a=1; b=old", &set), "Referer: x\r\nCookie: a=1; b=2; c=3");
+    assert_eq!(with_cookies("Referer: x", &set), "Referer: x\r\nCookie: b=2; c=3");
+    assert_eq!(with_cookies("", &[]), "");
+}

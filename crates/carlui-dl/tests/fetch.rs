@@ -56,6 +56,13 @@ fn confirmation_page_is_followed_not_saved() {
     let i = probe(&format!("{base}/gate/5000"), "").unwrap();
     assert_eq!((i.total, i.ranges), (5000, true));
     assert_eq!(i.url, format!("{base}/r/5000?confirm=t"));
+    // Onay çerezi sonraki isteğe taşınır; dosya o çerezle bütünüyle iner.
+    let i = probe(&format!("{base}/cgate/300000"), "Cookie: oturum=abc").unwrap();
+    assert_eq!((i.total, i.url.as_str()), (300_000, format!("{base}/cr/300000?confirm=t").as_str()));
+    assert!(i.headers.contains("oturum=abc") && i.headers.contains("dl_ok=1"));
+    let part = temp("cgate");
+    assert_eq!(fetch(&i, &part, 4, &Ctl::default()), End::Done);
+    check(&part, 300_000);
     let e = probe(&format!("{base}/page/x.rar"), "").unwrap_err();
     assert!(carlui_dl::page::refused(&e.text()));
 }

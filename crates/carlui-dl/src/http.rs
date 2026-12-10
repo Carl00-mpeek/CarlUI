@@ -63,13 +63,33 @@ pub struct Conn {
 
 impl Conn {
     fn query(&self, level: u32, name: Option<&str>) -> Option<String> {
-        let mut buf = vec![0u16; 2048];
+        self.query_at(level, name, &mut 0)
+    }
+
+    /// `idx`. değer; WinHTTP `idx`'i bir sonrakine ilerletir (tekrarlanan başlıklar).
+    fn query_at(&self, level: u32, name: Option<&str>, idx: &mut u32) -> Option<String> {
+        let mut buf = vec![0u16; 8192];
         let mut len = (buf.len() * 2) as u32;
-        let mut idx = 0u32;
         let n = name.map(wide);
         let np = n.as_ref().map(|v| PCWSTR(v.as_ptr())).unwrap_or(PCWSTR::null());
-        unsafe { WinHttpQueryHeaders(self.req.0, level, np, Some(buf.as_mut_ptr() as _), &mut len, &mut idx) }.ok()?;
+        unsafe { WinHttpQueryHeaders(self.req.0, level, np, Some(buf.as_mut_ptr() as _), &mut len, idx) }.ok()?;
         Some(String::from_utf16_lossy(&buf[..len as usize / 2]))
+    }
+
+    /// Bütün `Set-Cookie` başlıkları.
+    pub fn set_cookies(&self) -> Vec<String> {
+        let (mut out, mut idx) = (Vec::new(), 0u32);
+        while out.len() < 64 {
+            let before = idx;
+            match self.query_at(WINHTTP_QUERY_SET_COOKIE, None, &mut idx) {
+                Some(v) => out.push(v),
+                None => break,
+            }
+            if idx == before {
+                break;
+            }
+        }
+        out
     }
 
     pub fn header(&self, level: u32) -> Option<String> {
@@ -167,6 +187,32 @@ pub fn resolve(base: &str, loc: &str) -> String {
 /// `Cookie` başlığı olmadan.
 pub fn without_cookie(headers: &str) -> String {
     headers.split("\r\n").filter(|h| !h.to_ascii_lowercase().starts_with("cookie:")).collect::<Vec<_>>().join("\r\n")
+}
+
+/// Sunucunun verdiği çerezleri (`Set-Cookie`) `Cookie` başlığına işler: aynı
+/// adlı çerez yenilenir, yenisi eklenir, `Cookie` yoksa açılır.
+pub fn with_cookies(headers: &str, set: &[String]) -> String {
+    let fresh: Vec<(&str, &str)> = set.iter().filter_map(|s| s.split(';').next()?.trim().split_once('=')).map(|(n, v)| (n.trim(), v.trim())).filter(|(n, _)| !n.is_empty()).collect();
+    if fresh.is_empty() {
+        return headers.to_string();
+    }
+    let mut lines: Vec<String> = headers.split("\r\n").filter(|l| !l.is_empty()).map(str::to_string).collect();
+    let at = lines.iter().position(|l| l.to_ascii_lowercase().starts_with("cookie:"));
+    let mut jar: Vec<(String, String)> = at
+        .map(|i| lines[i][7..].split(';').filter_map(|c| c.trim().split_once('=')).map(|(n, v)| (n.trim().to_string(), v.trim().to_string())).collect())
+        .unwrap_or_default();
+    for (n, v) in fresh {
+        match jar.iter_mut().find(|(k, _)| k == n) {
+            Some(e) => e.1 = v.to_string(),
+            None => jar.push((n.to_string(), v.to_string())),
+        }
+    }
+    let line = format!("Cookie: {}", jar.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join("; "));
+    match at {
+        Some(i) => lines[i] = line,
+        None => lines.push(line),
+    }
+    lines.join("\r\n")
 }
 
 /// Başlıklara bir satır ekler.
