@@ -38,14 +38,14 @@ pub fn content_range_start(v: &str) -> Option<u64> {
 
 /// Dosyayı tanır. Dosya yerine sayfa gelirse (Drive'ın "Yine de indir"
 /// onayı) sayfadaki indirme formu izlenir; sayfanın verdiği çerezler (onay
-/// çerezi) sonraki isteğe eklenir. Tarayıcı çerezleriyle yine sayfa gelirse
-/// (Drive oturum çerezleriyle onayı kabul etmiyor) çerezsiz bir kez daha
-/// denenir: herkese açık dosya öyle iner. İzlenemezse `page::message` hatası.
+/// çerezi) sonraki isteğe eklenir. Tarayıcı başlıklarıyla (çerez, Referer,
+/// User-Agent) yine sayfa gelirse Drive onayı kabul etmiyor demektir; başlıksız
+/// bir kez daha denenir: herkese açık dosya öyle iner. İzlenemezse `page::message` hatası.
 pub fn probe(url: &str, headers: &str) -> Result<Info, Fail> {
     match follow(url, headers) {
-        Err(e) if page::refused(&e.text()) && http::without_cookie(headers) != headers => {
-            info!("çerezlerle dosya yerine sayfa geldi; çerezsiz deneniyor");
-            follow(url, &http::without_cookie(headers))
+        Err(e) if page::refused(&e.text()) && !headers.is_empty() => {
+            info!("tarayıcı başlıklarıyla dosya yerine sayfa geldi; başlıksız deneniyor");
+            follow(url, "")
         }
         r => r,
     }
