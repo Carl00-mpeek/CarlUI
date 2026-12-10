@@ -1,8 +1,6 @@
 //! CPU yönlendirme:
-//! - Güç modu: Windows'un Ayarlar > Güç'teki "En iyi güç verimliliği /
-//!   Dengeli / En iyi performans" seçeneği (powrprof "overlay" şeması). Bu,
-//!   zamanlayıcının işleri P mi E çekirdeklerine mi koyacağını ve frekans
-//!   tavanını belirler.
+//! - Güç modu: güç planı (bkz. `plan`). Zamanlayıcının işleri P mi E
+//!   çekirdeklerine mi koyacağını ve frekans tavanını belirler.
 //! - Süreç başına çekirdek ataması: Windows CPU Set'leri. Bir sürece yalnızca
 //!   P ya da yalnızca E çekirdekleri verilebilir (yönetici gerekmez, kendi
 //!   süreçlerimiz için).
@@ -21,45 +19,8 @@ use windows::{
     },
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mode {
-    Saver,
-    Balanced,
-    Performance,
-}
-
-const SAVER: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
-const PERF: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
-
-type GetOverlay = unsafe extern "system" fn(*mut GUID) -> u32;
-type SetOverlay = unsafe extern "system" fn(GUID) -> u32;
-
-fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
-    unsafe { GetProcAddress(LoadLibraryW(w!("powrprof.dll")).ok()?, name) }
-}
-
-pub fn mode() -> Mode {
-    let Some(f) = powrprof(s!("PowerGetEffectiveOverlayScheme")) else { return Mode::Balanced };
-    let f: GetOverlay = unsafe { std::mem::transmute(f) };
-    let mut g = GUID::zeroed();
-    unsafe { f(&mut g) };
-    match g {
-        SAVER => Mode::Saver,
-        PERF => Mode::Performance,
-        _ => Mode::Balanced,
-    }
-}
-
-pub fn set_mode(m: Mode) -> bool {
-    let Some(f) = powrprof(s!("PowerSetActiveOverlayScheme")) else { return false };
-    let f: SetOverlay = unsafe { std::mem::transmute(f) };
-    let g = match m {
-        Mode::Saver => SAVER,
-        Mode::Balanced => GUID::zeroed(),
-        Mode::Performance => PERF,
-    };
-    unsafe { f(g) == 0 }
-}
+mod plan;
+pub use plan::{mode, set_mode, Mode};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Route {
@@ -134,10 +95,18 @@ pub fn set_route(pid: u32, r: Route) -> bool {
     ok
 }
 
+type NtQip = unsafe extern "system" fn(HANDLE, u32, *mut core::ffi::c_void, u32, *mut u32) -> i32;
+/// ProcessPowerThrottlingState: GetProcessInformation bu sınıfı yalnız
+/// Windows 11'de okuyabiliyor (Win10'da hata 87); ntdll yolu ikisinde de çalışır.
+const PROCESS_POWER_THROTTLING_STATE_CLASS: u32 = 77;
+
 pub fn eco(pid: u32) -> Option<bool> {
+    let f = unsafe { GetProcAddress(LoadLibraryW(w!("ntdll.dll")).ok()?, s!("NtQueryInformationProcess"))? };
+    let f: NtQip = unsafe { std::mem::transmute(f) };
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let mut st = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ..Default::default() };
-    let ok = unsafe { GetProcessInformation(h, ProcessPowerThrottling, &mut st as *mut _ as *mut _, std::mem::size_of_val(&st) as u32) }.is_ok();
+    let mut ret = 0u32;
+    let ok = unsafe { f(h, PROCESS_POWER_THROTTLING_STATE_CLASS, &mut st as *mut _ as *mut _, std::mem::size_of_val(&st) as u32, &mut ret) } >= 0;
     unsafe {
         let _ = CloseHandle(h);
     }
