@@ -56,3 +56,27 @@ fn cancelling_job_leaves_list_at_once() {
     assert!(j.cancelling());
     assert_eq!(keep::item(&j).state, carlui_dl::store::State::Cancelled);
 }
+
+/// Seçilen klasör kullanılır; açılamıyorsa dosya İndirilenler'e iner.
+#[test]
+fn chosen_folder_then_fallback() {
+    let dir = std::env::temp_dir().join(format!("carlui-dlfolder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (pick, down, broken) = (dir.join("secilen"), dir.join("indirilenler"), dir.join("dosya"));
+    std::fs::write(&broken, b"x").unwrap();
+    assert_eq!(run::ready(Some(pick.clone()), Some(down.clone()), "a.bin", true), Ok(pick.clone()));
+    assert!(pick.is_dir() && !down.exists());
+    // Bir dosyanın altına klasör açılamaz: erişilemeyen sürücü gibi.
+    assert_eq!(run::ready(Some(broken.join("alt")), Some(down.clone()), "a.bin", true), Ok(down));
+    assert!(run::ready(Some(broken.join("alt")), None, "a.bin", true).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn folder_from_settings() {
+    use carlui_core::config::DownloadConfig;
+    let c = DownloadConfig { folder: r"D:\Inen".into(), sort: false, ..Default::default() };
+    assert_eq!(folder_for(&c, "x.exe"), Some(PathBuf::from(r"D:\Inen")));
+    assert_eq!(DownloadConfig::default().base(), carlui_core::win::downloads_dir());
+}

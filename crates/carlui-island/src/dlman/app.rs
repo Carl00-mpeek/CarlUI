@@ -13,7 +13,7 @@ use carlui_dl::{
 
 impl App {
     fn dl_opts(&self) -> Opts {
-        Opts { conns: self.cfg.download.connections.clamp(1, 64) as usize, sort: self.cfg.download.sort }
+        Opts { conns: self.cfg.download.connections.clamp(1, 64) as usize, sort: self.cfg.download.sort, base: self.cfg.download.base() }
     }
 
     pub(crate) fn dl_start(&mut self, url: String) {

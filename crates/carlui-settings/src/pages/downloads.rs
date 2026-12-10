@@ -23,6 +23,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         conns,
         56.0,
     );
+    super::downloads_folder::paint(app, p, f);
     f.toggle(p, t!("Önceden indir", "Start early"), t!("Kart açılır açılmaz arka planda inmeye başlar.", "Starts downloading in the background as soon as the card opens."), cfg.download.early, |c| c.download.early ^= true);
     f.toggle(p, t!("Türe göre klasörle", "Sort by type"), t!("Video, Müzik, Belgeler… klasörlerine ayırır.", "Sorts into Video, Music, Documents… folders."), cfg.download.sort, |c| c.download.sort ^= true);
     f.toggle(p, t!("Bitince pencere aç", "Window when done"), t!("Aç / Klasörü aç düğmeleri olan küçük pencere.", "Small window with Open / Show in folder."), cfg.download.done_window, |c| c.download.done_window ^= true);

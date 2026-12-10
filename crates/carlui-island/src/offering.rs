@@ -42,8 +42,7 @@ impl App {
 
     /// Karttaki klasör satırı: öndeki dosyanın ineceği (tür) klasör.
     fn offer_folder_update(&mut self) {
-        let sort = self.cfg.download.sort;
-        if let Some(d) = self.offers.front().and_then(|o| crate::dlman::folder_for(&o.name, sort)) {
+        if let Some(d) = self.offers.front().and_then(|o| crate::dlman::folder_for(&self.cfg.download, &o.name)) {
             self.offer_folder = d.display().to_string();
         }
     }

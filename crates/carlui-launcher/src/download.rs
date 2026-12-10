@@ -1,7 +1,7 @@
 //! Bu modül "bağlantıyı tarayıcı açmadan indir" önerisini çözüyor: arama
 //! kutusuna dosya bağlantısı yapıştırılınca (".zip", ".exe", ".pdf" …) ya da
 //! "indir <adres>" yazılınca "İndir" sonucu çıkar; seçilince adanın indirme
-//! yöneticisi İndirilenler'e indirir ve ilerlemeyi hapta gösterir.
+//! yöneticisi dosyayı indirir ve ilerlemeyi hapta gösterir.
 //! "indirmeyi iptal et" süren indirmeleri durdurur. Ayarlardan kapatılabilir.
 
 use crate::search::{norm, Act, Icon, Item};
@@ -29,7 +29,7 @@ fn item(url: &str) -> Item {
         "" => url.to_string(),
         n => n.replace("%20", " "),
     };
-    let mut it = Item::new(t!(format!("İndir: {name}"), format!("Download: {name}")), t!("İndirilenler'e · ilerleme adada", "To Downloads · progress on the island"), Icon::Glyph('\u{E896}'), Act::Download(url.to_string()), "İndir");
+    let mut it = Item::new(t!(format!("İndir: {name}"), format!("Download: {name}")), t!("CarlUI ile · ilerleme adada", "With CarlUI · progress on the island"), Icon::Glyph('\u{E896}'), Act::Download(url.to_string()), "İndir");
     it.key = "download".into();
     it
 }

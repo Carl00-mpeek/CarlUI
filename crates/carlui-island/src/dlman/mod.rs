@@ -1,8 +1,8 @@
 //! Bu modül "tarayıcı açmadan bir dosyayı indir ve ilerlemesini gör" sorununu
 //! şu yöntemle çözüyor: indirme `carlui-dl` motoruyla ayrı bir iş
 //! parçacığında, sunucu izin veriyorsa birden çok bağlantıyla (ayarlardan
-//! 8/16/32/64) iner. Dosya türüne göre İndirilenler\Programlar,
-//! Sıkıştırılmış… klasörüne yazılır. Hapta gerçek yüzde ve hız görünür;
+//! 8/16/32/64) iner. Ayarlardan seçilen klasöre (varsayılan
+//! İndirilenler), türüne göre Programlar, Sıkıştırılmış… altına yazılır. Hapta gerçek yüzde ve hız görünür;
 //! bitince "Aç / Klasörü aç" penceresi (İndirmeler uygulaması) açılır.
 //!
 //! Yarım dosya `.carlui-part` adıyla durur, yalnızca tamamlanınca asıl adını
@@ -263,9 +263,10 @@ pub fn name_from_url(url: &str) -> String {
     carlui_dl::names::from_url(url)
 }
 
-/// Dosyanın ineceği klasör (tür klasörü açıksa İndirilenler\Programlar…).
-pub fn folder_for(name: &str, sort: bool) -> Option<PathBuf> {
-    carlui_core::win::downloads_dir().map(|d| carlui_dl::category::folder(&d, name, sort))
+/// Dosyanın ineceği klasör: ayarlardan seçilen (boşsa İndirilenler); tür
+/// klasörü açıksa onun altındaki Programlar, Video…
+pub fn folder_for(c: &carlui_core::config::DownloadConfig, name: &str) -> Option<PathBuf> {
+    c.base().map(|d| carlui_dl::category::folder(&d, name, c.sort))
 }
 
 /// Tıklanınca dosyayı açar.

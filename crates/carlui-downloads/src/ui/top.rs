@@ -14,8 +14,8 @@ impl Ui {
         let (y, bh) = (12.0, 34.0);
         let right = w - PAD;
         let info = t!(
-            "İndirme bağlantısını yapıştır, İndir'e bas. Tarayıcıdaki indirmeleri CarlUI kendiliğinden yakalar. Dosyalar türüne göre İndirilenler altındaki klasörlere gider.",
-            "Paste a download link and press Download. CarlUI picks up browser downloads by itself. Files go to type folders under Downloads."
+            "İndirme bağlantısını yapıştır, İndir'e bas. Tarayıcıdaki indirmeleri CarlUI kendiliğinden yakalar. Dosyalar türüne göre indirme klasörünün altına gider; klasör Ayarlar > İndirmeler'den seçilir.",
+            "Paste a download link and press Download. CarlUI picks up browser downloads by itself. Files are sorted by type under the download folder, which you can choose in Settings > Downloads."
         );
         self.info.button(p, right - 16.0, y + bh / 2.0, info, A::Info);
         let go = R::new(right - 16.0 - 12.0 - 110.0, y, 110.0, bh);

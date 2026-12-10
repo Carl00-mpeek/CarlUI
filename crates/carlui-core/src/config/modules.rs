@@ -147,11 +147,23 @@ pub struct DownloadConfig {
     pub done_window: bool,
     /// Karar beklerken (İndir'e basılmadan) arka planda inmeye başlar.
     pub early: bool,
+    /// Dosyaların ineceği klasör; boşsa Windows'un İndirilenler klasörü.
+    pub folder: String,
+}
+
+impl DownloadConfig {
+    /// İndirmelerin ana klasörü (tür klasörleri bunun altında açılır).
+    pub fn base(&self) -> Option<std::path::PathBuf> {
+        match self.folder.trim() {
+            "" => crate::win::downloads_dir(),
+            f => Some(expand_env(f).into()),
+        }
+    }
 }
 
 impl Default for DownloadConfig {
     fn default() -> Self {
-        Self { name: true, percent: true, size: true, speed: true, eta: true, others: true, connections: 16, sort: true, done_window: true, early: true }
+        Self { name: true, percent: true, size: true, speed: true, eta: true, others: true, connections: 16, sort: true, done_window: true, early: true, folder: String::new() }
     }
 }
 

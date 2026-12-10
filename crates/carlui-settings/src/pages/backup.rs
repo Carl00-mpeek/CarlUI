@@ -5,29 +5,9 @@
 
 use carlui_core::config::{self, Config};
 use super::backup_set;
-use windows::core::{w, HSTRING, PWSTR};
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
+use windows::core::{w, PWSTR};
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
-use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
-
-/// Yedeğin konacağı klasörü seçtirir; iptalde None.
-fn pick_folder() -> Option<std::path::PathBuf> {
-    if crate::meta::probing() {
-        return None;
-    }
-    unsafe {
-        let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let _ = dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-        let _ = dlg.SetTitle(&HSTRING::from(t!("Yedeğin kaydedileceği klasörü seç", "Choose where to save the backup")));
-        dlg.Show(GetActiveWindow()).ok()?;
-        let item = dlg.GetResult().ok()?;
-        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let s = p.to_string().ok();
-        CoTaskMemFree(Some(p.0 as _));
-        s.map(Into::into)
-    }
-}
 
 /// Yedek klasöründeki ya da tek başına bir .toml dosyası seçtirir; iptalde None.
 fn dialog() -> Option<std::path::PathBuf> {
@@ -62,7 +42,7 @@ fn today() -> String {
 /// görünümler, düzenler, hayvan paketleri). İptalde `Ok(None)`; başarıda kullanıcıya
 /// gösterilecek mesaj (klasör yolu dahil). Hata olursa açıklamasını döner.
 pub fn export(cfg: &Config) -> Result<Option<String>, String> {
-    let Some(base) = pick_folder() else { return Ok(None) };
+    let Some(base) = super::folder_pick::pick(t!("Yedeğin kaydedileceği klasörü seç", "Choose where to save the backup"), None) else { return Ok(None) };
     let text = config::to_text(cfg).ok_or_else(|| t!("Ayarlar metne çevrilemedi.", "Could not serialize the settings.").to_string())?;
     let cfg_dir = carlui_core::paths::config_file().parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let folder = backup_set::export(&base, &today(), &text, &cfg_dir, &carlui_core::paths::data_dir()).map_err(|e| format!("{}: {e}", base.display()))?;
