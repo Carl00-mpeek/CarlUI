@@ -63,6 +63,10 @@ fn confirmation_page_is_followed_not_saved() {
     let part = temp("cgate");
     assert_eq!(fetch(&i, &part, 4, &Ctl::default()), End::Done);
     check(&part, 300_000);
+    // Tarayıcı çerezleriyle sayfa gelirse çerezsiz denenir.
+    let i = probe(&format!("{base}/nc/4000"), "Cookie: SID=x").unwrap();
+    assert_eq!(i.total, 4000);
+    assert!(!i.headers.contains("SID"));
     let e = probe(&format!("{base}/page/x.rar"), "").unwrap_err();
     assert!(carlui_dl::page::refused(&e.text()));
 }

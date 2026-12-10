@@ -38,8 +38,20 @@ pub fn content_range_start(v: &str) -> Option<u64> {
 
 /// Dosyayı tanır. Dosya yerine sayfa gelirse (Drive'ın "Yine de indir"
 /// onayı) sayfadaki indirme formu izlenir; sayfanın verdiği çerezler (onay
-/// çerezi) sonraki isteğe eklenir. İzlenemezse `page::message` hatası.
+/// çerezi) sonraki isteğe eklenir. Tarayıcı çerezleriyle yine sayfa gelirse
+/// (Drive oturum çerezleriyle onayı kabul etmiyor) çerezsiz bir kez daha
+/// denenir: herkese açık dosya öyle iner. İzlenemezse `page::message` hatası.
 pub fn probe(url: &str, headers: &str) -> Result<Info, Fail> {
+    match follow(url, headers) {
+        Err(e) if page::refused(&e.text()) && http::without_cookie(headers) != headers => {
+            info!("çerezlerle dosya yerine sayfa geldi; çerezsiz deneniyor");
+            follow(url, &http::without_cookie(headers))
+        }
+        r => r,
+    }
+}
+
+fn follow(url: &str, headers: &str) -> Result<Info, Fail> {
     let (mut url, mut headers) = (url.to_string(), headers.to_string());
     for _ in 0..3 {
         let c = http::get_with(&url, &headers, "Range: bytes=0-0")?;

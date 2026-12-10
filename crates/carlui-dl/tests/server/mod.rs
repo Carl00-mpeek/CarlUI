@@ -9,6 +9,7 @@
 //! - `/gate/<boyut>` dosya yerine onay sayfası (formu `/r/<boyut>`'a gider)
 //! - `/page/…`       dosya yerine formsuz sayfa
 //! - `/cgate/<boyut>` onay sayfası çerez verir; `/cr/<boyut>` çerezsiz yine sayfa
+//! - `/nc/<boyut>`   çerez gelirse sayfa, gelmezse dosya (Drive oturum çerezi gibi)
 //! - diğerleri 404
 
 #![allow(dead_code)]
@@ -37,7 +38,7 @@ pub fn body(size: u64) -> Vec<u8> {
 /// `/cgate/<boyut>`: onay sayfası `dl_ok=1` çerezini verir, formu `/cr/<boyut>`'a
 /// gider; `/cr/` o çerez yoksa dosya yerine yine (çerezsiz) sayfayı döndürür.
 /// `/page/…`: formsuz sayfa (giriş sayfası gibi). Dönüş: (sayfa, çerez verilsin mi).
-fn gate_page(path: &str, cookie: bool) -> Option<(String, bool)> {
+fn gate_page(path: &str, cookie: bool, jar: bool) -> Option<(String, bool)> {
     let form = |to: &str| format!(r#"<html><form id="download-form" action="{to}" method="get"><input type="hidden" name="confirm" value="t"></form></html>"#);
     if let Some(size) = path.strip_prefix("/gate/") {
         return Some((form(&format!("/r/{size}")), false));
@@ -47,6 +48,9 @@ fn gate_page(path: &str, cookie: bool) -> Option<(String, bool)> {
     }
     if let Some(size) = path.strip_prefix("/cr/").filter(|_| !cookie) {
         return Some((form(&format!("/cr/{size}")), false));
+    }
+    if path.starts_with("/nc/") && jar {
+        return Some(("<html>Virüs taraması yapılamıyor</html>".to_string(), false));
     }
     path.starts_with("/page/").then(|| ("<html>Oturum açın</html>".to_string(), false))
 }
@@ -81,6 +85,7 @@ fn serve(mut s: TcpStream, sh: &Shared) -> std::io::Result<()> {
     let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
     let mut range = None;
     let mut cookie = false;
+    let mut jar = false;
     loop {
         let mut h = String::new();
         if r.read_line(&mut h)? == 0 || h == "\r\n" {
@@ -89,18 +94,19 @@ fn serve(mut s: TcpStream, sh: &Shared) -> std::io::Result<()> {
         if let Some(v) = h.to_ascii_lowercase().strip_prefix("range:") {
             range = Some(v.trim().to_string());
         }
+        jar |= h.to_ascii_lowercase().starts_with("cookie:");
         if h.to_ascii_lowercase().starts_with("cookie:") && h.contains("dl_ok=1") {
             cookie = true;
         }
     }
     let path = path.split('?').next().unwrap_or("/").to_string();
-    if let Some((page, set)) = gate_page(&path, cookie) {
+    if let Some((page, set)) = gate_page(&path, cookie, jar) {
         let set = if set { "Set-Cookie: dl_ok=1; Path=/\r\n" } else { "" };
         return s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n{set}Content-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
     }
     let mut parts = path.trim_start_matches('/').split('/');
     let (mode, size) = (parts.next().unwrap_or(""), parts.next().and_then(|v| v.parse::<u64>().ok()));
-    let Some(size) = size.filter(|_| ["r", "n", "lie", "busy", "cap8", "chg", "slow", "cr"].contains(&mode)) else {
+    let Some(size) = size.filter(|_| ["r", "n", "lie", "busy", "cap8", "chg", "slow", "cr", "nc"].contains(&mode)) else {
         return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     };
     let n = {
