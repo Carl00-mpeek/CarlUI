@@ -52,6 +52,11 @@ impl App {
     pub(crate) fn offer_choice(&mut self, b: u8) {
         let Some(mut o) = self.offers.pop_front() else { return };
         match b {
+            0 | 1 if self.dl_refused(o.job) => {
+                info!("sunucu CarlUI'ya dosya yerine sayfa gönderdi; indirme tarayıcıya bırakıldı: {}", o.name);
+                o.answer(Choice::Browser);
+                self.dl_discard(o.job);
+            }
             0 | 1 => {
                 o.answer(Choice::CarlUI);
                 let id = if self.dl_adopt(o.job, None) { o.job } else { self.dl_start_with(o.url.clone(), o.headers.clone(), Some(o.name.clone()), None) };

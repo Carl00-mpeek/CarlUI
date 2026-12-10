@@ -64,8 +64,8 @@ pub static VAULT_FILL: AtomicBool = AtomicBool::new(true);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     CarlUI,
-    /// Eklenti protokolünün parçası; kart artık bu seçeneği sunmuyor.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Kart bu seçeneği sunmuyor; sunucu CarlUI'ya dosya yerine sayfa
+    /// gönderdiğinde indirme tarayıcıya geri verilir.
     Browser,
     Cancel,
 }

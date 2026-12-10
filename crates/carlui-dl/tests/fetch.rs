@@ -51,6 +51,16 @@ fn probe_sees_ranges() {
 }
 
 #[test]
+fn confirmation_page_is_followed_not_saved() {
+    let base = server::start();
+    let i = probe(&format!("{base}/gate/5000"), "").unwrap();
+    assert_eq!((i.total, i.ranges), (5000, true));
+    assert_eq!(i.url, format!("{base}/r/5000?confirm=t"));
+    let e = probe(&format!("{base}/page/x.rar"), "").unwrap_err();
+    assert!(carlui_dl::page::refused(&e.text()));
+}
+
+#[test]
 fn segmented_is_exact() {
     let size = 20 * MB + 12_345;
     let (end, part, ctl) = run("r", size, 8);

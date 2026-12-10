@@ -6,6 +6,8 @@
 //! - `/cap8/<boyut>` aynı anda 8.den çok parça isteğine 503
 //! - `/chg/<boyut>`  ilk istekte ETag "v1", sonrakilerde "v2"
 //! - `/slow/<boyut>` parça verir, yavaş yazar
+//! - `/gate/<boyut>` dosya yerine onay sayfası (formu `/r/<boyut>`'a gider)
+//! - `/page/…`       dosya yerine formsuz sayfa
 //! - diğerleri 404
 
 #![allow(dead_code)]
@@ -28,6 +30,15 @@ pub fn byte(i: u64) -> u8 {
 
 pub fn body(size: u64) -> Vec<u8> {
     (0..size).map(byte).collect()
+}
+
+/// `/gate/<boyut>`: Drive gibi onay sayfası, formu `/r/<boyut>`'a gider.
+/// `/page/…`: formsuz sayfa (giriş sayfası gibi).
+fn gate_page(path: &str) -> Option<String> {
+    if let Some(size) = path.strip_prefix("/gate/") {
+        return Some(format!(r#"<html><form id="download-form" action="/r/{size}" method="get"><input type="hidden" name="confirm" value="t"></form></html>"#));
+    }
+    path.starts_with("/page/").then(|| "<html>Oturum açın</html>".to_string())
 }
 
 #[derive(Default)]
@@ -67,6 +78,10 @@ fn serve(mut s: TcpStream, sh: &Shared) -> std::io::Result<()> {
         if let Some(v) = h.to_ascii_lowercase().strip_prefix("range:") {
             range = Some(v.trim().to_string());
         }
+    }
+    let path = path.split('?').next().unwrap_or("/").to_string();
+    if let Some(page) = gate_page(&path) {
+        return s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
     }
     let mut parts = path.trim_start_matches('/').split('/');
     let (mode, size) = (parts.next().unwrap_or(""), parts.next().and_then(|v| v.parse::<u64>().ok()));

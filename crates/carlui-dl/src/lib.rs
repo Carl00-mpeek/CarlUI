@@ -10,6 +10,7 @@ pub mod cmd;
 pub mod fetch;
 pub mod http;
 pub mod names;
+pub mod page;
 pub mod probe;
 pub mod segments;
 pub mod side;

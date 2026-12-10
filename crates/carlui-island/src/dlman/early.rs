@@ -38,6 +38,12 @@ impl App {
         true
     }
 
+    /// Arka planda başlayan iş, sunucu dosya yerine sayfa gönderdiği için mi
+    /// düştü? (Tarayıcının çerezleri ve onayıyla inebilir: ona geri verilir.)
+    pub(crate) fn dl_refused(&self, id: u64) -> bool {
+        find(id).is_some_and(|j| j.state.load(Ordering::Relaxed) == FAILED && j.error.lock().is_ok_and(|e| carlui_dl::page::refused(&e)))
+    }
+
     /// "Tarayıcıya bırak" ya da "İptal": iş durur, inen dosya silinir.
     pub(crate) fn dl_discard(&mut self, id: u64) {
         let Some(j) = find(id) else { return };
