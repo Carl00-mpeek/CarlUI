@@ -62,3 +62,44 @@ fn pack_round_trip() {
     assert!((v[0]).abs() < 0.01 && (v[1] - 0.5).abs() < 0.01 && (v[2] - 1.0).abs() < 0.01);
     assert!(!unpack(pack([1.0; 3], false)).1);
 }
+
+#[test]
+fn quiet_music_still_fills_bars() {
+    // Uygulama sesi kısıkken (~-50 dB) de çubuklar tam oynamalı.
+    let v = run(60.0, 0.004);
+    assert!(v[0] > 0.8, "{v:?}");
+}
+
+#[test]
+fn voice_only_gives_no_share() {
+    use super::mix::share;
+    assert_eq!(share(0.0, 0.6), 0.0);
+    assert_eq!(share(0.0, 0.0), 0.0);
+    assert_eq!(share(0.5, 0.0), 1.0);
+    assert!((share(0.3, 0.3) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn low_app_volume_is_compensated() {
+    use super::mix::gain;
+    assert!((gain(1.0, 0.25) - 4.0).abs() < 1e-6);
+    assert!((gain(1.0, 0.0) - 20.0).abs() < 1e-3, "kısık sınırı");
+    assert_eq!(gain(0.0, 0.25), 0.0);
+}
+
+#[test]
+fn share_is_smoothed() {
+    let mut s = super::mix::Smooth::default();
+    assert_eq!(s.update(1.0), 1.0);
+    let v = s.update(0.0);
+    assert!(v > 0.0 && v < 1.0);
+}
+
+#[test]
+fn voice_apps_are_recognized() {
+    use super::sessions::is_voice;
+    assert!(is_voice(r"C:\Users\x\AppData\Local\Discord\app-1.0.9271\Discord.exe"));
+    assert!(is_voice("ts3client_win64.exe"));
+    assert!(!is_voice(r"C:\Program Files\Spotify\Spotify.exe"));
+    assert!(!is_voice("chrome.exe"));
+}

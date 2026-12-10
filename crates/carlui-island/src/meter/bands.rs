@@ -13,8 +13,11 @@ const HIGH_HZ: f32 = 2400.0;
 /// Zarfın sönme ve tepenin unutulma süreleri (sn).
 const RELEASE_S: f32 = 0.14;
 const PEAK_S: f32 = 4.0;
-/// Bundan kısık bant (RMS) sessiz sayılır; kazanç bundan fazla büyütmez.
-const FLOOR: f32 = 0.006;
+/// Bundan kısık bant (RMS, ~-66 dB) sessiz sayılır (gürültü büyütülmez).
+const GATE: f32 = 0.0005;
+/// Tepe bundan aşağı inmez: kazanç en fazla buna göre büyütür. Kısık sesle
+/// (uygulama ya da sistem sesi düşükken) de çubuklar tam oynasın diye düşük.
+const FLOOR: f32 = 0.0015;
 /// En güçlü bant tepesinin, diğer bantlara alt sınır olan payı.
 const SHARED: f32 = 0.15;
 
@@ -64,7 +67,7 @@ impl Bands {
         let shared = self.peak.iter().fold(0.0f32, |a, &b| a.max(b)) * SHARED;
         let mut out = [0.0; 3];
         for i in 0..3 {
-            let v = (self.env[i] / self.peak[i].max(shared)).clamp(0.0, 1.0);
+            let v = ((self.env[i] - GATE).max(0.0) / (self.peak[i].max(shared) - GATE)).clamp(0.0, 1.0);
             // Kare: yüksek kısımlar ayrışsın, çubuklar hep tepede durmasın.
             out[i] = v * v;
         }

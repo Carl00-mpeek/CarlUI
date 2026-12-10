@@ -506,7 +506,7 @@ impl App {
         if let Some(ev) = pet_signal::music(&mut self.pet_music, new.as_ref().is_some_and(|m| m.playing)) {
             self.bus.send(&ev);
         }
-        meter::want(new.as_ref().is_some_and(|m| m.playing));
+        meter::want(new.as_ref().filter(|m| m.playing).map(|m| m.app.clone()));
         self.media = new;
         if changed && self.cfg.notify.media_bar {
             self.show_osd(Osd::Track);
