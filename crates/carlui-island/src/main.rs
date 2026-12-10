@@ -39,6 +39,7 @@ mod hubbing;
 mod island;
 mod launcher;
 mod media;
+mod meter;
 mod netwatch;
 mod notify;
 mod pet_signal;
@@ -99,6 +100,8 @@ const WM_APP_BUS: u32 = WM_APP + 1;
 const WM_APP_MEDIA: u32 = WM_APP + 2;
 pub(crate) const WM_APP_NOTE: u32 = WM_APP + 3;
 const WM_APP_VOLUME: u32 = WM_APP + 13;
+/// Ses ölçerin bas/orta/tiz seviyeleri (bkz. `meter`).
+const WM_APP_EQ: u32 = WM_APP + 14;
 /// Şarkı ve ses göstergesinin ekranda kaldığı süre.
 const OSD_MS: u32 = 2500;
 const TIMER_OSD: usize = 19;
@@ -503,6 +506,7 @@ impl App {
         if let Some(ev) = pet_signal::music(&mut self.pet_music, new.as_ref().is_some_and(|m| m.playing)) {
             self.bus.send(&ev);
         }
+        meter::want(new.as_ref().is_some_and(|m| m.playing));
         self.media = new;
         if changed && self.cfg.notify.media_bar {
             self.show_osd(Osd::Track);
@@ -679,6 +683,7 @@ fn main() -> Result<()> {
         let media_slot: Arc<Mutex<Option<Snap>>> = Arc::default();
         media::start(hwnd_raw, WM_APP_MEDIA, media_slot.clone());
         audio::watch_master(hwnd_raw, WM_APP_VOLUME);
+        meter::start(hwnd_raw, WM_APP_EQ);
         let notes_in: Arc<Mutex<VecDeque<Note>>> = Arc::default();
         notify::set_hide_banners(cfg.notify.enabled && cfg.notify.hide_windows_banners);
         banners::sync_sound(cfg.notify.enabled && cfg.notify.sound != NotifySound::Windows);

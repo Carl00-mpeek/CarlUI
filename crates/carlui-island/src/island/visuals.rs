@@ -131,7 +131,7 @@ impl Island {
         c.cast()
     }
 
-    /// Çalarken zıplayan üç küçük çubuk (döngü compositor'de).
+    /// Çalarken sese göre (bas, orta, tiz) zıplayan üç küçük çubuk (bkz. `beat.rs`).
     pub(super) fn equalizer(&self, kids: &VisualCollection, x: f32, y: f32, playing: bool) -> Result<()> {
         let s = self.s;
         let (bw, gap, mh) = ((3.0 * s).round(), (2.5 * s).round(), (13.0 * s).round());
@@ -141,14 +141,10 @@ impl Island {
             bar.SetOffset(v3(x + i as f32 * (bw + gap), y))?;
             bar.SetCenterPoint(Vector3 { X: bw / 2.0, Y: mh, Z: 0.0 })?;
             if playing {
-                let a = self.comp.CreateScalarKeyFrameAnimation()?;
-                let lo = [0.35, 0.5, 0.3][i];
-                a.InsertKeyFrame(0.0, lo)?;
-                a.InsertKeyFrame(0.5, 1.0)?;
-                a.InsertKeyFrame(1.0, lo)?;
-                a.SetDuration(ts([520, 680, 600][i]))?;
-                a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
-                bar.StartAnimation(h!("Scale.Y"), &a)?;
+                let e = format!("Vector3(1, {}, 1)", beat::bar_expr(i, 0.25));
+                let a = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+                a.SetReferenceParameter(h!("c"), &self.eq_fx)?;
+                bar.StartAnimation(h!("Scale"), &a)?;
             } else {
                 bar.SetScale(Vector3 { X: 1.0, Y: 0.3, Z: 1.0 })?;
             }

@@ -37,6 +37,7 @@ use windows::{
 
 mod clipview;
 mod badge;
+mod beat;
 pub use badge::distinct as badge_apps;
 #[cfg(test)]
 mod badge_tests;
@@ -310,6 +311,8 @@ pub struct Island {
     /// Medya dalgasının hiç durmayan saati (0→1 döngü): panel yeniden
     /// kurulunca dalga başa sarmasın.
     wave_clock: CompositionPropertySet,
+    /// Ekolayzır çubuklarının ses seviyeleri ve yedek saati (bkz. `beat.rs`).
+    eq_fx: CompositionPropertySet,
     /// Asistan şeritlerinin saati ve ses seviyesi; yüzeyleri (genişlik, yükseklik, açık tema) için saklanır.
     listen_fx: CompositionPropertySet,
     listen_strips: Option<((u32, u32, bool), Vec<CompositionDrawingSurface>)>,
@@ -340,6 +343,7 @@ impl Island {
         let overlay = comp.CreateContainerVisual()?;
         root.Children()?.InsertAtTop(&overlay)?;
         let wave_clock = wave::clock(&comp)?;
+        let eq_fx = beat::clock(&comp)?;
         let listen_fx = listen::clock(&comp)?;
         Ok(Self {
             hwnd,
@@ -382,6 +386,7 @@ impl Island {
             hub_rows: Vec::new(),
             hub_seen: Default::default(),
             wave_clock,
+            eq_fx,
             listen_fx,
             listen_strips: None,
             hub_stats: None,

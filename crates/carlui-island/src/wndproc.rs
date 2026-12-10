@@ -234,6 +234,11 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 with_app(|a| a.on_media());
                 LRESULT(0)
             }
+            WM_APP_EQ => {
+                let (v, live) = meter::unpack(wp.0);
+                with_app(|a| a.island.eq_levels(v, live));
+                LRESULT(0)
+            }
             WM_APP_VOLUME => {
                 with_app(|a| {
                     if a.cfg.notify.volume_osd {
