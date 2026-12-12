@@ -566,7 +566,7 @@ impl App {
         unsafe { GetClientRect(self.hwnd, &mut rc)? };
         let (pw, ph) = ((rc.right - rc.left).max(1) as u32, (rc.bottom - rc.top).max(1) as u32);
         if self.rt.is_none() {
-            let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
+            let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: carlui_ui::gfx::rt_type(), pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
             let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: D2D_SIZE_U { width: pw, height: ph }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
             let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
             unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
@@ -644,6 +644,9 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 
 fn main() -> Result<()> {
     log::init("start");
+    // Menü küçük ve çoğu zaman gizli: GPU sürücüsü yerine CPU ile çizilir
+    // (sağ tık cam menüleri de aynı kipi kullanır). ~45 MB tasarruf.
+    carlui_ui::gfx::set_software(true);
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

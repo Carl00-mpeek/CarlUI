@@ -30,8 +30,41 @@ pub struct Gfx {
     _d2d: ID2D1Device,
 }
 
+static SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bu süreçteki çizimi yazılımsal (WARP / CPU) yapar. Ekran kartı sürücüsü
+/// her süreçte ~45 MB özel bellek ayırır; WARP ~1 MB. Statik yüzeyleri bir kez
+/// çizen pencereler için fark edilmez (animasyonlar zaten DWM'de döner).
+/// `Gfx::new` ve cam menü/ızgara pencereleri oluşturulmadan önce çağrılmalı.
+pub fn set_software(on: bool) {
+    SOFTWARE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn software() -> bool {
+    SOFTWARE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Düşük bellek ayarı değiştiyse süreci kapatır; bekçi yeni kiple yeniden
+/// açar (aygıt çalışırken değiştirilemez).
+pub fn restart_on_change(software_wanted: bool) {
+    if software_wanted != software() {
+        carlui_core::info!("düşük bellek kipi değişti; yeniden açılıyor");
+        std::process::exit(carlui_core::RELOAD_EXIT);
+    }
+}
+
+/// HwndRenderTarget'lar için: yazılımsal kipte GPU sürücüsünü hiç yüklemez.
+pub fn rt_type() -> D2D1_RENDER_TARGET_TYPE {
+    if software() {
+        D2D1_RENDER_TARGET_TYPE_SOFTWARE
+    } else {
+        D2D1_RENDER_TARGET_TYPE_DEFAULT
+    }
+}
+
 fn create_d3d() -> Result<ID3D11Device> {
-    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+    let drivers: &[D3D_DRIVER_TYPE] = if software() { &[D3D_DRIVER_TYPE_WARP] } else { &[D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] };
+    for &driver in drivers {
         let mut dev = None;
         let ok = unsafe {
             D3D11CreateDevice(

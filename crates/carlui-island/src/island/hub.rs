@@ -31,6 +31,8 @@ pub struct HubView<'a> {
     pub dying: &'a [u64],
     /// Daraltılmış uygulama grupları (yalnızca başlık görünür).
     pub collapsed: &'a std::collections::HashSet<String>,
+    /// Tam metni açılmış bildirimler (kimlikleriyle).
+    pub open_notes: &'a std::collections::HashSet<u64>,
     /// CarlUI'nin kendi indirmeleri (düğmeleriyle).
     pub downloads: Vec<crate::dlman::DlRow>,
 }
@@ -122,7 +124,7 @@ impl Island {
 
     pub(super) fn hub_icon(&mut self, gfx: &Gfx, n: &Note, px: f32) -> Result<Visual> {
         if let Some(b) = &n.logo {
-            if let Some(v) = self.art(gfx, b, px, 8.0 * self.s)? {
+            if let Some(v) = self.art(gfx, b, px, 8.0 * self.s, true)? {
                 return v.cast();
             }
         }
@@ -354,14 +356,34 @@ impl Island {
             kids.InsertAtTop(&at)?;
             // Uygulama adı grup başlığında; satırda yalnızca içerik.
             let sub = if n.body.is_empty() { n.app.clone() } else { n.body.clone() };
-            let (b, _, _) = self.label(gfx, &sub, 11.5, false, tmax, 0.6)?;
-            Self::place(&b, tx, y + 10.0 * s + tih)?;
-            kids.InsertAtTop(&b)?;
+            let by = y + 10.0 * s + tih;
+            let (b, _, bh) = self.label(gfx, &sub, 11.5, false, tmax, 0.6)?;
+            let gx = w - PAD * s - 22.0 * s;
+            let mut rh = rh;
+            // Sığmayan metin: ok ya da metne tıklayınca satır büyür, tamamı sarılarak görünür.
+            let long = n.shot.is_none() && {
+                let natural = self.text.ink(&sub, 11.5 * s, false, 100_000.0).map_or(0.0, |k| k.right - k.left);
+                natural > tmax + 1.0 || sub.contains('\n')
+            };
+            let open = long && hv.open_notes.contains(&n.id);
+            if open {
+                let r = self.text.render_block(gfx, &sub, 11.5 * s, Some(tmax), 420.0 * s, 0.6)?;
+                kids.InsertAtTop(&self.sprite(&r.surface, r.width, r.height, tx, by)?)?;
+                rh += (r.height - bh).max(0.0) + 4.0 * s;
+            } else {
+                Self::place(&b, tx, by)?;
+                kids.InsertAtTop(&b)?;
+            }
+            if long {
+                let c = self.text.glyph(gfx, if open { '\u{E70E}' } else { '\u{E70D}' }, (11.0 * s).round(), 0.6)?;
+                kids.InsertAtTop(&self.sprite(&c.surface, c.width, c.height, gx + (22.0 * s - c.width) / 2.0, by + 2.0 * s)?)?;
+                self.hits.push((Hit::NoteExpand(i), Self::hub_rect(gx - 6.0 * s, by - 3.0 * s, 34.0 * s, 22.0 * s)));
+                self.hits.push((Hit::NoteExpand(i), Self::hub_rect(tx, by, tmax, rh - (by - y))));
+            }
             // Çöp kutusu
             let g = self.text.glyph(gfx, '\u{E74D}', (13.0 * s).round(), 0.6)?;
-            let gx = w - PAD * s - 22.0 * s;
             kids.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, gx + (22.0 * s - g.width) / 2.0, y + 12.0 * s)?)?;
-            self.hits.push((Hit::NoteDel(i), Self::hub_rect(gx - 6.0 * s, y + 2.0 * s, 34.0 * s, 36.0 * s)));
+            self.hits.push((Hit::NoteDel(i), Self::hub_rect(gx - 6.0 * s, y + 2.0 * s, 34.0 * s, if long { 24.0 } else { 36.0 } * s)));
             if n.shot.is_some() {
                 let py = y + 46.0 * s;
                 let mut px = tx;

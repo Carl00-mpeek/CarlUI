@@ -118,6 +118,7 @@ impl State {
         let (w, h) = (self.width, self.height);
         if self.rt.is_none() {
             let props = D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: crate::gfx::rt_type(),
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                 dpiX: 96.0,
                 dpiY: 96.0,

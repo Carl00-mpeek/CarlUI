@@ -31,6 +31,7 @@ pub mod looks_preview;
 mod search;
 pub mod sensors;
 pub mod shortcuts;
+pub mod spotify;
 mod tools;
 pub mod update;
 mod update_state;

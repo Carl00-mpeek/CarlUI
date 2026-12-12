@@ -44,6 +44,12 @@ pub enum Form {
     /// Canlı hava: aranacak şehir adı (tek alan; `pages::dock_live_weather`
     /// işler, alan kendi satırında çizilir).
     City,
+    /// Spotify uygulamasının Client ID'si (tek alan; `pages::spotify` işler,
+    /// alan kendi satırında çizilir).
+    SpotifyId,
+    /// Spotify Soloist API anahtarı (tek alan, ekranda maskelenir;
+    /// `pages::spotify` işler, alan kendi satırında çizilir).
+    SoloistKey,
 }
 
 pub struct Input {
@@ -100,7 +106,7 @@ impl Input {
     /// Ayara ekler; olmazsa hatayı yazar ve false döner.
     pub fn apply(&mut self, cfg: &mut Config) -> bool {
         // Görünüm formları ayara değil görünüm listesine yazar (bkz. `pages::looks`).
-        if matches!(self.kind, Form::LookName | Form::LookRename | Form::PetName | Form::City) {
+        if matches!(self.kind, Form::LookName | Form::LookRename | Form::PetName | Form::City | Form::SpotifyId | Form::SoloistKey) {
             return false;
         }
         if self.kind.single() {
@@ -222,15 +228,16 @@ mod tests {
 impl Form {
     /// Tek alanlı form mu (yalnızca ad).
     pub fn single(self) -> bool {
-        matches!(self, Form::NotifyApp | Form::ClipApp | Form::ExpandApp | Form::GameApp | Form::ShotName | Form::AccentHex | Form::LookName | Form::LookRename | Form::PetName | Form::City)
+        matches!(self, Form::NotifyApp | Form::ClipApp | Form::ExpandApp | Form::GameApp | Form::ShotName | Form::AccentHex | Form::LookName | Form::LookRename | Form::PetName | Form::City | Form::SpotifyId | Form::SoloistKey)
     }
 
     /// Onay düğmesinin yazısı.
     pub fn ok_label(self) -> &'static str {
         match self {
-            Form::LookName | Form::LookRename => carlui_core::t!("Kaydet", "Save"),
+            Form::LookName | Form::LookRename | Form::SoloistKey => carlui_core::t!("Kaydet", "Save"),
             Form::PetName => carlui_core::t!("Oluştur", "Create"),
             Form::City => carlui_core::t!("Ara", "Search"),
+            Form::SpotifyId => carlui_core::t!("Bağlan", "Connect"),
             _ => carlui_core::t!("Ekle", "Add"),
         }
     }
@@ -238,9 +245,10 @@ impl Form {
     /// Klavye ipucundaki Enter açıklaması; düğme yazısıyla aynı fiil.
     pub fn ok_hint(self) -> &'static str {
         match self {
-            Form::LookName | Form::LookRename => carlui_core::t!("kaydet", "save"),
+            Form::LookName | Form::LookRename | Form::SoloistKey => carlui_core::t!("kaydet", "save"),
             Form::PetName => carlui_core::t!("oluştur", "create"),
             Form::City => carlui_core::t!("ara", "search"),
+            Form::SpotifyId => carlui_core::t!("bağlan", "connect"),
             _ => carlui_core::t!("ekle", "add"),
         }
     }
@@ -336,7 +344,7 @@ mod accent_tests {
     /// İpucundaki Enter fiili onay düğmesiyle aynı olmalı.
     #[test]
     fn hint_follows_ok_label() {
-        for kind in [Form::Engine, Form::Snippet, Form::NotifyApp, Form::AccentHex, Form::LookName, Form::LookRename, Form::PetName, Form::City] {
+        for kind in [Form::Engine, Form::Snippet, Form::NotifyApp, Form::AccentHex, Form::LookName, Form::LookRename, Form::PetName, Form::City, Form::SpotifyId, Form::SoloistKey] {
             let hint = kind.keys_hint(!kind.single());
             assert!(hint.contains(&format!("Enter: {}", kind.ok_label().to_lowercase())), "{kind:?}: {hint}");
         }

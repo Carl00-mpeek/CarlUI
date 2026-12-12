@@ -62,6 +62,8 @@ pub enum Act {
     Run { exe: String, args: String },
     /// Hızlı not: metni notes.md dosyasına ekle.
     Note(String),
+    /// Spotify'da şarkı/çalma listesi çal (arka planda).
+    Spotify(crate::spotify::Sp),
     /// Döviz kuru gibi henüz hazır olmayan sonuç.
     Pending,
     None,
@@ -329,6 +331,8 @@ enum Kw {
     Ai(&'static str, &'static str),
     /// `true`: her zaman WhatsApp Web (wwp); değilse kuruluysa uygulama (wp).
     WhatsApp(bool),
+    /// "sp şarkı", "sp @liste".
+    Spotify,
 }
 
 /// (kelimeler, ad, tür). İlk kelime Tab tamamlamasında kullanılır.
@@ -342,6 +346,7 @@ const KEYWORDS: &[(&[&str], &str, Kw)] = &[
     (&["codex"], "Codex", Kw::Ai("Codex", "")),
     (&["wp", "whatsapp"], "WhatsApp", Kw::WhatsApp(false)),
     (&["wwp"], "WhatsApp Web", Kw::WhatsApp(true)),
+    (&["sp"], "Spotify", Kw::Spotify),
 ];
 
 fn kw_item(kw: Kw, name: &str, rest: &str, cx: &Ctx) -> Item {
@@ -366,6 +371,7 @@ fn kw_item(kw: Kw, name: &str, rest: &str, cx: &Ctx) -> Item {
             Item::new(title, if rest.is_empty() { t!("Yapay zekâ · aç", "AI · open") } else { t!("Yapay zekâya sor", "Ask AI") }, g('\u{E99A}'), act, "YZ")
         }
         Kw::WhatsApp(web) => crate::whatsapp::items("", "", web, cx).remove(0),
+        Kw::Spotify => crate::spotify::items("", "", cx).remove(0),
     }
 }
 
@@ -382,9 +388,14 @@ fn keyword_items(raw: &str, cx: &Ctx) -> Vec<Item> {
     let w = norm(word);
     if let Some((words, name, kw)) = KEYWORDS.iter().find(|(ws, ..)| ws.contains(&w.as_str())) {
         let prefix = format!("{}{} ", if at { "@" } else { "" }, words[0]);
-        if let Kw::WhatsApp(web) = *kw {
+        let own = match *kw {
             // Kişi önerileri kendi tamamlamasını taşır ("wp Ali Kaya ").
-            return crate::whatsapp::items(&prefix, rest, web, cx)
+            Kw::WhatsApp(web) => Some(crate::whatsapp::items(&prefix, rest, web, cx)),
+            Kw::Spotify => Some(crate::spotify::items(&prefix, rest, cx)),
+            _ => None,
+        };
+        if let Some(list) = own {
+            return list
                 .into_iter()
                 .map(|mut it| {
                     if it.complete.is_empty() {

@@ -100,6 +100,8 @@ pub enum Act {
     PetPhoto(pages::dock_live_photo::PhotoAct),
     /// Canlı dock: gerçek hava (şehir arama ve seçme).
     Weather(pages::dock_live_weather::WeatherAct),
+    /// Arama: Spotify hesabını bağlama ve bağlantıyı kesme.
+    Spotify(pages::spotify::SpotifyAct),
     /// İlk kurulum karşılamasını (`--welcome`) yeniden aç.
     Welcome,
     /// Güncelleme sayfası (denetle, kur, sürüm sayfası).
@@ -250,6 +252,7 @@ impl App {
             Act::Look(l) => pages::looks::act(self, l),
             Act::PetPhoto(x) => pages::dock_live_photo::act(self, x),
             Act::Weather(x) => pages::dock_live_weather::act(self, x),
+            Act::Spotify(x) => pages::spotify::act(self, x),
             Act::Update(x) => pages::update::act(self, x),
             Act::Info(Some(id)) => info::toggle(id),
             Act::Info(None) => info::keep(),
@@ -382,6 +385,17 @@ impl App {
             pages::dock_live_weather::submit(self);
             return;
         }
+        if i.kind == input::Form::SpotifyId {
+            pages::spotify::submit(self);
+            return;
+        }
+        if i.kind == input::Form::SoloistKey {
+            // Geçersiz anahtarda alan açık kalır, hata satırda görünür.
+            if !pages::spotify::submit_key(&i.name) {
+                self.input = Some(i);
+            }
+            return;
+        }
         if pages::looks::owns(i.kind) {
             if !pages::looks::submit(self, &mut i) {
                 self.input = Some(i);
@@ -402,6 +416,7 @@ impl App {
         // Hayvan adı her tuşta akışın durumuna yazılır.
         pages::dock_live_photo::sync_name(self);
         pages::dock_live_weather::sync(self);
+        pages::spotify::sync(self);
         match r {
             Some(true) => self.submit_input(),
             Some(false) => self.input = None,
@@ -937,12 +952,14 @@ fn main() -> Result<()> {
     let page = jump.as_ref().map_or(page, |j| j.0);
     // `--index`: arama dizinini (settings-index.txt) yazıp çık; pencere açılmaz.
     let index_only = std::env::args().any(|a| a == "--index");
+    // Dizin ve görüntü kipleri açık pencereyle yarışmaz: kilit almaz (yoksa
+    // açık ayar penceresi öne gelir ve görüntü çıkmaz).
+    let lockless = index_only || std::env::var_os("CARLUI_SNAPSHOT").is_some();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Dizin kipi açık pencereyle yarışmaz: kilit almaz.
-        let _m = if index_only { None } else { Some(CreateMutexW(None, true, w!("Local\\CarlUI.Settings"))) };
-        if !index_only && GetLastError() == ERROR_ALREADY_EXISTS {
+        let _m = if lockless { None } else { Some(CreateMutexW(None, true, w!("Local\\CarlUI.Settings"))) };
+        if !lockless && GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(h) = FindWindowW(CLASS, None) {
                 if let Some((pg, label)) = &jump {
                     send_jump(h, *pg, label);

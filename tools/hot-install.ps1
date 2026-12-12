@@ -1,4 +1,4 @@
-# Geliştirme: target\release'deki değişen exe'leri kurulu CarlUI'nin üstüne
+﻿# Geliştirme: target\release'deki değişen exe'leri kurulu CarlUI'nin üstüne
 # kopyalar ve yalnızca değişen modülleri yeniden başlatır.
 #
 #   .\tools\hot-install.ps1           # yalnızca kopyala
@@ -18,7 +18,10 @@ $src = Join-Path $root 'target\release'
 
 if ($Build) {
     Push-Location $root
-    try { cargo build --release --workspace; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location }
+    # cargo ilerlemeyi stderr'e yazar; 'Stop' altında yönlendirilince PS 5.1
+    # bunu ölümcül hata sayar. Derleme süresince gevşetilir, sonuç çıkış kodundan.
+    $ErrorActionPreference = 'Continue'
+    try { cargo build --release --workspace; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 }
 if (-not (Test-Path $Dest)) { throw "kurulum yok: $Dest" }
 
@@ -45,7 +48,13 @@ if (-not $changed) { 'Değişen exe yok.'; return }
 # kurulum kullanıcı açar; onlara dokunulmaz.
 $skip = 'carlui', 'carlui-settings', 'carlui-setup'
 foreach ($m in $changed | Where-Object { $skip -notcontains $_ }) {
-    Get-Process $m -ErrorAction SilentlyContinue | Stop-Process -Force
+    # Yükseltilmiş çalışan modül (ör. sensors) erişim engeli verir; uyarıp geçilir.
+    foreach ($p in Get-Process $m -ErrorAction SilentlyContinue) {
+        # taskkill /F çıkış kodunu 1 yapar (Görev Yöneticisi gibi): gözetmen bunu
+        # bilerek kapatma sayar. Stop-Process -1 bırakır, o da "çöktü" bildirimi çıkarır.
+        & taskkill.exe /F /PID $p.Id *> $null
+        if ($LASTEXITCODE) { "Uyarı: $m kapatılamadı (yönetici?); yeni sürüm bir sonraki açılışta." }
+    }
 }
 if ($changed -contains 'carlui') { 'Not: carlui.exe değişti; yeni sürüm bir sonraki açılışta çalışır.' }
 

@@ -210,7 +210,7 @@ impl Island {
                 // Güncelleme bildiriminin düğmeleri hep açık; ekran görüntüsününkiler tıklayınca.
                 let open = (m.note_open && n.shot.is_some()) || n.update.is_some();
                 let h = if open { head + (34.0 * s).round() } else { head };
-                let icon: Visual = match n.logo.as_ref().map(|b| self.art(gfx, b, ipx, 10.0 * s)) {
+                let icon: Visual = match n.logo.as_ref().map(|b| self.art(gfx, b, ipx, 10.0 * s, true)) {
                     Some(Ok(Some(v))) => v.cast()?,
                     _ => {
                         let c = self.comp.CreateContainerVisual()?;

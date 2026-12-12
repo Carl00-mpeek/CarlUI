@@ -23,7 +23,9 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 
 if ($Build) {
     Push-Location $root
-    try { cargo build --release -p "carlui-$App"; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location }
+    # PowerShell 5.1: 'Stop' altında cargo'nun stderr ilerleme satırları hata sayılır.
+    $ErrorActionPreference = 'Continue'
+    try { cargo build --release -p "carlui-$App"; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 }
 $exe = Join-Path $root "target\release\carlui-$App.exe"
 if (-not (Test-Path $exe)) { throw "derlenmemiş: $exe (-Build ekle)" }

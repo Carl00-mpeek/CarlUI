@@ -8,6 +8,7 @@ authors.workspace = true
 [dependencies]
 carlui-ai = { path = "../carlui-ai" }
 carlui-core.workspace = true
+carlui-spotify.workspace = true
 carlui-sys = { path = "../carlui-sys" }
 carlui-ui.workspace = true
 serde_json.workspace = true

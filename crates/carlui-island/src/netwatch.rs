@@ -298,8 +298,35 @@ pub fn start(hwnd: isize, msg: u32, notes: Arc<Mutex<VecDeque<Note>>>) {
             let mut prev: Option<(String, (String, u64, u64, f64))> = None;
             // Oyun mağazası kaydının "tamamlandı" demesi beklenen indirme: (program, oyun, inen, başlangıç).
             let mut wait: Option<(String, String, u64, Instant)> = None;
+            // Ayar kapalıyken her saniye tüm süreçleri taramaya gerek yok;
+            // ayar birkaç saniyede bir yeniden okunur (yeniden başlatma gerekmez).
+            let mut enabled = carlui_core::config::load().download.others;
+            let mut since_check = 0u32;
             loop {
                 std::thread::sleep(Duration::from_secs(1));
+                since_check += 1;
+                if since_check >= 5 {
+                    since_check = 0;
+                    enabled = carlui_core::config::load().download.others;
+                }
+                if !enabled {
+                    if w.active.is_some() || w.rx != 0 || prev.is_some() || wait.is_some() {
+                        w = Watch::default();
+                        prev = None;
+                        wait = None;
+                        if let Ok(mut c) = CUR.lock() {
+                            *c = None;
+                        }
+                    }
+                    if was {
+                        unsafe {
+                            let _ = PostMessageW(HWND(hwnd as _), WM_TIMER, WPARAM(crate::dlman::TIMER_DL), LPARAM(0));
+                        }
+                        was = false;
+                    }
+                    last = Instant::now();
+                    continue;
+                }
                 let dt = last.elapsed().as_secs_f64().max(0.1);
                 last = Instant::now();
                 let cur = w.step(dt).map(|(app, got, rx)| {

@@ -77,9 +77,10 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         p,
         t!("Kısayollar", "Shortcuts"),
         t!(
-            "yt · chatgpt · claude · grok · gemini · wp — yalnız yazınca açar, ardından metin yazınca arar/sorar. @ hepsini listeler.\nwp WhatsApp uygulamasında (kurulu değilse Web'de), wwp her zaman WhatsApp Web'de açar.\n/lock · /restart · /shutdown — kilitle, yeniden başlat, kapat (son ikisi iki kez Enter ister).\n:gül · :kalp — emoji kopyalar. > — açık pencereleri listeler. son — son açılan dosyalar.\nwifi kapat · bluetooth aç · ses 30 · sessiz · parlaklık 70 · karanlık mod — hızlı ayarlar.",
-            "yt · chatgpt · claude · grok · gemini · wp — on their own they open the site; followed by text they search or ask. @ lists them all.\nwp opens in the WhatsApp app (or on the web if it's not installed); wwp always opens WhatsApp Web.\n/lock · /restart · /shutdown — lock, restart, shut down (the last two need Enter twice).\n:smile · :heart — copies an emoji. > — lists open windows. recent — recently opened files.\nwifi off · bluetooth on · volume 30 · mute · brightness 70 · dark mode — quick settings."
+            "yt · chatgpt · claude · grok · gemini · wp — yalnız yazınca açar, ardından metin yazınca arar/sorar. @ hepsini listeler.\nwp WhatsApp uygulamasında (kurulu değilse Web'de), wwp her zaman WhatsApp Web'de açar.\n/lock · /restart · /shutdown — kilitle, yeniden başlat, kapat (son ikisi iki kez Enter ister).\n:gül · :kalp — emoji kopyalar. > — açık pencereleri listeler. son — son açılan dosyalar.\nwifi kapat · bluetooth aç · ses 30 · sessiz · parlaklık 70 · karanlık mod — hızlı ayarlar.\nsp <şarkı> — Spotify'da çalar; sp @<liste> — çalma listelerin (aşağıdaki Spotify bölümüne bakın).",
+            "yt · chatgpt · claude · grok · gemini · wp — on their own they open the site; followed by text they search or ask. @ lists them all.\nwp opens in the WhatsApp app (or on the web if it's not installed); wwp always opens WhatsApp Web.\n/lock · /restart · /shutdown — lock, restart, shut down (the last two need Enter twice).\n:smile · :heart — copies an emoji. > — lists open windows. recent — recently opened files.\nwifi off · bluetooth on · volume 30 · mute · brightness 70 · dark mode — quick settings.\nsp <song> — plays on Spotify; sp @<playlist> — your playlists (see the Spotify section below)."
         ),
     );
+    super::spotify::paint(app, p, f);
     super::contacts::paint(&app.cfg, p, f);
 }

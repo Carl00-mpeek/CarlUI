@@ -28,6 +28,13 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     f.section(p, t!("Sistem", "System"));
     f.toggle(p, t!("Windows ile başlat", "Start with Windows"), t!("Oturum açılınca CarlUI hemen başlar.", "CarlUI starts as soon as you sign in."), c.start_with_windows, |c| c.general.start_with_windows ^= true);
     f.toggle(p, t!("Windows görev çubuğunu gizle", "Hide the Windows taskbar"), t!("Dock çalışırken Windows'un kendi görev çubuğu görünmez.", "The Windows taskbar stays hidden while the dock runs."), c.hide_taskbar, |c| c.general.hide_taskbar ^= true);
+    f.toggle(
+        p,
+        t!("Düşük bellek kipi", "Low memory mode"),
+        t!("Dock ve ada ekran kartı yerine işlemciyle çizilir: yaklaşık 90 MB daha az bellek, ama canlı sahneler ve animasyonlar biraz daha fazla işlemci kullanabilir. Değişince dock ve ada yeniden açılır.", "The dock and island draw on the CPU instead of the graphics card: about 90 MB less memory, but live scenes and animations may use a bit more CPU. The dock and island restart when this changes."),
+        c.low_memory,
+        |c| c.general.low_memory ^= true,
+    );
     f.section(p, t!("Yedekleme", "Backup"));
     let r = f.row(p, t!("Ayarları dışa / içe aktar", "Export / import settings"), t!("Ayarlar, görünümler, pencere düzenleri ve hayvan paketleri seçtiğin yerde CarlUI-yedek-tarih klasörüne yazılır; Vault ve pano geçmişi yedeğe girmez. İçe aktarırken o klasördeki config.toml'u seç (tek bir .toml da olur).", "Settings, looks, window layouts and pet packs go into a CarlUI-yedek-date folder where you choose; Vault and clipboard history are not included. To import, pick the config.toml inside that folder (a lone .toml works too)."), 230.0);
     let by = r.y + (r.h - 32.0) / 2.0;

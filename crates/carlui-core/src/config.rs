@@ -110,11 +110,14 @@ pub struct GeneralConfig {
     /// Karşılama akışı gösterildi mi. Alan yoksa (eski ayar) `true` sayılır:
     /// yükseltenler karşılamayı görmez; yalnızca `Config::fresh` false yazar.
     pub welcomed: bool,
+    /// Düşük bellek kipi: dock ve ada ekran kartı yerine CPU ile (WARP)
+    /// çizer. Süreç başına ~45 MB daha az bellek; çizim biraz daha yavaş.
+    pub low_memory: bool,
 }
 
 impl Default for GeneralConfig {
     fn default() -> Self {
-        Self { hide_taskbar: true, top_monitor: 0, start_with_windows: true, language: "auto".into(), check_updates: true, welcomed: true }
+        Self { hide_taskbar: true, top_monitor: 0, start_with_windows: true, language: "auto".into(), check_updates: true, welcomed: true, low_memory: false }
     }
 }
 

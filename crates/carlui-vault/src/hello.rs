@@ -17,8 +17,7 @@ use windows::{
     Security::Credentials::{KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus},
     Storage::Streams::{DataReader, DataWriter},
     Win32::{
-        Foundation::{HLOCAL, HWND, LocalFree},
-        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
+        Foundation::HWND,
         System::Com::{CoInitializeEx, COINIT_MULTITHREADED},
         UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, SetForegroundWindow, ASFW_ANY},
     },
@@ -145,27 +144,13 @@ pub fn forget() {
     });
 }
 
-fn blob_out(b: &CRYPT_INTEGER_BLOB) -> Vec<u8> {
-    unsafe {
-        let v = std::slice::from_raw_parts(b.pbData, b.cbData as usize).to_vec();
-        let _ = LocalFree(HLOCAL(b.pbData as _));
-        v
-    }
-}
-
-/// DPAPI: veriyi bu Windows kullanıcısına kilitler.
+/// DPAPI: veriyi bu Windows kullanıcısına kilitler (bkz. `carlui_core::dpapi`).
 pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.ok()?;
-    Some(blob_out(&out))
+    carlui_core::dpapi::protect(data)
 }
 
 pub fn unprotect(data: &[u8]) -> Option<zeroize::Zeroizing<Vec<u8>>> {
-    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.ok()?;
-    Some(zeroize::Zeroizing::new(blob_out(&out)))
+    carlui_core::dpapi::unprotect(data).map(zeroize::Zeroizing::new)
 }
 
 #[cfg(test)]

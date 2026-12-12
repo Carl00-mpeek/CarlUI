@@ -473,6 +473,8 @@ fn main() -> Result<()> {
         // (panel her açılışta metinlerini yeni dille kurar).
         carlui_ui::tone::follow(&cfg.theme);
         let theme = Theme::from_config(&cfg.theme);
+        // Tepsi yüzeyleri bir kez çizilir: GPU sürücüsünün ~45 MB'ına değmez.
+        carlui_ui::gfx::set_software(true);
         let gfx = Gfx::new()?;
         let panel_hwnd = create_panel_window()?;
         // Dock ve ada gibi: vurgu rengi ve cam ayarları canlı izlenir.

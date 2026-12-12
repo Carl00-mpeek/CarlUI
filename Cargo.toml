@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/carlui-dock", "crates/carlui-tray", "crates/carlui-island", "crates/carlui-launcher", "crates/carlui-clip", "crates/carlui-sys", "crates/carlui-sensors", "crates/carlui-taskmgr", "crates/carlui-convert", "crates/carlui-settings", "crates/carlui-start", "crates/carlui-setup", "crates/carlui-vault",
-    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files", "crates/carlui-dl", "crates/carlui-downloads"]
+    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files", "crates/carlui-dl", "crates/carlui-downloads", "crates/carlui-spotify"]
 
 [workspace.package]
-version = "1.6.1"
+version = "1.6.2"
 edition = "2021"
 license = "MIT"
 authors = ["Demhat Dayan <maildemhat@gmail.com>"]
@@ -13,6 +13,7 @@ authors = ["Demhat Dayan <maildemhat@gmail.com>"]
 carlui-core = { path = "crates/carlui-core" }
 carlui-ui = { path = "crates/carlui-ui" }
 carlui-dl = { path = "crates/carlui-dl" }
+carlui-spotify = { path = "crates/carlui-spotify" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -79,6 +80,7 @@ features = [
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_NetworkManagement_WiFi",
+    "Win32_NetworkManagement_WindowsFirewall",
     "Devices",
     "Devices_Radios",
     "Devices_Bluetooth",

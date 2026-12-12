@@ -88,6 +88,12 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         Hit::Pill if a.island.view != View::Search => a.island.press(true),
                         _ => {}
                     }
+                    // Medya kartında basılı tutup sağa/sola ya da yukarı/aşağı
+                    // kaydırmak çalan kaynağı değiştirir; bırakırken bakılır.
+                    if a.dragging == Hit::None && a.media.is_some() && matches!(a.island.view, View::Media | View::MediaFull) {
+                        a.swipe = Some((x, y));
+                        SetCapture(hwnd);
+                    }
                 });
                 LRESULT(0)
             }

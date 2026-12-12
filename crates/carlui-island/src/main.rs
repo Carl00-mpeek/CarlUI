@@ -172,6 +172,8 @@ struct App {
     vols_app: String,
     dragging: Hit,
     pressed: Hit,
+    /// Medya kartında basılı tutup kaydırma: basılan nokta (kaynak değiştirir).
+    swipe: Option<(i32, i32)>,
     mon: RECT,
     fg_hooks: Vec<HWINEVENTHOOK>,
     loc_hook: HWINEVENTHOOK,
@@ -650,6 +652,7 @@ fn main() -> Result<()> {
         carlui_ui::tone::follow(&cfg.theme);
         island::set_date_format(&cfg.clock);
         let theme = Theme::from_config(&cfg.theme);
+        carlui_ui::gfx::set_software(cfg.general.low_memory);
         let gfx = Gfx::new()?;
         let hwnd = create_window()?;
         HWND_ISLAND.store(hwnd.0 as isize, Ordering::SeqCst);
@@ -675,6 +678,7 @@ fn main() -> Result<()> {
         let slot = cfg_slot.clone();
         config::watch(move |c| {
             carlui_ui::tone::restart_on_change(&c.theme);
+            carlui_ui::gfx::restart_on_change(c.general.low_memory);
             if let Ok(mut g) = slot.lock() {
                 *g = Some(c);
             }
@@ -759,6 +763,7 @@ fn main() -> Result<()> {
                 vols_app: String::new(),
                 dragging: Hit::None,
                 pressed: Hit::None,
+                swipe: None,
                 mon,
                 fg_hooks,
                 loc_hook: HWINEVENTHOOK::default(),

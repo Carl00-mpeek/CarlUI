@@ -14,6 +14,7 @@ carlui-clip = { path = "../carlui-clip" }
 carlui-core.workspace = true
 carlui-dl.workspace = true
 carlui-launcher = { path = "../carlui-launcher" }
+carlui-spotify = { path = "../carlui-spotify" }
 carlui-sys = { path = "../carlui-sys" }
 carlui-ui.workspace = true
 getrandom = "0.2"

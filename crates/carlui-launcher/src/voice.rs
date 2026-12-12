@@ -584,7 +584,14 @@ pub fn execute(h: &How) {
                 SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
             }
         }
-        How::Play { query, app } => spotify::play(query, app.as_ref()),
+        // Hesap bağlıysa Web API (arka planda); değilse eski yol (`app` ile).
+        How::Play { query, app } => {
+            if !carlui_spotify::connected() {
+                spotify::play(query, app.as_ref());
+            } else if let Some(text) = spotify::run(&spotify::Sp::Track(query.clone())) {
+                spotify::note(&text);
+            }
+        }
         How::AppSound { app, what } => app_sound::apply(app, *what),
         How::Split { apps, screen } => arrange::split(apps, *screen),
         How::Move { app, screen } => arrange::move_to(app, *screen),

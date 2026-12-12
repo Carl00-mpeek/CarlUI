@@ -208,6 +208,10 @@ pub fn run(act: &Act) -> bool {
             crate::quickset::run(*q);
             true
         }
+        Act::Spotify(sp) => {
+            crate::spotify::spawn(sp.clone());
+            true
+        }
         // Zamanlayıcıyı ada kendisi kurar (bkz. carlui-island timing).
         Act::Timer { .. } | Act::Stopwatch | Act::TimerStop | Act::Download(_) | Act::DownloadCancel => true,
         Act::AllApps | Act::Pending | Act::None => false,

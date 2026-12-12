@@ -126,6 +126,8 @@ pub enum Hit {
     NoteRow(usize),
     NoteDel(usize),
     NoteAct(usize, u8),
+    /// Sığmayan bildirim metnini aç/kapat.
+    NoteExpand(usize),
     /// Ekrana düşen ekran görüntüsü bildiriminin düğmeleri (0 Aç, 1 Düzenle, 2 Sil).
     BannerAct(u8),
     /// Genişleyen adadaki indirme satırı: duraklat/sürdür ve iptal (indirme kimliği).
@@ -234,19 +236,28 @@ fn decode(gfx: &Gfx, bytes: &[u8]) -> Option<(IWICFormatConverter, u32, u32)> {
     }
 }
 
-/// Görseli kare olacak şekilde ortadan kırpıp `px` boyutunda yüzeye çizer.
-fn image_surface(gfx: &Gfx, bytes: &[u8], px: f32) -> Option<CompositionDrawingSurface> {
+/// Görseli `px`×`px` yüzeye çizer. `fit` kapalıyken kare olacak şekilde
+/// ortadan kırpar (albüm kapağı); açıkken tamamını sığdırır, boş kalan
+/// kenarlar koyu zemin olur (bildirimdeki ekran görüntüsü önizlemesi: geniş
+/// bir şerit kırpılınca ortasından bir parça kalıyordu).
+fn image_surface(gfx: &Gfx, bytes: &[u8], px: f32, fit: bool) -> Option<CompositionDrawingSurface> {
     let (conv, w, h) = decode(gfx, bytes)?;
+    let (wf, hf) = (w as f32, h as f32);
     gfx.surface(px, px, |dc| unsafe {
         let bmp = dc.CreateBitmapFromWicBitmap(&conv, None)?;
-        let side = w.min(h) as f32;
-        let src = D2D_RECT_F {
-            left: (w as f32 - side) / 2.0,
-            top: (h as f32 - side) / 2.0,
-            right: (w as f32 + side) / 2.0,
-            bottom: (h as f32 + side) / 2.0,
+        let (src, dest) = if fit {
+            let k = px / wf.max(hf);
+            let (dw, dh) = (wf * k, hf * k);
+            if (dw - dh).abs() > 1.0 {
+                dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.35 }));
+            }
+            let (x, y) = ((px - dw) / 2.0, (px - dh) / 2.0);
+            (D2D_RECT_F { left: 0.0, top: 0.0, right: wf, bottom: hf }, D2D_RECT_F { left: x, top: y, right: x + dw, bottom: y + dh })
+        } else {
+            let side = wf.min(hf);
+            let src = D2D_RECT_F { left: (wf - side) / 2.0, top: (hf - side) / 2.0, right: (wf + side) / 2.0, bottom: (hf + side) / 2.0 };
+            (src, D2D_RECT_F { left: 0.0, top: 0.0, right: px, bottom: px })
         };
-        let dest = D2D_RECT_F { left: 0.0, top: 0.0, right: px, bottom: px };
         dc.DrawBitmap(&bmp, Some(&dest), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, Some(&src), None);
         Ok(())
     })
@@ -286,7 +297,7 @@ pub struct Island {
     volume: Option<Bar>,
     elapsed: Option<(SpriteVisual, f32)>,
     pub prog_duration: f64,
-    art_cache: HashMap<(usize, u32), CompositionDrawingSurface>,
+    art_cache: HashMap<(usize, u32, bool), CompositionDrawingSurface>,
     /// Arama sonuç ikonları (yüklenemeyenler None).
     icons: HashMap<(String, u32), Option<CompositionDrawingSurface>>,
     /// Henüz yüklenmemiş, istenen ikonlar.

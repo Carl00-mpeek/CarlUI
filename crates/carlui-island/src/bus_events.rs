@@ -196,7 +196,7 @@ impl App {
 
     pub(super) fn command(&mut self, cmd: Cmd) {
         if let Some(m) = &self.media {
-            media::command(m.app.clone(), cmd);
+            media::command(m, cmd);
         }
     }
 }

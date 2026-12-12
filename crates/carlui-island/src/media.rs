@@ -12,7 +12,10 @@
 
 use carlui_core::{info, warn};
 use std::{
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicI32, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -123,18 +126,59 @@ pub fn read_stream(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Gösterilecek oturum: çalan varsa o, yoksa sistemin "geçerli" saydığı.
-fn pick(mgr: &Manager) -> Option<Session> {
-    let sessions: Vec<Session> = mgr.GetSessions().ok()?.into_iter().collect();
-    let status = |s: &Session| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).unwrap_or(Status::Closed);
-    if let Some(s) = sessions.iter().find(|s| status(s) == Status::Playing) {
-        return Some(s.clone());
-    }
-    mgr.GetCurrentSession().ok().filter(|s| matches!(status(s), Status::Paused | Status::Playing | Status::Changing))
+fn status(s: &Session) -> Status {
+    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).unwrap_or(Status::Closed)
 }
 
-fn snapshot(mgr: &Manager, prev: &Option<Snap>) -> Option<Snap> {
-    let s = pick(mgr)?;
+/// Kartta gösterilebilecek bir kaynak: Windows oturumu ya da Soloist.
+struct Cand {
+    /// Aynı uygulamanın birden çok oturumu olabilir (iki tarayıcı sekmesi): sırayla ayrılır.
+    key: String,
+    playing: bool,
+    session: Option<Session>,
+}
+
+/// Elle seçilen kaynak. Seçimden sonra başka bir kaynak yeniden çalmaya
+/// başlarsa seçim bırakılır ve kendiliğinden seçime dönülür.
+struct Pin {
+    key: String,
+    /// Bir önceki bakışta çalan diğer kaynaklar.
+    playing: Vec<String>,
+}
+
+static PIN: Mutex<Option<Pin>> = Mutex::new(None);
+static CYCLE: AtomicI32 = AtomicI32::new(0);
+
+/// Karttaki kaynağı bir sonrakine (1) ya da öncekine (-1) geçirir.
+pub fn cycle(dir: i32) {
+    CYCLE.fetch_add(dir.signum(), Ordering::SeqCst);
+    wake();
+}
+
+/// Elle seçimi uygular ve gösterilecek kaynağın anahtarını verir (None: kendiliğinden).
+fn pinned(cands: &[Cand], shown: Option<&str>) -> Option<String> {
+    let mut pin = PIN.lock().unwrap_or_else(|e| e.into_inner());
+    let playing_now = |except: &str| cands.iter().filter(|c| c.playing && c.key != except).map(|c| c.key.clone()).collect::<Vec<_>>();
+    let step = CYCLE.swap(0, Ordering::SeqCst);
+    if step != 0 && cands.len() > 1 {
+        let n = cands.len() as i32;
+        let cur = shown.and_then(|k| cands.iter().position(|c| c.key == k)).unwrap_or(0) as i32;
+        let key = cands[(cur + step).rem_euclid(n) as usize].key.clone();
+        *pin = Some(Pin { playing: playing_now(&key), key });
+    }
+    let p = pin.as_mut()?;
+    let gone = !cands.iter().any(|c| c.key == p.key);
+    let now = playing_now(&p.key);
+    let fresh = now.iter().any(|k| !p.playing.contains(k));
+    if gone || fresh {
+        *pin = None;
+        return None;
+    }
+    p.playing = now;
+    Some(p.key.clone())
+}
+
+fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
     let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
     let title = props.Title().map(|t| t.to_string()).unwrap_or_default();
     if title.is_empty() {
@@ -186,6 +230,58 @@ fn snapshot(mgr: &Manager, prev: &Option<Snap>) -> Option<Snap> {
     })
 }
 
+/// Soloist'in kartlardaki kimliği. Penceresi olmadığından Windows medya
+/// oturumu açmaz; çaldığı Spotify Web API'den okunur. Exe adı olduğu için
+/// ses ölçeri ve ses düzeyi süreçle eşleşir.
+pub const SOLOIST_APP: &str = "soloist.exe";
+
+/// İzleyiciyi hemen yeniden bakmaya zorlar (Soloist komutlarından sonra).
+static WAKE: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
+
+fn wake() {
+    if let Some(tx) = WAKE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(());
+    }
+}
+
+/// Soloist açıksa ve hesapta o çalıyorsa anlık görüntüsü. Ağ hatasında
+/// kart titremesin diye önceki Soloist görüntüsü korunur.
+fn soloist_snap(prev: &Option<Snap>) -> Option<Snap> {
+    use carlui_spotify::soloist;
+    if !soloist::running() || !carlui_spotify::connected() {
+        return None;
+    }
+    let n = match carlui_spotify::now_playing() {
+        Ok(Some(n)) if n.device.eq_ignore_ascii_case(soloist::NAME) => n,
+        Ok(_) => return None,
+        Err(e) => {
+            warn!("Soloist çalanı okunamadı: {}", e.text());
+            return prev.clone().filter(|p| p.app == SOLOIST_APP);
+        }
+    };
+    let art_key = format!("{SOLOIST_APP}|{}|{}", n.id, n.art);
+    let art = match prev {
+        Some(p) if p.art_key == art_key && p.art.is_some() => p.art.clone(),
+        _ if n.art.starts_with("https://") => carlui_dl::http::request("GET", &n.art, "", &[]).ok().filter(|r| r.ok() && !r.body.is_empty()).map(|r| Arc::new(r.body)),
+        _ => None,
+    };
+    let end = n.dur_ms as f64 / 1000.0;
+    Some(Snap {
+        app: SOLOIST_APP.into(),
+        title: n.title,
+        artist: n.artist,
+        playing: n.playing,
+        pos: n.pos_ms as f64 / 1000.0,
+        end,
+        at: Some(Instant::now()),
+        can_prev: n.can_prev,
+        can_next: n.can_next,
+        can_seek: n.can_seek,
+        art,
+        art_key,
+    })
+}
+
 /// İzleyiciyi başlatır. Her anlamlı değişiklikte `shared` güncellenir ve
 /// `notify` penceresine `msg` gönderilir.
 pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
@@ -203,6 +299,7 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                 }
             };
             let (tx, rx) = mpsc::channel::<()>();
+            *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
             let t1 = tx.clone();
             let _ = mgr.SessionsChanged(&TypedEventHandler::new(move |_, _| {
                 let _ = t1.send(());
@@ -215,6 +312,7 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
             }));
             let mut subscribed: Vec<Session> = Vec::new();
             let mut last: Option<Snap> = None;
+            let mut last_key: Option<String> = None;
             info!("medya izleyicisi başladı");
             loop {
                 // Yeni oturumların olaylarına abone ol (tekrar abone olma).
@@ -240,7 +338,48 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                 }
                 subscribed.retain(|s| current.contains(s));
 
-                let snap = snapshot(&mgr, &last);
+                let solo = soloist_snap(&last);
+                let solo_on = solo.is_some() || carlui_spotify::soloist::running();
+                let mut cands: Vec<Cand> = Vec::new();
+                for s in &current {
+                    let st = status(s);
+                    if !matches!(st, Status::Playing | Status::Paused | Status::Changing) {
+                        continue;
+                    }
+                    let app = s.SourceAppUserModelId().map(|t| t.to_string()).unwrap_or_default();
+                    let n = cands.iter().filter(|c| c.session.is_some() && c.key.rsplit_once('#').map(|k| k.0) == Some(app.as_str())).count();
+                    cands.push(Cand { key: format!("{app}#{n}"), playing: st == Status::Playing, session: Some(s.clone()) });
+                }
+                if let Some(o) = &solo {
+                    cands.push(Cand { key: SOLOIST_APP.into(), playing: o.playing, session: None });
+                }
+                let snap_of = |c: &Cand| match &c.session {
+                    Some(s) => snapshot(s, &last),
+                    None => solo.clone(),
+                };
+                let pin = pinned(&cands, last_key.as_deref());
+                let chosen = pin.and_then(|k| cands.iter().find(|c| c.key == k)).and_then(|c| snap_of(c).map(|s| (c.key.clone(), s)));
+                let snap = chosen.or_else(|| {
+                    // Kendiliğinden: çalan Windows oturumu, sonra çalan Soloist,
+                    // sonra sistemin "geçerli" saydığı oturum, en son duran Soloist.
+                    let cur = mgr.GetCurrentSession().ok();
+                    let sys = cands
+                        .iter()
+                        .find(|c| c.playing && c.session.is_some())
+                        .or_else(|| cands.iter().find(|c| c.session.is_some() && c.session == cur))
+                        .and_then(|c| snap_of(c).map(|s| (c.key.clone(), s)));
+                    let solo = solo.clone().map(|s| (SOLOIST_APP.to_string(), s));
+                    match (sys, solo) {
+                        (Some(s), _) if s.1.playing => Some(s),
+                        (_, Some(o)) if o.1.playing => Some(o),
+                        (s, o) => s.or(o),
+                    }
+                });
+                let (key, snap) = match snap {
+                    Some((k, s)) => (Some(k), Some(s)),
+                    None => (None, None),
+                };
+                last_key = key;
                 let changed = match (&snap, &last) {
                     (Some(a), Some(b)) => a.differs(b),
                     (None, None) => false,
@@ -258,7 +397,15 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
 
                 // Olay bekle; art arda gelenleri birleştir. Kapak bazen başlıktan
                 // biraz sonra gelir, bu yüzden 2 sn'de bir de kontrol et (yalnızca bir şey çalarken).
-                let wait = if last.is_some() { Duration::from_secs(2) } else { Duration::from_secs(3600) };
+                // Soloist olay göndermez: açıkken API'ye düzenli bakılır (çalarken
+                // 3 sn, dururken 8 sn); kuruluysa açılıp açılmadığına 10 sn'de bir.
+                let wait = match &last {
+                    Some(s) if s.app == SOLOIST_APP && s.playing => Duration::from_secs(3),
+                    Some(_) => Duration::from_secs(2),
+                    None if solo_on => Duration::from_secs(8),
+                    None if carlui_spotify::soloist::installed() => Duration::from_secs(10),
+                    None => Duration::from_secs(3600),
+                };
                 match rx.recv_timeout(wait) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -279,15 +426,35 @@ pub enum Cmd {
 }
 
 /// Komutu, `app` kimlikli oturuma (yoksa geçerli oturuma) gönderir.
-pub fn command(app: String, cmd: Cmd) {
+pub fn command(m: &Snap, cmd: Cmd) {
+    let (app, title) = (m.app.clone(), m.title.clone());
+    if app == SOLOIST_APP {
+        std::thread::spawn(move || {
+            use carlui_spotify::Control;
+            let r = match cmd {
+                Cmd::PlayPause => carlui_spotify::pause().and_then(|paused| if paused { Ok(()) } else { carlui_spotify::resume() }),
+                Cmd::Next => carlui_spotify::control(Control::Next),
+                Cmd::Prev => carlui_spotify::control(Control::Prev),
+                Cmd::Seek(sec) => carlui_spotify::control(Control::Seek((sec.max(0.0) * 1000.0) as u64)),
+            };
+            if let Err(e) = r {
+                warn!("Soloist komutu başarısız: {cmd:?}: {}", e.text());
+            }
+            // Spotify durumu hemen yansıtmayabilir.
+            std::thread::sleep(Duration::from_millis(400));
+            wake();
+        });
+        return;
+    }
     std::thread::spawn(move || {
         let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
         let Ok(mgr) = Manager::RequestAsync().and_then(|op| op.get()) else { return };
-        let session = mgr
-            .GetSessions()
-            .ok()
-            .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i == app).unwrap_or(false)))
-            .or_else(|| mgr.GetCurrentSession().ok());
+        // Aynı uygulamanın birden çok oturumu olabilir: kartta görünen başlıklı olan.
+        let same: Vec<Session> = mgr.GetSessions().map(|v| v.into_iter().filter(|s| s.SourceAppUserModelId().map(|i| i == app).unwrap_or(false)).collect()).unwrap_or_default();
+        let titled = || {
+            same.iter().find(|s| await_op(s.TryGetMediaPropertiesAsync(), 1000, "medya bilgisi").and_then(|p| p.Title().ok()).is_some_and(|t| t == title.as_str())).cloned()
+        };
+        let session = if same.len() > 1 { titled() } else { None }.or_else(|| same.first().cloned()).or_else(|| mgr.GetCurrentSession().ok());
         let Some(s) = session else { return };
         let r = match cmd {
             Cmd::PlayPause => s.TryTogglePlayPauseAsync().and_then(|op| op.get()),

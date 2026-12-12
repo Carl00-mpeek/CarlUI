@@ -37,6 +37,8 @@ pub struct Hub {
     dying: Vec<u64>,
     /// Daraltılmış uygulama grupları (uygulama adıyla).
     collapsed: std::collections::HashSet<String>,
+    /// Tam metni açılmış bildirimler.
+    open_notes: std::collections::HashSet<u64>,
 }
 
 fn level_of(t: f32, warm: f32, hot: f32) -> u8 {
@@ -45,7 +47,7 @@ fn level_of(t: f32, warm: f32, hot: f32) -> u8 {
 
 impl Hub {
     pub fn view<'a>(&'a self, media: bool) -> HubView<'a> {
-        HubView { full: self.level >= 2, stats: self.stats.clone(), notes: &self.notes, media, dying: &self.dying, collapsed: &self.collapsed, downloads: crate::dlman::rows() }
+        HubView { full: self.level >= 2, stats: self.stats.clone(), notes: &self.notes, media, dying: &self.dying, collapsed: &self.collapsed, open_notes: &self.open_notes, downloads: crate::dlman::rows() }
     }
 
     /// Açık göstergeleri yeniden oku.
@@ -220,6 +222,15 @@ impl App {
                     self.hub_remove(vec![self.hub.notes[k].id]);
                 }
             }
+            Hit::NoteExpand(i) => {
+                if let Some(k) = self.hub.index(i) {
+                    let id = self.hub.notes[k].id;
+                    if !self.hub.open_notes.remove(&id) {
+                        self.hub.open_notes.insert(id);
+                    }
+                    self.refresh(true);
+                }
+            }
             Hit::NoteRow(i) => {
                 if let Some(k) = self.hub.index(i) {
                     let n = self.hub.notes[k].clone();
@@ -272,6 +283,7 @@ impl App {
                     "clear" => Hit::HubClear,
                     "del" => Hit::NoteDel(i),
                     "row" => Hit::NoteRow(i),
+                    "expand" => Hit::NoteExpand(i),
                     "act" => Hit::NoteAct(i, n("act") as u8),
                     "group" => Hit::GroupToggle(i),
                     "group-clear" => Hit::GroupClear(i),

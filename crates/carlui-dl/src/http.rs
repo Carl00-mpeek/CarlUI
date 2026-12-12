@@ -1,4 +1,6 @@
-//! WinHTTP üstünde tek GET isteği. Yönlendirmeler elle izlenir: tarayıcıdan
+//! WinHTTP üstünde tek istek: indirmeler için GET (`get`), API'ler için
+//! gövdeli POST/PUT (`request`, gövdesiyle birlikte her durum kodu döner).
+//! GET'te yönlendirmeler elle izlenir: tarayıcıdan
 //! gelen çerezler yalnızca o sunucuya aittir; başka bir sunucuya (ya da
 //! https'ten http'ye) geçilirken gönderilmez. Hata, durum koduyla ağ
 //! hatasını ayırır: 429/503 "yavaşla", diğerleri yeniden denenir.
@@ -256,6 +258,58 @@ pub fn get_with(url: &str, headers: &str, extra: &str) -> Result<Conn, Fail> {
 
 /// Tek istek: bağlantı ya da yönlendirme adresi.
 fn once(url: &str, headers: &str) -> Result<Result<Conn, String>, Fail> {
+    let c = open("GET", url, headers, &[])?;
+    let status = c.status;
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        if let Some(loc) = c.header(WINHTTP_QUERY_LOCATION).filter(|l| !l.trim().is_empty()) {
+            return Ok(Err(loc));
+        }
+    }
+    if !(200..300).contains(&status) {
+        return Err(Fail::Status(status));
+    }
+    Ok(Ok(c))
+}
+
+/// Gövdesi okunmuş yanıt (`request`).
+#[derive(Debug, Clone)]
+pub struct Resp {
+    pub status: u32,
+    pub body: Vec<u8>,
+    /// `Retry-After` (saniye), varsa (429'da).
+    pub retry_after: Option<u64>,
+}
+
+impl Resp {
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// Herhangi bir yöntemle (GET, POST, PUT…) tek istek; yönlendirme izlenmez.
+/// Durum kodu ne olursa olsun gövde okunur: API'ler hatanın nedenini gövdede
+/// verir. Yalnızca ağ hatası `Fail::Net` olur. Gövde en çok 8 MB okunur.
+pub fn request(method: &str, url: &str, headers: &str, body: &[u8]) -> Result<Resp, Fail> {
+    let c = open(method, url, headers, body)?;
+    let retry_after = c.header(WINHTTP_QUERY_RETRY_AFTER).and_then(|s| s.trim().parse().ok());
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let n = c.read(&mut buf).map_err(Fail::Net)?;
+        if n == 0 || out.len() + n > 8 * 1024 * 1024 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    Ok(Resp { status: c.status, body: out, retry_after })
+}
+
+/// İsteği gönderir, yanıt başlıklarını alır; durum koduna bakmaz.
+fn open(method: &str, url: &str, headers: &str, body: &[u8]) -> Result<Conn, Fail> {
     let Target { secure, host, port, path } = target(url).map_err(Fail::Net)?;
     unsafe {
         let ses = H(WinHttpOpen(w!("CarlUI"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
@@ -271,25 +325,20 @@ fn once(url: &str, headers: &str) -> Result<Result<Conn, String>, Fail> {
         }
         let path_w = wide(&path);
         let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let req = H(WinHttpOpenRequest(con.0, w!("GET"), PCWSTR(path_w.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags));
+        let method_w = wide(method);
+        let req = H(WinHttpOpenRequest(con.0, PCWSTR(method_w.as_ptr()), PCWSTR(path_w.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags));
         if req.0.is_null() {
             return Err(Fail::Net(t!("istek kurulamadı", "could not create the request").into()));
         }
         // Yönlendirmeyi WinHTTP izlemesin: eklenen başlıkları (çerezler) yeni sunucuya taşır.
         let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_REDIRECTS.to_ne_bytes()));
         let hdr: Vec<u16> = headers.encode_utf16().collect();
-        WinHttpSendRequest(req.0, (!hdr.is_empty()).then_some(hdr.as_slice()), None, 0, 0, 0).map_err(|e| Fail::Net(format!("{}: {}", t!("gönderilemedi", "send failed"), e.message())))?;
+        let opt = (!body.is_empty()).then_some(body.as_ptr() as *const std::ffi::c_void);
+        let len = body.len() as u32;
+        WinHttpSendRequest(req.0, (!hdr.is_empty()).then_some(hdr.as_slice()), opt, len, len, 0).map_err(|e| Fail::Net(format!("{}: {}", t!("gönderilemedi", "send failed"), e.message())))?;
         WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| Fail::Net(format!("{}: {}", t!("yanıt yok", "no response"), e.message())))?;
         let c = Conn { req, _con: con, _ses: ses, url: String::new(), headers: String::new(), status: 0 };
         let status: u32 = c.header(WINHTTP_QUERY_STATUS_CODE).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            if let Some(loc) = c.header(WINHTTP_QUERY_LOCATION).filter(|l| !l.trim().is_empty()) {
-                return Ok(Err(loc));
-            }
-        }
-        if !(200..300).contains(&status) {
-            return Err(Fail::Status(status));
-        }
-        Ok(Ok(Conn { status, ..c }))
+        Ok(Conn { status, ..c })
     }
 }

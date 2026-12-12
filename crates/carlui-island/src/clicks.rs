@@ -9,6 +9,18 @@ impl App {
         if pressed == Hit::Pill {
             self.island.press(false);
         }
+        if let Some((x0, y0)) = self.swipe.take() {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            let (dx, dy) = (x - x0, y - y0);
+            let min = (24 * unsafe { GetDpiForWindow(self.island.hwnd) } as i32 / 96).max(16);
+            if dx.abs().max(dy.abs()) >= min {
+                // Sağa ya da aşağı: sonraki kaynak; sola ya da yukarı: önceki.
+                media::cycle(if dx.abs() >= dy.abs() { dx.signum() } else { dy.signum() });
+                return;
+            }
+        }
         if self.dragging != Hit::None {
             let which = std::mem::replace(&mut self.dragging, Hit::None);
             unsafe {
@@ -19,7 +31,7 @@ impl App {
                     let target = v as f64 * m.end;
                     m.pos = target;
                     m.at = Some(Instant::now());
-                    media::command(m.app.clone(), Cmd::Seek(target));
+                    media::command(m, Cmd::Seek(target));
                     let snap = m.clone();
                     self.island.run_progress(&snap);
                     self.island.tick_elapsed(&self.gfx, &snap);
@@ -108,7 +120,7 @@ impl App {
             View::Clock if self.hub_click() => {}
             View::Media | View::Osd if self.hub_click() => {}
             View::Hub => match h {
-                Hit::HubClear | Hit::NoteRow(_) | Hit::NoteDel(_) | Hit::NoteAct(..) | Hit::GroupToggle(_) | Hit::GroupClear(_) | Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),
+                Hit::HubClear | Hit::NoteRow(_) | Hit::NoteDel(_) | Hit::NoteExpand(_) | Hit::NoteAct(..) | Hit::GroupToggle(_) | Hit::GroupClear(_) | Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),
                 Hit::Prev => self.command(Cmd::Prev),
                 Hit::Next => self.command(Cmd::Next),
                 Hit::Play => self.command(Cmd::PlayPause),

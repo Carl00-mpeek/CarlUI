@@ -94,13 +94,14 @@ impl Island {
         v.SetOffset(v3(x.round(), y.round()))
     }
 
-    pub(super) fn art(&mut self, gfx: &Gfx, bytes: &std::sync::Arc<Vec<u8>>, px: f32, radius: f32) -> Result<Option<SpriteVisual>> {
-        let key = (std::sync::Arc::as_ptr(bytes) as usize, px as u32);
+    /// `fit`: görseli kırpmadan sığdır (bildirim önizlemesi); kapalıyken kare kırpılır (albüm kapağı).
+    pub(super) fn art(&mut self, gfx: &Gfx, bytes: &std::sync::Arc<Vec<u8>>, px: f32, radius: f32, fit: bool) -> Result<Option<SpriteVisual>> {
+        let key = (std::sync::Arc::as_ptr(bytes) as usize, px as u32, fit);
         if !self.art_cache.contains_key(&key) {
             if self.art_cache.len() > 8 {
                 self.art_cache.clear();
             }
-            match image_surface(gfx, bytes, px) {
+            match image_surface(gfx, bytes, px, fit) {
                 Some(s) => {
                     self.art_cache.insert(key, s);
                 }
@@ -119,7 +120,7 @@ impl Island {
     /// Kapak yoksa vurgu renginde müzik notası.
     pub(super) fn art_or_glyph(&mut self, gfx: &Gfx, snap: &Snap, px: f32, radius: f32) -> Result<Visual> {
         if let Some(bytes) = &snap.art {
-            if let Some(v) = self.art(gfx, bytes, px, radius)? {
+            if let Some(v) = self.art(gfx, bytes, px, radius, false)? {
                 return v.cast();
             }
         }

@@ -1,0 +1,19 @@
+[package]
+name = "carlui-spotify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+carlui-core.workspace = true
+carlui-dl.workspace = true
+getrandom = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+windows.workspace = true
+# carlui-files ile aynı sürüm ve özellikler: yeni bağımlılık eklemez.
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+
+[lints]
+workspace = true

@@ -182,7 +182,7 @@ impl Island {
         if c.kind == Kind::Image {
             if !self.clip_pv.thumbs.contains_key(&c.id) {
                 let bytes = std::fs::read(v.store.thumb_path(c)).or_else(|_| std::fs::read(v.store.image_path(c))).ok();
-                let surf = bytes.and_then(|b| image_surface(gfx, &b, px));
+                let surf = bytes.and_then(|b| image_surface(gfx, &b, px, false));
                 if self.clip_pv.thumbs.len() > 300 {
                     self.clip_pv.thumbs.clear();
                 }

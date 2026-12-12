@@ -27,7 +27,7 @@ mod plugins;
 pub mod quickset;
 mod recent;
 pub mod search;
-mod spotify;
+pub mod spotify;
 pub mod timer;
 mod translate;
 pub mod usage;
