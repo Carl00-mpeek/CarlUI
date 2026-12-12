@@ -52,7 +52,8 @@ foreach ($m in $changed | Where-Object { $skip -notcontains $_ }) {
     foreach ($p in Get-Process $m -ErrorAction SilentlyContinue) {
         # taskkill /F çıkış kodunu 1 yapar (Görev Yöneticisi gibi): gözetmen bunu
         # bilerek kapatma sayar. Stop-Process -1 bırakır, o da "çöktü" bildirimi çıkarır.
-        & taskkill.exe /F /PID $p.Id *> $null
+        # stderr 'Stop' altında PS 5.1'de betiği durdurur; cmd içinde yutulur.
+        cmd.exe /c "taskkill /F /PID $($p.Id) >nul 2>&1"
         if ($LASTEXITCODE) { "Uyarı: $m kapatılamadı (yönetici?); yeni sürüm bir sonraki açılışta." }
     }
 }

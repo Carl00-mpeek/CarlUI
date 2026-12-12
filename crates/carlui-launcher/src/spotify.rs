@@ -100,13 +100,15 @@ pub enum Sp {
     Volume(u8),
     /// "sp stop" duraklatır (`false`), "sp start" kaldığı yerden sürdürür (`true`).
     Transport(bool),
+    /// "sp ileri" sonraki (`true`), "sp geri" önceki (`false`) şarkıya geçer.
+    Skip(bool),
 }
 
 impl Sp {
     fn query(&self) -> &str {
         match self {
             Sp::Track(q) | Sp::List { query: q, .. } => q,
-            Sp::Soloist(_) | Sp::Volume(_) | Sp::Transport(_) => "",
+            Sp::Soloist(_) | Sp::Volume(_) | Sp::Transport(_) | Sp::Skip(_) => "",
         }
     }
 }
@@ -147,6 +149,7 @@ fn via_api(sp: &Sp) -> std::result::Result<(), SpErr> {
         Sp::Volume(v) => carlui_spotify::set_volume(*v),
         Sp::Transport(true) => carlui_spotify::resume(),
         Sp::Transport(false) => carlui_spotify::pause().and_then(|on| if on { Ok(()) } else { Err(SpErr::NothingPlaying) }),
+        Sp::Skip(next) => carlui_spotify::control(if *next { carlui_spotify::Control::Next } else { carlui_spotify::Control::Prev }),
         Sp::Soloist(_) => Ok(()),
     }
 }
@@ -209,7 +212,31 @@ fn transport_item(prefix: &str, rest: &str, resume: bool) -> Item {
     it
 }
 
-const VOLUME_WORDS: &[&str] = &["ses", "volume", "vol"];
+/// "sp ileri" / "sp geri" ve eşanlamlıları (tam sözcük): `Some(sonraki mi)`.
+fn skip(rest: &str) -> Option<bool> {
+    let r = norm(rest.trim());
+    let any = |l: &[&str]| l.iter().any(|w| norm(w) == r);
+    if any(&["ileri", "sonraki", "next", "skip"]) {
+        Some(true)
+    } else if any(&["geri", "önceki", "onceki", "previous", "prev", "back"]) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn skip_item(prefix: &str, rest: &str, next: bool) -> Item {
+    let (title, glyph) = if next {
+        (t!("Spotify: sonraki şarkı", "Spotify: next song"), '\u{E893}')
+    } else {
+        (t!("Spotify: önceki şarkı", "Spotify: previous song"), '\u{E892}')
+    };
+    let mut it = Item::new(title, t!("Enter ile geç", "Enter to skip"), Icon::Glyph(glyph), Act::Spotify(Sp::Skip(next)), "Spotify");
+    it.complete = format!("{prefix}{}", rest.trim());
+    it
+}
+
+const VOLUME_WORDS:&[&str] = &["ses", "volume", "vol"];
 
 fn volume_word() -> &'static str {
     if carlui_core::lang::is_tr() { "ses" } else { "volume" }
@@ -274,15 +301,15 @@ pub fn run(sp: &Sp) -> Option<String> {
     // Ses düzeyinin yedek yolu yok; Soloist kuruluyken hesap bağlı değilse
     // masaüstü uygulamasını açmak yerine ne yapılacağı söylenir.
     let solo = carlui_spotify::soloist::enabled();
-    if e == SpErr::NotConnected && (solo || matches!(sp, Sp::Volume(_) | Sp::Transport(_))) {
+    if e == SpErr::NotConnected && (solo || matches!(sp, Sp::Volume(_) | Sp::Transport(_) | Sp::Skip(_))) {
         carlui_core::info!("Spotify: hesap bağlı değil");
         return Some(t!(
             "Spotify hesabı bağlı değil. Ayarlar › Arama › Spotify › Hesap'tan bağla.",
             "No Spotify account is connected. Connect it in Settings › Search › Spotify › Account."
         ).into());
     }
-    if let Sp::Volume(_) | Sp::Transport(_) = sp {
-        carlui_core::info!("Spotify ses/duraklat: {e:?}");
+    if let Sp::Volume(_) | Sp::Transport(_) | Sp::Skip(_) = sp {
+        carlui_core::info!("Spotify ses/duraklat/geç: {e:?}");
         return Some(e.text());
     }
     // Soloist hataları ya da cihaz yokken masaüstü uygulamasını açmak RAM tasarrufunu bozar.
@@ -372,6 +399,9 @@ pub(crate) fn items(prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
     }
     if let Some(resume) = transport(rest) {
         return vec![if carlui_spotify::connected() { transport_item(prefix, rest, resume) } else { connect_item(prefix, rest) }];
+    }
+    if let Some(next) = skip(rest) {
+        return vec![if carlui_spotify::connected() { skip_item(prefix, rest, next) } else { connect_item(prefix, rest) }];
     }
     if let Some(v) = volume(rest) {
         if v.is_some() && !carlui_spotify::connected() {
@@ -501,6 +531,18 @@ mod tests {
         assert_eq!(transport("stop the war"), None);
         assert_eq!(transport("duman"), None);
         assert_eq!(transport_item("sp ", "stop", false).act, Act::Spotify(Sp::Transport(false)));
+    }
+
+    #[test]
+    fn ileri_geri() {
+        for (w, want) in [("ileri", true), ("İleri", true), ("sonraki", true), ("next", true), ("geri", false), ("önceki", false), ("onceki", false), ("ÖNCEKİ", false), ("prev", false)] {
+            assert_eq!(skip(w), Some(want), "{w}");
+        }
+        // Birden çok sözcük şarkı aramasıdır.
+        assert_eq!(skip("geri dön"), None);
+        assert_eq!(skip("back in black"), None);
+        assert_eq!(skip(""), None);
+        assert_eq!(skip_item("sp ", "geri", false).act, Act::Spotify(Sp::Skip(false)));
     }
 
     #[test]
