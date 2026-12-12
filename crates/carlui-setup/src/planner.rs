@@ -58,9 +58,11 @@ mod tests {
     fn option_covers_exactly_both_apps() {
         assert!(owns("carlui-calendar.exe") && owns("carlui-clock.exe"));
         assert!(!owns("carlui.exe") && !owns(crate::office::EXE));
-        // Gömülü dosya varsa (kurucu derlemesi) ikisi de listede olmalı.
-        if crate::payload::embedded() {
-            assert_eq!(crate::payload::FILES.iter().filter(|e| owns(e.name)).count(), 2);
+        // Kurucunun gömdüğü exe listesinde ikisi de olmalı. `payload::FILES`'a
+        // bakılmaz: CI'da testler exe'ler derlenmeden çalışır, liste boş kalır.
+        let exes = include_str!("../build.rs").lines().find(|l| l.starts_with("const EXES")).unwrap();
+        for n in [CALENDAR, CLOCK] {
+            assert!(exes.contains(&format!("\"{}\"", n.trim_end_matches(".exe"))), "{n}");
         }
     }
 }
