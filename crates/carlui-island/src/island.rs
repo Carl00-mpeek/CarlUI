@@ -36,6 +36,8 @@ use windows::{
 };
 
 mod clipview;
+mod clockview;
+pub use clockview::{AlarmView, TimerRow};
 mod badge;
 mod beat;
 pub use badge::distinct as badge_apps;
@@ -81,6 +83,10 @@ pub enum View {
     Download,
     /// Şarkı ya da ses değişince kısa süre görünen gösterge.
     Osd,
+    /// Sayaç kartı.
+    Timer,
+    /// Çalan alarm.
+    Alarm,
 }
 
 /// Kısa göstergenin içeriği.
@@ -100,6 +106,12 @@ pub enum Hit {
     OfferFold,
     /// Haptaki indirme simgesi.
     DlBadge,
+    /// Çalan alarm: 0 ertele, 1 kapat.
+    AlarmBtn(u8),
+    /// Haptaki sayaç metni.
+    TimerBadge,
+    /// Sayaç kartı: 0 duraklat/sürdür, 1 sıfırla.
+    TimerBtn(carlui_core::sched::Which, u8),
     /// Asistan onay düğmeleri: 0 vazgeç, 1 düzenle, 2 gönder.
     ListenBtn(u8),
     None,
@@ -155,6 +167,8 @@ pub struct Model<'a> {
     pub badge_apps: Vec<&'a Note>,
     /// Zamanlayıcı metni ("⏱ 04:32"): hapta saatin yerine geçer.
     pub timer: Option<String>,
+    pub timers: Vec<TimerRow>,
+    pub alarm: Option<AlarmView>,
     pub offer: Option<OfferView<'a>>,
     /// Süren indirmelerin özeti (haptaki simge ve açılan panel).
     pub dl: Option<crate::dlman::Mini>,
@@ -293,6 +307,7 @@ pub struct Island {
     /// Son çizilen indirme kartının işi: aynı kart saniyelik yenilenirken
     /// giriş animasyonu yeniden oynamaz.
     offer_key: u64,
+    alarm_key: i64,
     progress: Option<Bar>,
     volume: Option<Bar>,
     elapsed: Option<(SpriteVisual, f32)>,
@@ -379,6 +394,7 @@ impl Island {
             slid_up: false,
             hits: Vec::new(),
             offer_key: 0,
+            alarm_key: 0,
             progress: None,
             volume: None,
             elapsed: None,

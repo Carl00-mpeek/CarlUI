@@ -203,8 +203,10 @@ struct App {
     /// Üstüne gelince açılan hâl ve saklanan bildirimler.
     hub: hubbing::Hub,
     shots: shots::Shots,
-    /// Aramadan kurulan zamanlayıcı/kronometre (hapta saat yerine görünür).
-    timer: Option<timing::Timer>,
+    /// Hatırlatma, alarm ve sayaçlar (bkz. `timing`).
+    clock: timing::Clock,
+    /// Sayaç kartı açık.
+    timer_open: bool,
     /// Tarayıcı eklentisinden gelen, karar bekleyen indirmeler (bkz. `offering`).
     offers: VecDeque<bridge::Offer>,
     /// Kartta gösterilen kayıt yeri (İndirilenler).
@@ -279,6 +281,9 @@ impl App {
         if self.spot.open {
             return View::Search;
         }
+        if self.alarm_visible() {
+            return View::Alarm;
+        }
         if self.fullscreen {
             return if self.osd.is_some() { View::Osd } else { View::Hidden };
         }
@@ -290,6 +295,9 @@ impl App {
         }
         if self.dl_open && dlman::pill(&self.cfg.download).is_some() {
             return View::Download;
+        }
+        if self.timer_open && self.clock.any() {
+            return View::Timer;
         }
         if self.hub.level > 0 {
             return View::Hub;
@@ -308,7 +316,7 @@ impl App {
             return View::Media;
         }
         match self.cfg.clock.mode {
-            _ if self.timer.is_some() || self.offer_waiting() || dlman::pill(&self.cfg.download).is_some() => View::Clock,
+            _ if self.clock.any() || self.offer_waiting() || dlman::pill(&self.cfg.download).is_some() => View::Clock,
             ClockMode::Always => View::Clock,
             // Masaüstünde gizliyken fare üst kenara gidince saat görünür.
             _ if self.peek => View::Clock,
@@ -350,7 +358,9 @@ impl App {
             hub: if view == View::Hub { Some(self.hub.view(media_on)) } else { None },
             badge: self.hub.notes.len(),
             badge_apps: island::badge_apps(&self.hub.notes),
-            timer: self.timer.as_ref().map(|t| t.text()),
+            timer: self.clock.pill(),
+            timers: self.clock.rows(),
+            alarm: self.clock.alarm(),
             dl: matches!(view, View::Clock | View::Media | View::Download).then(|| self.dl_mini()).flatten(),
             offer: self.offers.front().filter(|_| view == View::Offer).map(|o| island::OfferView {
                 name: &o.name,
@@ -385,7 +395,7 @@ impl App {
             }
         }
         // Maksimize pencere üstündeyse yukarı saklan (ayar açıksa); bildirim ve açık panel her zaman iner.
-        let up = self.cfg.island.hide_over_maximized && self.covered && !self.peek && self.note.is_none() && !self.expanded && !matches!(view, View::Hidden | View::Search | View::Clip | View::Hub | View::Osd);
+        let up = self.cfg.island.hide_over_maximized && self.covered && !self.peek && self.note.is_none() && !self.expanded && !matches!(view, View::Hidden | View::Search | View::Clip | View::Hub | View::Osd | View::Alarm | View::Timer);
         self.island.slide(up);
         // Ayara göre gizlenen ada (masaüstünde "Uygulamada" saati) de fareyle çağrılabilir.
         let hidden = !self.fullscreen && (view == View::Hidden || (self.peek && view == View::Clock && self.cfg.clock.mode != ClockMode::Always));
@@ -457,15 +467,21 @@ impl App {
         if !self.cfg.notify.enabled || self.cfg.notify.is_blocked(&n.app, &n.aumid) {
             return;
         }
+        self.deliver(n, false);
+    }
+
+    /// `own`: kullanıcının kendi kurduğu hatırlatma, alarm ya da sayaç. Bildirim
+    /// ayarlarıyla susturulmaz, oyundayken her zaman saklanır; sesini çağıran çalar.
+    pub(crate) fn deliver(&mut self, n: Note, own: bool) {
         let key = format!("{}|{}", n.title, n.body);
         self.recent.retain(|(_, t)| t.elapsed() < Duration::from_secs(8));
-        if self.recent.iter().any(|(k, _)| *k == key) {
+        if !own && self.recent.iter().any(|(k, _)| *k == key) {
             return;
         }
         self.recent.push_back((key, Instant::now()));
         if self.fullscreen {
             // Oyun bölünmesin: sakla, çıkınca göster.
-            if self.cfg.game.hold_notes {
+            if own || self.cfg.game.hold_notes {
                 info!("bildirim oyun bitince gösterilecek: {} — {}", n.app, n.title);
                 self.missed.push_back(n);
                 while self.missed.len() > MISSED_MAX {
@@ -477,7 +493,7 @@ impl App {
         info!("bildirim: {} — {}", n.app, n.title);
         // Dock'taki hayvan adaya baksın: yalnızca olay adı, içerik yok.
         self.bus.send(&pet_signal::note());
-        if self.cfg.notify.sound == NotifySound::File {
+        if !own && self.cfg.notify.sound == NotifySound::File {
             timing::play_file(&self.cfg.notify.sound_file);
         }
         self.pending.push_back(n);
@@ -785,7 +801,8 @@ fn main() -> Result<()> {
                 missed: VecDeque::new(),
                 hub: Default::default(),
                 shots: shots::Shots::new(hwnd),
-                timer: None,
+                clock: Default::default(),
+                timer_open: false,
                 offers: VecDeque::new(),
                 offer_folder: carlui_core::win::downloads_dir().map(|d| d.display().to_string()).unwrap_or_else(|| t!("İndirilenler", "Downloads").into()),
             })
@@ -793,6 +810,7 @@ fn main() -> Result<()> {
         bridge::start(hwnd.0 as isize);
         appfill::start();
         with_app(|a| a.dl_restore());
+        with_app(|a| a.clock_restore());
         with_app(|a| {
             bridge::ENABLED.store(a.cfg.launcher.download_manager, Ordering::Relaxed);
             bridge::VAULT_FILL.store(a.cfg.vault.browser_fill, Ordering::Relaxed);

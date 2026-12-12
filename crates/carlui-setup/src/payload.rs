@@ -6,7 +6,7 @@
 //! Seçeneklerin diskte ne kadar yer tutacağı da (sıkıştırılmamış boyut)
 //! buradan hesaplanır.
 
-use crate::{install::Options, office};
+use crate::{install::Options, office, planner};
 use std::{io::Read, sync::OnceLock};
 
 /// Akış içindeki bir dosya.
@@ -52,6 +52,11 @@ pub fn office_bytes() -> u64 {
     FILES.iter().find(|e| e.name == office::EXE).map_or(0, |e| e.len as u64)
 }
 
+/// Carl Takvim ve Saat seçilirse eklenen bayt.
+pub fn planner_bytes() -> u64 {
+    FILES.iter().filter(|e| planner::owns(e.name)).map(|e| e.len as u64).sum()
+}
+
 /// Duvar kâğıdı seçilirse eklenen bayt.
 pub fn wallpaper_bytes() -> u64 {
     WALLPAPER.as_ref().map_or(0, |e| e.len as u64)
@@ -70,8 +75,9 @@ fn uninstaller_bytes() -> u64 {
 pub fn installed_bytes(o: &Options) -> u64 {
     let base: u64 = FILES.iter().chain(EXTENSION.iter()).chain(XPI.iter()).map(|e| e.len as u64).sum();
     let office = if o.office { 0 } else { office_bytes() };
+    let planner = if o.planner { 0 } else { planner_bytes() };
     let wall = if o.wallpaper { wallpaper_bytes() } else { 0 };
-    base - office + wall + uninstaller_bytes()
+    base - office - planner + wall + uninstaller_bytes()
 }
 
 /// Programlar listesinde görünen boyut (KB).

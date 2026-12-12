@@ -101,6 +101,25 @@ impl App {
                     _ => {}
                 }
             }
+            View::Alarm => {
+                if let Hit::AlarmBtn(b) = h {
+                    self.ring_stop(b == 0);
+                }
+            }
+            View::Clock | View::Media if h == Hit::TimerBadge => {
+                self.timer_open = true;
+                self.refresh(false);
+            }
+            View::Timer => match h {
+                Hit::TimerBtn(w, 0) => self.clock_cmd(carlui_core::sched::Cmd::Toggle(w)),
+                Hit::TimerBtn(w, _) => self.clock_cmd(carlui_core::sched::Cmd::Reset(w)),
+                _ => {
+                    self.timer_open = false;
+                    if !self.hub_click() {
+                        self.refresh(false);
+                    }
+                }
+            },
             View::Clock | View::Media if h == Hit::DlBadge => {
                 // Küçülmüş kart varsa önce o açılır; yoksa indirme paneli.
                 if self.offer_waiting() {

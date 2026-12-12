@@ -44,7 +44,7 @@ pub(super) fn glyph_for(name: &str) -> char {
 impl Island {
     /// Satırı alttan kaydırarak ve soldurarak getirir (sıralı giriş).
     /// Aynı kart yenilenirken (`quiet`) bir şey yapmaz.
-    fn stagger(&self, v: &impl Interface, y: f32, delay: i64, quiet: bool) -> Result<()> {
+    pub(super) fn stagger(&self, v: &impl Interface, y: f32, delay: i64, quiet: bool) -> Result<()> {
         if quiet {
             return Ok(());
         }
@@ -144,7 +144,7 @@ impl Island {
     }
 
     /// Ana düğme: yavaşça %3 büyüyüp küçülür.
-    fn breathe(&self, v: &ContainerVisual) -> Result<()> {
+    pub(super) fn breathe(&self, v: &ContainerVisual) -> Result<()> {
         let a = self.comp.CreateVector3KeyFrameAnimation()?;
         a.InsertKeyFrame(0.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
         a.InsertKeyFrame(0.5, Vector3 { X: 1.03, Y: 1.03, Z: 1.0 })?;

@@ -59,7 +59,8 @@ impl App {
             "covered": self.covered,
             "desktop": self.desktop_fg,
             "clock_mode": format!("{:?}", self.cfg.clock.mode),
-            "timer": self.timer.as_ref().map(|t| t.text()),
+            "timer": self.clock.pill(),
+            "ringing": self.clock.ringing(),
             "download": dlman::pill(&self.cfg.download),
             "peek": self.peek,
             "fullscreen": self.fullscreen,
@@ -109,6 +110,10 @@ impl App {
                 if !self.exclusive && self.osd.is_none() {
                     self.restore_monitor();
                 }
+                // Alarm çalarken oyun açıldı: kart oyunun ekranından çekilsin.
+                if self.exclusive && self.clock.ringing() {
+                    self.ring_changed();
+                }
                 // Başka monitördeki tam ekran video adayı gizlemesin (Windows görev
                 // çubuğu gibi); özel tam ekran oyun ise her yerde oyun modudur.
                 let active = active && (exclusive || carlui_core::win::fullscreen_here(self.island.hwnd, &monitor));
@@ -134,6 +139,7 @@ impl App {
                         self.pending.clear();
                         self.note = None;
                         self.expanded = false;
+                        self.timer_open = false;
                         self.date = false;
                     } else if was && !self.missed.is_empty() {
                         unsafe {
@@ -183,6 +189,11 @@ impl App {
                     }
                     // İndirmeler uygulamasının komutları.
                     carlui_dl::cmd::EVENT => self.dl_command(&data),
+                    carlui_core::sched::EVENT => {
+                        if let Ok(c) = serde_json::from_value::<carlui_core::sched::Cmd>(data.clone()) {
+                            self.clock_cmd(c);
+                        }
+                    }
                     n if n.starts_with("search-") => self.search_event(n, &data),
                     n if n.starts_with("clip-") => self.clip_event(n, &data),
                     n if n.starts_with("hub-") => self.hub_event(n, &data),

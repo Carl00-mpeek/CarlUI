@@ -8,7 +8,7 @@
 //! Office (dosya türleriyle), CPU sıcaklığı görevi (UAC).
 //! Başlangıç kaydını CarlUI'nin kendisi, açıldığında kendi konumuna göre kurar.
 
-use crate::{office, payload, photos, shell, WM_APP_PROGRESS};
+use crate::{office, payload, photos, planner, shell, WM_APP_PROGRESS};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -31,6 +31,8 @@ pub struct Options {
     pub wallpaper: bool,
     /// Carl Office modülü (exe, Başlat kısayolu, dosya türü kayıtları).
     pub office: bool,
+    /// Carl Takvim ve Carl Saat (birlikte).
+    pub planner: bool,
     /// Sesli asistanı aç (`ai.assistant`); model ilk kullanımda indirilir.
     pub assistant: bool,
     /// Deneme: yalnızca dosyalar yazılır; kayıt defteri, kısayol, görev yok.
@@ -170,7 +172,7 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
     let since = Instant::now();
     for e in payload::FILES {
         let (name, bytes) = (&e.name, e.bytes());
-        if *name == office::EXE && !o.office {
+        if (*name == office::EXE && !o.office) || (planner::owns(name) && !o.planner) {
             continue;
         }
         tick(rep,&format!("{} · {name}", t!("Kopyalanıyor", "Copying")));
@@ -250,7 +252,8 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
             let e = shell::shortcut(&m.join(t!("CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk")), &o.dir.join("carlui-remover.exe"), "", t!("Programları artıklarıyla birlikte kaldırır", "Removes programs along with their leftovers"));
             let f = !o.dir.join("carlui-files.exe").exists() || shell::shortcut(&m.join(t!("Carl Dosyalar.lnk", "Carl Files.lnk")), &o.dir.join("carlui-files.exe"), "", t!("İki panelli dosya yöneticisi (zip, rar, 7z)", "Two-panel file manager (zip, rar, 7z)"));
             let g = !o.dir.join("carlui-downloads.exe").exists() || shell::shortcut(&m.join(t!("CarlUI İndirmeler.lnk", "CarlUI Downloads.lnk")), &o.dir.join("carlui-downloads.exe"), "", t!("İndirme yöneticisi", "Download manager"));
-            if !(a && b && c && d && e && f && g) {
+            let h = !o.planner || planner::shortcuts(&m, &o.dir);
+            if !(a && b && c && d && e && f && g && h) {
                 notes.push(t!("Başlat menüsü kısayollarının bazıları oluşturulamadı", "Some Start menu shortcuts couldn't be created").into());
             }
         }
@@ -268,6 +271,10 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
     if let Some(mut cfg) = cfg.filter(|c| c.ai.assistant != o.assistant) {
         cfg.ai.assistant = o.assistant;
         carlui_core::config::save(&cfg);
+    }
+    planner::remember(o.planner);
+    if !o.planner {
+        planner::remove(&o.dir);
     }
     office::remember(o.office);
     if o.office {

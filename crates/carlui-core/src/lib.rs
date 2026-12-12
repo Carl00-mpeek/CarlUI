@@ -29,6 +29,7 @@ pub mod paths;
 pub mod power;
 pub mod quick;
 pub mod record;
+pub mod sched;
 pub mod theme;
 pub mod tools;
 pub mod update;

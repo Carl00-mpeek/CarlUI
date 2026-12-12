@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::{Common::D2D_RECT_F, ID2D1Bitmap, D2D1_A
 pub type P<'a> = Painter<'a, Act>;
 
 pub const W: f32 = 600.0;
-pub const H: f32 = 624.0;
+pub const H: f32 = 670.0;
 /// Seçenek satırının yüksekliği.
 const ROW: f32 = 46.0;
 const PAD: f32 = 32.0;
@@ -129,7 +129,7 @@ impl App {
 
         let y = y + 88.0;
         p.text(t!("Seçenekler", "Options"), R::new(PAD + 2.0, y, cw, 20.0), 12.0, true, TEXT, 0.6, Align::Left);
-        let card = R::new(PAD, y + 24.0, cw, ROW * 7.0);
+        let card = R::new(PAD, y + 24.0, cw, ROW * 8.0);
         p.card(card);
         let pawn = self.pawnio;
         let cpu_ok = crate::shell::cpu_supported();
@@ -153,6 +153,7 @@ impl App {
             ),
             Row(t!("Firefox eklentisi", "Firefox extension"), if xpi { t!("İmzalı eklenti Firefox'a otomatik tanıtılır", "The signed extension is registered with Firefox") } else { t!("İmzalı paket yok · kurulumdan sonra elle yüklenir", "No signed package · load it manually after install") }, self.opts.firefox, xpi, Opt::Firefox, None),
             Row(t!("Carl Office", "Carl Office"), t!("Excel, Word, PowerPoint ve PDF açar · arka planda çalışmaz", "Opens Excel, Word, PowerPoint and PDF · no background process"), self.opts.office, true, Opt::Office, Some(payload::office_bytes())),
+            Row(t!("Carl Takvim ve Saat", "Carl Calendar and Clock"), t!("Hatırlatmalar, alarm, kronometre ve geri sayım", "Reminders, alarms, stopwatch and countdown"), self.opts.planner, true, Opt::Planner, Some(payload::planner_bytes())),
             Row(t!("Sesli asistan", "Voice assistant"), t!("Ctrl+Alt+A basılıyken komut söyleyin · model ilk kullanımda indirilir", "Hold Ctrl+Alt+A and speak a command · model downloads on first use"), self.opts.assistant, true, Opt::Assistant, None),
             Row(t!("CarlUI duvar kâğıdı", "CarlUI wallpaper"), t!("Koyu mavi-mor dalgalar · masaüstü arka planı olur", "Dark blue-violet waves · set as desktop background"), self.opts.wallpaper, true, Opt::Wallpaper, Some(payload::wallpaper_bytes())),
         ];
@@ -161,7 +162,7 @@ impl App {
             if i > 0 {
                 p.fill(R::new(rr.x + 16.0, rr.y, rr.w - 32.0, 1.0), 0xFFFFFF, 0.06);
             }
-            option(p, rr, row, if i == 6 { wall } else { None });
+            option(p, rr, row, if i == 7 { wall } else { None });
         }
 
         let total = payload::installed_bytes(&self.opts);

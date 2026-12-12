@@ -27,6 +27,9 @@ impl Island {
                 let tx = (w - tw - extra) / 2.0;
                 Self::place(&t, tx, self.mid_top(&time, 13.5, true, 560.0 * s, th, compact_h))?;
                 kids.InsertAtTop(&t)?;
+                if m.timer.is_some() {
+                    self.hits.push((Hit::TimerBadge, RECT { left: (tx - 10.0 * s) as i32, top: 0, right: (tx + tw + 4.0 * s) as i32, bottom: compact_h as i32 }));
+                }
                 if let Some((b, _)) = badge {
                     Self::place(&b, (tx + tw + 8.0 * s).round(), 0.0)?;
                     kids.InsertAtTop(&b)?;
@@ -68,6 +71,9 @@ impl Island {
                 kids.InsertAtTop(&a)?;
                 Self::place(&t, (w - tw) / 2.0, self.mid_top(&time, 13.5, true, 200.0 * s, th, compact_h))?;
                 kids.InsertAtTop(&t)?;
+                if m.timer.is_some() {
+                    self.hits.push((Hit::TimerBadge, RECT { left: ((w - tw) / 2.0 - 10.0 * s) as i32, top: 0, right: ((w + tw) / 2.0 + 4.0 * s) as i32, bottom: compact_h as i32 }));
+                }
                 if let Some((b, _)) = badge {
                     Self::place(&b, ((w + tw) / 2.0 + 8.0 * s).round(), 0.0)?;
                     kids.InsertAtTop(&b)?;
@@ -262,6 +268,9 @@ impl Island {
             View::Clip => self.build_clip(gfx, &kids, m)?,
             View::Hub => self.build_hub(gfx, &kids, m)?,
             View::Offer => self.build_offer(gfx, &kids, m)?,
+            View::Timer if !m.timers.is_empty() => self.build_timer(gfx, &kids, m)?,
+            View::Alarm if m.alarm.is_some() => self.build_alarm(gfx, &kids, m)?,
+            View::Timer | View::Alarm => return self.build(gfx, View::Clock, m),
             View::Download => match &m.dl {
                 Some(d) => self.build_dl(gfx, &kids, d)?,
                 None => return self.build(gfx, View::Clock, m),

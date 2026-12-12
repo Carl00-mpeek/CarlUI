@@ -154,7 +154,7 @@ impl App {
 
     /// Fare hapın üstünde kımıldadı.
     pub(crate) fn hub_hover(&mut self) {
-        if self.hub.hovering || matches!(self.island.view, View::Search | View::Note | View::Hidden | View::Download) {
+        if self.hub.hovering || matches!(self.island.view, View::Search | View::Note | View::Hidden | View::Download | View::Alarm | View::Timer) {
             return;
         }
         self.hub.hovering = true;
@@ -358,7 +358,15 @@ pub(crate) fn window_message(hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM) -> O
         match wp.0 {
             TIMER_HUB_PEEK => {
                 let _ = KillTimer(hwnd, TIMER_HUB_PEEK);
-                with_app(|a| a.hub_open(1));
+                with_app(|a| {
+                    // Sayaç varken üstüne gelince önce onun kartı açılır.
+                    if a.clock.any() && a.hub.level == 0 {
+                        a.timer_open = true;
+                        a.refresh(false);
+                    } else {
+                        a.hub_open(1);
+                    }
+                });
             }
             TIMER_HUB_DEL => {
                 let _ = KillTimer(hwnd, TIMER_HUB_DEL);
@@ -366,7 +374,11 @@ pub(crate) fn window_message(hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM) -> O
             }
             TIMER_HUB_FULL => {
                 let _ = KillTimer(hwnd, TIMER_HUB_FULL);
-                with_app(|a| a.hub_open(2));
+                with_app(|a| {
+                    if !a.timer_open {
+                        a.hub_open(2);
+                    }
+                });
             }
             TIMER_HUB_TICK => {
                 with_app(|a| {

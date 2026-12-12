@@ -64,7 +64,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             WM_MOUSELEAVE => {
                 with_app(|a| {
                     a.hub_leave();
-                    if (a.expanded || a.dl_open || a.hub.level > 0) && a.dragging == Hit::None {
+                    if (a.expanded || a.dl_open || a.timer_open || a.hub.level > 0) && a.dragging == Hit::None {
                         SetTimer(hwnd, TIMER_COLLAPSE, if a.hub.level > 0 { 650 } else { 900 }, None);
                     }
                 });
@@ -118,10 +118,11 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         a.show_next_note();
                     }
                     View::Hub => a.hub_close(),
-                    View::MediaFull | View::Date | View::Download => {
+                    View::MediaFull | View::Date | View::Download | View::Timer => {
                         a.expanded = false;
                         a.date = false;
                         a.dl_open = false;
+                        a.timer_open = false;
                         a.refresh(false);
                     }
                     _ => {}
@@ -179,6 +180,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         let _ = KillTimer(hwnd, TIMER_COLLAPSE);
                         a.expanded = false;
                         a.dl_open = false;
+                        a.timer_open = false;
                         if a.hub.level > 0 {
                             a.hub_close();
                         } else {
@@ -200,6 +202,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         a.check_foreground();
                     }
                     timing::TIMER_COUNT => a.timer_tick(),
+                    timing::TIMER_SCHED => a.sched_tick(),
                     dlman::TIMER_DL => a.dl_tick(),
                     crate::offer_fold::TIMER_OFFER_FOLD => a.offer_fold_tick(),
                     TIMER_PAUSED => {
