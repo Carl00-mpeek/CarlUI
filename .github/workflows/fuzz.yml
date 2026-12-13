@@ -44,23 +44,12 @@ jobs:
       - name: cargo-fuzz kur
         run: cargo install cargo-fuzz --locked
 
-      # libFuzzer'ın MSVC'deki AddressSanitizer çalışma zamanı DLL'i PATH'te
-      # olmalı. Bulunamazsa temizleyicisiz çalışılır (paniği yine yakalar).
-      - name: AddressSanitizer DLL'ini bul
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -property installationPath
-          $dll = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter "clang_rt.asan_dynamic-x86_64.dll" -ErrorAction SilentlyContinue |
-            Where-Object { $_.DirectoryName -like "*Hostx64\x64" } | Select-Object -First 1
-          if ($dll) {
-            Write-Host "ASan: $($dll.DirectoryName)"
-            $dll.DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-            "SANITIZER=address" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          } else {
-            Write-Host "::warning::ASan DLL'i bulunamadı, temizleyicisiz çalışılıyor"
-            "SANITIZER=none" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          }
+      # Temizleyicisiz (--sanitizer none) çalışılır: runner'daki MSVC
+      # AddressSanitizer DLL'i Rust'ın libFuzzer'ıyla uyumsuz ve hedef daha
+      # başlamadan "Failed to find sanitizer DLL export
+      # '__sanitizer_weak_hook_memcmp'" hatasıyla düşüyor. Kod güvenli Rust
+      # olduğundan asıl aranan şey panik/sonsuz döngü/bellek patlaması; onları
+      # libFuzzer temizleyicisiz de yakalar.
 
       - name: Önceki haftaların girdilerini al
         uses: actions/cache@v4
@@ -73,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           $min = [int]("${{ github.event.inputs.minutes }}" -replace '^$', '10')
-          cargo fuzz run ${{ matrix.target }} --sanitizer $env:SANITIZER -- "-max_total_time=$($min * 60)" -rss_limit_mb=4096 -timeout=30
+          cargo fuzz run ${{ matrix.target }} --sanitizer none -- "-max_total_time=$($min * 60)" -rss_limit_mb=4096 -timeout=30
 
       - name: Çökme girdisini yükle
         if: failure()
