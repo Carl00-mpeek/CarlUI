@@ -45,22 +45,25 @@ jobs:
         run: cargo install cargo-fuzz --locked
 
       # libFuzzer'ın MSVC'deki AddressSanitizer çalışma zamanı DLL'i PATH'te
-      # olmalı. Bulunamazsa temizleyicisiz çalışılır (paniği yine yakalar).
+      # olmalı. DLL, bağlayıcının kullandığı varsayılan araç takımından
+      # (Microsoft.VCToolsVersion.default.txt) alınmalı: runner'da birden çok
+      # MSVC sürümü var ve eski sürümün DLL'i yeni içe aktarma kitaplığıyla
+      # uyuşmuyor ("Failed to find sanitizer DLL export
+      # '__sanitizer_weak_hook_memcmp'"). Temizleyicisiz Windows'ta
+      # bağlanamıyor (__start___sancov_cntrs), bu yüzden DLL yoksa iş düşer.
       - name: AddressSanitizer DLL'ini bul
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -property installationPath
-          $dll = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter "clang_rt.asan_dynamic-x86_64.dll" -ErrorAction SilentlyContinue |
-            Where-Object { $_.DirectoryName -like "*Hostx64\x64" } | Select-Object -First 1
-          if ($dll) {
-            Write-Host "ASan: $($dll.DirectoryName)"
-            $dll.DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-            "SANITIZER=address" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          } else {
-            Write-Host "::warning::ASan DLL'i bulunamadı, temizleyicisiz çalışılıyor"
-            "SANITIZER=none" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $ver = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $dir = "$vs\VC\Tools\MSVC\$ver\bin\Hostx64\x64"
+          if (-not (Test-Path "$dir\clang_rt.asan_dynamic-x86_64.dll")) {
+            Write-Host "::error::ASan DLL'i bulunamadı: $dir"
+            exit 1
           }
+          Write-Host "ASan: $dir"
+          $dir | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
       - name: Önceki haftaların girdilerini al
         uses: actions/cache@v4
@@ -73,7 +76,7 @@ jobs:
         shell: pwsh
         run: |
           $min = [int]("${{ github.event.inputs.minutes }}" -replace '^$', '10')
-          cargo fuzz run ${{ matrix.target }} --sanitizer $env:SANITIZER -- "-max_total_time=$($min * 60)" -rss_limit_mb=4096 -timeout=30
+          cargo fuzz run ${{ matrix.target }} --sanitizer address -- "-max_total_time=$($min * 60)" -rss_limit_mb=4096 -timeout=30
 
       - name: Çökme girdisini yükle
         if: failure()

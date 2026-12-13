@@ -56,8 +56,9 @@ Windows'ta cargo-fuzz için MSVC ve AddressSanitizer gerekir (Visual Studio'nun
 `.github/workflows/fuzz.yml` her pazar (03:00 UTC) dokuz hedefin her birini
 ayrı işte 10 dakika çalıştırır; Actions → Fuzz → "Run workflow" ile elle de
 başlatılabilir ve süre seçilebilir. Bulunan girdiler önbellekte tutulur, yani
-tarama hafta hafta derinleşir. AddressSanitizer DLL'i runner'da bulunamazsa
-temizleyicisiz çalışır (paniği yine yakalar) ve uyarı yazar.
+tarama hafta hafta derinleşir. AddressSanitizer DLL'i, bağlayıcının
+kullandığı varsayılan MSVC araç takımından alınır; başka sürümün DLL'i
+"Failed to find sanitizer DLL export" hatası verir.
 
 Bir iş kırmızıysa: işin "Artifacts" bölümünden `fuzz-<hedef>` dosyasını indir,
 `cargo +nightly fuzz run <hedef> <dosya>` ile yerelde tekrarla.
