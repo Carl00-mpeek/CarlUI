@@ -1,19 +1,15 @@
 ## Türkçe
 
-**CarlUI 1.6.5: yönetici penceresi öndeyken çalışan dock ve sağdan kesilmeyen ada.**
+**CarlUI 1.6.6: Soloist'i kurar kurmaz çalan şarkı adada görünüyor.**
 
 **Düzeltmeler**
-- **Dock:** yönetici olarak çalışan bir pencere (ör. bir kurulum programı) öndeyken dock simgelerine tıklamak işe yaramıyordu; artık çalışıyor.
-- **Win+1…9 ve Win+V:** yönetici penceresi öndeyken de çalışıyor. Bunun için Ayarlar'da "Yönetici uygulamalarında da çalış" açık olmalı.
-- **Ada:** "Tam ekran pencerede yukarı saklan" açıkken bir indirme ada saklıyken biterse, ada geri geldiğinde sağ kenarı kesik görünüyordu. Düzeltildi.
+- **Ada:** Soloist, CarlUI açıkken ilk kez kurulduğunda çalan şarkı adada bir saate kadar görünmeyebiliyordu. Artık en geç 10 saniye içinde fark ediliyor.
 
 ---
 
 ## English
 
-**CarlUI 1.6.5: a dock that works while an admin window is in front, and an island that is no longer cut off on the right.**
+**CarlUI 1.6.6: the song playing on Soloist shows on the island right after you set it up.**
 
 **Fixes**
-- **Dock:** clicking dock icons did nothing while a window running as admin (e.g. an installer) was in front; it now works.
-- **Win+1…9 and Win+V:** these now also work while an admin window is in front. "Work over admin apps too" must be on in Settings.
-- **Island:** with "Hide over maximized windows" on, if a download finished while the island was hidden, its right edge was cut off when it came back. Fixed.
+- **Island:** when Soloist was installed for the first time while CarlUI was running, the song it played could stay missing from the island for up to an hour. It is now picked up within 10 seconds.
