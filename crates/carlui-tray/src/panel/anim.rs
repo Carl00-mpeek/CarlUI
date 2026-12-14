@@ -8,6 +8,9 @@ impl Panel {
     pub fn open(&mut self, gfx: &Gfx, host: &mut Host, button: RECT, dock_top: i32) -> Result<()> {
         // Ses bölümü her açılışta kapalı başlar (panel kısa kalsın).
         self.audio_open = false;
+        // Varsayılan çıkış panel kapalıyken değişmiş olabilir (kablosuz kulaklık
+        // açıldı); kaydırıcı eski aygıtın sesini ayarlamasın.
+        self.volume = Volume::new();
         self.grow_from = None;
         if self.mode == Mode::Net {
             // Önce bilinen liste görünür; tarama bitince liste yenilenir.

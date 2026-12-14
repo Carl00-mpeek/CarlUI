@@ -661,7 +661,10 @@ fn main() -> Result<()> {
         let hwnd = create_window(class, Some(wndproc::dock_proc), w!("CarlUI Dock"))?;
         let popup_hwnd = create_window(popup_class, Some(wndproc::popup_proc), w!("CarlUI Dock Popup"))?;
         let hwnd_raw = hwnd.0 as isize;
-        carlui_ui::gfx::set_software(cfg.general.low_memory);
+        // Ek ekran dock'u hep yazılımsal çizer: her kopya ekran kartı sürücüsü için
+        // ~45 MB ayırmasın.
+        let extra = child.is_some();
+        carlui_ui::gfx::set_software(cfg.general.low_memory || extra);
         let gfx = Gfx::new()?;
         let target = gfx.comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)?;
         let mut tracker = Tracker::new(hwnd);
@@ -690,7 +693,7 @@ fn main() -> Result<()> {
         config::watch(move |mut c| {
             sandbox::tweak(&mut c);
             carlui_ui::tone::restart_on_change(&c.theme);
-            carlui_ui::gfx::restart_on_change(c.general.low_memory);
+            carlui_ui::gfx::restart_on_change(c.general.low_memory || extra);
             if let Ok(mut p) = pending.lock() {
                 *p = Some(c);
             }

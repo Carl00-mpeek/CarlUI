@@ -266,6 +266,7 @@ impl Panel {
             Hit::AppVol(i) => {
                 if let Some(a) = self.apps.get_mut(i) {
                     a.set_volume(v);
+                    crate::levels::remember(&a.exe, a.volume, a.muted);
                 }
                 self.set_app_muted_look(i);
             }

@@ -7,21 +7,90 @@
 
 use carlui_core::info;
 use std::{
-    path::PathBuf,
+    ffi::OsStr,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-pub struct Entry {
-    /// Arama için normalleştirilmiş ad.
-    pub key: String,
-    pub path: PathBuf,
-    pub dir: bool,
+/// Üst klasörü olmayan (kök) öğe.
+const ROOT: u32 = u32::MAX;
+
+/// Adlar `List::text` içinde arka arkaya durur: `at..at+name` asıl ad,
+/// hemen ardından `key` bayt arama için normalleştirilmiş ad.
+struct Entry {
+    at: u32,
+    parent: u32,
+    name: u16,
+    key: u16,
+    dir: bool,
+}
+
+/// Dosya listesi. Her öğe yalnızca kendi adını ve üst klasörünün sırasını
+/// tutar; tam yol istenince kurulur. Tam yolu her öğede ayrı saklamak çok
+/// dosyalı bilgisayarlarda listeyi onlarca MB yapıyordu.
+#[derive(Default)]
+struct List {
+    text: Vec<u8>,
+    items: Vec<Entry>,
+}
+
+impl List {
+    /// Öğeyi ekler, sırasını döndürür. Sığmayacak kadar uzun ad atlanır.
+    fn push(&mut self, name: &OsStr, parent: u32, dir: bool) -> Option<u32> {
+        let key = crate::search::norm(&name.to_string_lossy());
+        let raw = name.as_encoded_bytes();
+        let e = Entry { at: u32::try_from(self.text.len()).ok()?, parent, name: u16::try_from(raw.len()).ok()?, key: u16::try_from(key.len()).ok()?, dir };
+        self.text.extend_from_slice(raw);
+        self.text.extend_from_slice(key.as_bytes());
+        self.items.push(e);
+        Some(self.items.len() as u32 - 1)
+    }
+
+    fn bytes(&self) -> usize {
+        self.text.capacity() + self.items.capacity() * std::mem::size_of::<Entry>()
+    }
+
+    fn key(&self, e: &Entry) -> &str {
+        let a = e.at as usize + e.name as usize;
+        std::str::from_utf8(&self.text[a..a + e.key as usize]).unwrap_or("")
+    }
+
+    /// Tam yolun uzunluğu; yolu kurmadan sıralamak için.
+    fn path_len(&self, e: &Entry) -> usize {
+        let mut n = e.name as usize;
+        let mut p = e.parent;
+        while p != ROOT {
+            let up = &self.items[p as usize];
+            n += up.name as usize + 1;
+            p = up.parent;
+        }
+        n
+    }
+
+    fn path(&self, e: &Entry) -> PathBuf {
+        let mut parts = vec![e];
+        let mut p = e.parent;
+        while p != ROOT {
+            let up = &self.items[p as usize];
+            parts.push(up);
+            p = up.parent;
+        }
+        parts
+            .iter()
+            .rev()
+            .map(|e| {
+                let a = e.at as usize;
+                // SAFETY: bu aralık `push` içinde tek bir OsStr'nin tamamı olarak yazıldı.
+                unsafe { OsStr::from_encoded_bytes_unchecked(&self.text[a..a + e.name as usize]) }
+            })
+            .collect()
+    }
 }
 
 #[derive(Default)]
 struct State {
-    list: Arc<Vec<Entry>>,
+    list: Arc<List>,
     built: Option<Instant>,
     building: bool,
 }
@@ -52,9 +121,9 @@ fn roots() -> Vec<PathBuf> {
     v
 }
 
-fn walk(dir: &PathBuf, depth: usize, out: &mut Vec<Entry>) {
+fn walk(dir: &Path, at: u32, depth: usize, out: &mut List) {
     use std::os::windows::fs::MetadataExt;
-    if depth > MAX_DEPTH || out.len() >= MAX_ENTRIES {
+    if depth > MAX_DEPTH || out.items.len() >= MAX_ENTRIES {
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -65,20 +134,36 @@ fn walk(dir: &PathBuf, depth: usize, out: &mut Vec<Entry>) {
         if attrs & 0x6 != 0 {
             continue;
         }
-        let name = e.file_name().to_string_lossy().to_string();
-        let path = e.path();
+        let raw = e.file_name();
+        let name = raw.to_string_lossy();
         let dir = md.is_dir();
         if dir && (name.starts_with('.') || SKIP.contains(&name.to_lowercase().as_str()) || attrs & 0x400 != 0) {
             continue;
         }
-        out.push(Entry { key: crate::search::norm(&name), path: path.clone(), dir });
+        let Some(id) = out.push(&raw, at, dir) else { continue };
         if dir {
-            walk(&path, depth + 1, out);
+            walk(&e.path(), id, depth + 1, out);
         }
-        if out.len() >= MAX_ENTRIES {
+        if out.items.len() >= MAX_ENTRIES {
             return;
         }
     }
+}
+
+fn build(roots: &[PathBuf]) -> List {
+    let mut out = List::default();
+    for r in roots {
+        // Kökün kendisi sonuç değildir; yalnızca yol kurmak için tutulur (anahtarı boş).
+        let raw = r.as_os_str().as_encoded_bytes();
+        let (Ok(at), Ok(name)) = (u32::try_from(out.text.len()), u16::try_from(raw.len())) else { continue };
+        out.text.extend_from_slice(raw);
+        out.items.push(Entry { at, parent: ROOT, name, key: 0, dir: true });
+        let id = out.items.len() as u32 - 1;
+        walk(r, id, 0, &mut out);
+    }
+    out.text.shrink_to_fit();
+    out.items.shrink_to_fit();
+    out
 }
 
 impl Files {
@@ -97,11 +182,8 @@ impl Files {
             .name("file-index".into())
             .spawn(move || {
                 let t = Instant::now();
-                let mut out = Vec::new();
-                for r in roots() {
-                    walk(&r, 0, &mut out);
-                }
-                info!("dosya listesi: {} öğe, {} ms", out.len(), t.elapsed().as_millis());
+                let out = build(&roots());
+                info!("dosya listesi: {} öğe, {} KB, {} ms", out.items.len(), out.bytes() / 1024, t.elapsed().as_millis());
                 {
                     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
                     s.list = Arc::new(out);
@@ -124,15 +206,44 @@ impl Files {
         if q.chars().count() < 2 {
             return Vec::new();
         }
-        let mut hits: Vec<(i32, &Entry)> = list
+        let mut hits: Vec<(i32, usize, &Entry)> = list
+            .items
             .iter()
+            .filter(|e| e.parent != ROOT)
             .filter_map(|e| {
-                let s = crate::search::score(&e.key, &q);
-                (s >= 400).then_some((s, e))
+                let s = crate::search::score(list.key(e), &q);
+                (s >= 400).then(|| (s, list.path_len(e), e))
             })
             .collect();
         // Aynı puanda kısa yol (daha üst klasör) önce.
-        hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.path.as_os_str().len().cmp(&b.1.path.as_os_str().len())));
-        hits.into_iter().take(limit).map(|(s, e)| (s, e.path.clone(), e.dir)).collect()
+        hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        // Tam yol yalnızca gösterilecek sonuçlar için kurulur.
+        hits.into_iter().take(limit).map(|(s, _, e)| (s, list.path(e), e.dir)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yollar_geri_kurulur() {
+        let root = std::env::temp_dir().join(format!("carlui-files-{}", std::process::id()));
+        let sub = root.join("İç Klasör");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(root.join("üst.txt"), b"x").unwrap();
+        std::fs::write(sub.join("Şema Raporu.pdf"), b"x").unwrap();
+        let f = Files::default();
+        {
+            let mut s = f.st.lock().unwrap();
+            s.list = Arc::new(build(std::slice::from_ref(&root)));
+            s.built = Some(Instant::now());
+        }
+        let hit = f.search("şema raporu", 6);
+        assert_eq!(hit.iter().map(|h| (h.1.clone(), h.2)).collect::<Vec<_>>(), [(sub.join("Şema Raporu.pdf"), false)]);
+        assert!(f.search("iç klasör", 6).iter().any(|h| h.1 == sub && h.2));
+        // Kök klasörün kendisi sonuç olarak çıkmaz.
+        assert!(f.search("carlui-files", 6).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

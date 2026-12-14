@@ -19,7 +19,7 @@ use windows::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
             Dxgi::Common::*,
-            Gdi::{InvalidateRect, ValidateRect},
+            Gdi::*,
             Imaging::*,
         },
         UI::WindowsAndMessaging::*,
@@ -97,11 +97,64 @@ pub struct Overlay {
     buttons: Vec<(Btn, D2D_RECT_F)>,
     factory: ID2D1Factory,
     dw: IDWriteFactory,
-    rt: Option<ID2D1HwndRenderTarget>,
-    bmp: Option<ID2D1Bitmap>,
+    canvas: Option<Canvas>,
     round: Option<ID2D1StrokeStyle>,
     /// Seçimde bulunan QR kodları (seçim bitince taranır).
     pub qr: Vec<Qr>,
+}
+
+/// Bellekteki çizim yüzeyi (GDI bitmap'i); kapanınca tamamı geri verilir.
+struct Dib {
+    dc: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    w: i32,
+    h: i32,
+}
+
+impl Dib {
+    fn new(w: i32, h: i32) -> Result<Self> {
+        let (w, h) = (w.max(1), h.max(1));
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return Err(Error::from_win32());
+            }
+            let bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            match CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+                Ok(bmp) => Ok(Self { dc, bmp, old: SelectObject(dc, bmp), w, h }),
+                Err(e) => {
+                    let _ = DeleteDC(dc);
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Dib {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bmp);
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+/// Yazılımla çizilen hedef + dondurulmuş kare. Pencereye doğrudan çizen
+/// Direct2D hedefi (`CreateHwndRenderTarget`) kapandıktan sonra da süreçte
+/// onlarca MB bırakıyor ve büyük ekranda her görüntüde biraz daha artıyordu;
+/// kendi yüzeyimize çizip pencereye kopyalayınca bu kalmıyor.
+/// Alan sırası önemli: `dib`, ona bağlı hedeften sonra bırakılmalı.
+struct Canvas {
+    rt: ID2D1RenderTarget,
+    bmp: ID2D1Bitmap,
+    dib: Dib,
 }
 
 fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F {
@@ -151,8 +204,7 @@ impl Overlay {
             buttons: Vec::new(),
             factory,
             dw,
-            rt: None,
-            bmp: None,
+            canvas: None,
             round,
             qr: Vec::new(),
         };
@@ -454,22 +506,35 @@ impl Overlay {
     }
 
     fn ensure_target(&mut self) -> Result<()> {
-        if self.rt.is_some() {
+        if self.canvas.is_some() {
             return Ok(());
         }
         let (w, h) = self.win_size();
         let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
             dpiX: 96.0,
             dpiY: 96.0,
             ..Default::default()
         };
-        let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: D2D_SIZE_U { width: w as u32, height: h as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_IMMEDIATELY };
-        let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
-        let bmp = unsafe { Self::bitmap(&rt.cast()?, &self.frame)? };
-        self.rt = Some(rt);
-        self.bmp = Some(bmp);
+        let dib = Dib::new(w as i32, h as i32)?;
+        unsafe {
+            let dc = self.factory.CreateDCRenderTarget(&props)?;
+            dc.BindDC(dib.dc, &RECT { left: 0, top: 0, right: dib.w, bottom: dib.h })?;
+            let rt: ID2D1RenderTarget = dc.cast()?;
+            let bmp = Self::bitmap(&rt, &self.frame)?;
+            self.canvas = Some(Canvas { rt, bmp, dib });
+        }
         Ok(())
+    }
+
+    /// Çizilen kareyi pencereye kopyalar.
+    unsafe fn present(&self) -> Result<()> {
+        let Some(c) = &self.canvas else { return Ok(()) };
+        let wdc = GetDC(self.hwnd);
+        let r = BitBlt(wdc, 0, 0, c.dib.w, c.dib.h, c.dib.dc, 0, 0, SRCCOPY);
+        ReleaseDC(self.hwnd, wdc);
+        r
     }
 
     unsafe fn bitmap(rt: &ID2D1RenderTarget, f: &Frame) -> Result<ID2D1Bitmap> {
@@ -516,7 +581,7 @@ impl Overlay {
     pub fn paint(&mut self) {
         if let Err(e) = self.paint_inner() {
             carlui_core::warn!("ekran görüntüsü çizilemedi: {e}");
-            self.rt = None;
+            self.canvas = None;
         }
         unsafe {
             let _ = ValidateRect(self.hwnd, None);
@@ -525,8 +590,7 @@ impl Overlay {
 
     fn paint_inner(&mut self) -> Result<()> {
         self.ensure_target()?;
-        let rt: ID2D1RenderTarget = self.rt.as_ref().unwrap().cast()?;
-        let bmp = self.bmp.clone().unwrap();
+        let Some((rt, bmp)) = self.canvas.as_ref().map(|c| (c.rt.clone(), c.bmp.clone())) else { return Ok(()) };
         let s = self.s;
         let (ww, wh) = self.win_size();
         let (iw, ih) = (self.frame.w as f32 * self.k, self.frame.h as f32 * self.k);
@@ -582,6 +646,7 @@ impl Overlay {
                 }
             }
             rt.EndDraw(None, None)?;
+            self.present()?;
         }
         Ok(())
     }
@@ -809,7 +874,7 @@ impl Overlay {
     }
 
     pub fn resized(&mut self) {
-        self.rt = None;
+        self.canvas = None;
         self.layout();
         self.redraw();
     }

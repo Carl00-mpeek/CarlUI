@@ -424,6 +424,7 @@ pub(crate) fn items(prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
     };
     let q = list.trim();
     let mut out = Vec::new();
+    let mut failed = None;
     if carlui_spotify::connected() {
         let wake = cx.wake.clone();
         carlui_spotify::prefetch(move || wake());
@@ -439,7 +440,7 @@ pub(crate) fn items(prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
                 }
             }
             None if carlui_spotify::loading() => out.push(Item::new(t!("Çalma listeleri alınıyor…", "Fetching playlists…"), "Spotify", g.clone(), Act::Pending, "Spotify")),
-            None => {}
+            None => failed = carlui_spotify::playlists_error(),
         }
     }
     if !q.is_empty() && out.is_empty() && no_account {
@@ -447,7 +448,15 @@ pub(crate) fn items(prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
     } else if !q.is_empty() && out.is_empty() {
         out.push(Item::new(t!(format!("Spotify listesi çal: {q}"), format!("Play Spotify playlist: {q}")), state_hint(), g, Act::Spotify(Sp::List { query: q.into(), uri: None }), "Spotify"));
     }
+    if let Some(e) = failed {
+        out.push(error_item(&e));
+    }
     out
+}
+
+/// Çalma listeleri alınamadığında nedeni gösteren satır.
+fn error_item(e: &SpErr) -> Item {
+    Item::new(t!("Çalma listeleri alınamadı", "Couldn't get your playlists"), format!("{} {}", e.text(), t!("Biraz sonra yeniden yaz.", "Type it again shortly.")), Icon::Glyph(GLYPH), Act::Pending, "Spotify")
 }
 
 #[cfg(test)]
@@ -505,6 +514,13 @@ mod tests {
             assert_eq!(v[0].act, Act::Spotify(Sp::Track("duman bu akşam".into())));
         }
         assert_eq!(Sp::List { query: "@x".into(), uri: None }.query(), "@x");
+    }
+
+    #[test]
+    fn liste_hatasi_gosterilir() {
+        let it = error_item(&SpErr::Api(503, String::new()));
+        assert!(it.sub.contains("503"), "{}", it.sub);
+        assert_eq!(it.act, Act::Pending);
     }
 
     #[test]

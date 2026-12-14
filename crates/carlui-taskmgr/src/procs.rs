@@ -68,7 +68,7 @@ impl Procs {
             if p.pid == 0 {
                 continue;
             }
-            rows.push(Row { windows: path.is_empty() || is_windows_path(&path), pid: p.pid, name: p.name, path, cpu: cpu.clamp(0.0, 100.0), mem: p.working_set, io: iops, net: net_rate(&self.net_prev, &net, p.pid, self.prev.contains_key(&p.pid), dt), gpu: gpu.get(&p.pid).copied().unwrap_or(0.0), threads: p.threads, suspended: p.suspended });
+            rows.push(Row { windows: path.is_empty() || is_windows_path(&path), pid: p.pid, name: p.name, path, cpu: cpu.clamp(0.0, 100.0), mem: p.private_ws, io: iops, net: net_rate(&self.net_prev, &net, p.pid, self.prev.contains_key(&p.pid), dt), gpu: gpu.get(&p.pid).copied().unwrap_or(0.0), threads: p.threads, suspended: p.suspended });
         }
         self.paths = live;
         self.prev = prev;

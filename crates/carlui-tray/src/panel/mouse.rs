@@ -160,6 +160,7 @@ impl Panel {
             Hit::AppIcon(i) => {
                 if let Some(a) = self.apps.get_mut(i) {
                     a.toggle_mute();
+                    crate::levels::remember(&a.exe, a.volume, a.muted);
                     let v = if a.muted { 0.0 } else { a.volume };
                     if let Some(sl) = self.app_sliders.get_mut(i) {
                         Self::apply_slider(sl, v);

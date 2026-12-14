@@ -13,6 +13,7 @@ extern crate carlui_core;
 mod audio;
 mod bt;
 mod host;
+mod levels;
 mod panel;
 mod quick;
 mod radio_watch;
@@ -502,6 +503,7 @@ fn main() -> Result<()> {
         });
         APP.with(|a| *a.borrow_mut() = Some(App { gfx, host, panel, bus, inbox, icons_pending: false, theme_cfg: cfg.theme.clone(), theme_slot }));
         radio_watch::start(panel_hwnd.0 as isize, panel::WM_APP_RADIOS);
+        levels::start();
         with_app(|a| a.host.request_icons());
         // Bazı ikonlar (ör. explorer'ın ses ikonu) ilk yayını kaçırıyor; kısa süre sonra bir kez daha iste.
         SetTimer(hwnd, TIMER_REQUEST, 2000, None);
@@ -519,6 +521,7 @@ fn main() -> Result<()> {
         if let Some(a) = APP.with(|a| a.borrow_mut().take()) {
             a.host.request_icons();
         }
+        levels::flush();
         info!("tray kapandı");
     }
     Ok(())

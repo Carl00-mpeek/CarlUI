@@ -129,6 +129,8 @@ impl Status {
             Some(t) if t.elapsed() < Duration::from_secs(10) => self.sig.wired,
             _ => {
                 self.net_at = Some(Instant::now());
+                // Varsayılan çıkış değişmiş olabilir; eski aygıtın sesi gösterilmesin.
+                self.volume = Volume::new();
                 wired::wired_up()
             }
         };

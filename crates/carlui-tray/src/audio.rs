@@ -138,6 +138,63 @@ fn process_exe(pid: u32) -> String {
     }
 }
 
+/// Varsayılan aygıttaki tek bir ses oturumu (düzeyleri hatırlayan izleyici için).
+pub struct Session {
+    /// Oturuma özgü kimlik; uygulama kapanıp açılınca değişir.
+    pub id: String,
+    pub volume: f32,
+    pub muted: bool,
+    ctl: IAudioSessionControl2,
+    vol: ISimpleAudioVolume,
+}
+
+impl Session {
+    /// Oturumun exe yolu; sistem seslerinde boş, okunamazsa `None`.
+    pub fn exe(&self) -> Option<String> {
+        unsafe {
+            if self.ctl.IsSystemSoundsSession() == S_OK {
+                return Some(String::new());
+            }
+            Some(process_exe(self.ctl.GetProcessId().ok()?)).filter(|e| !e.is_empty())
+        }
+    }
+
+    pub fn apply(&self, volume: f32, muted: bool) {
+        unsafe {
+            let _ = self.vol.SetMasterVolume(volume, std::ptr::null());
+            let _ = self.vol.SetMute(muted, std::ptr::null());
+        }
+    }
+}
+
+/// Varsayılan aygıttaki kapanmamış bütün oturumlar.
+pub fn sessions() -> Vec<Session> {
+    let list = || -> Option<IAudioSessionEnumerator> {
+        unsafe {
+            let dev = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+            dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()?.GetSessionEnumerator().ok()
+        }
+    };
+    let Some(list) = list() else { return Vec::new() };
+    let one = |i| -> Option<Session> {
+        unsafe {
+            let ctl = list.GetSession(i).ok()?.cast::<IAudioSessionControl2>().ok()?;
+            if ctl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
+                return None;
+            }
+            let vol = ctl.cast::<ISimpleAudioVolume>().ok()?;
+            Some(Session {
+                id: take_pwstr(ctl.GetSessionInstanceIdentifier().ok()?),
+                volume: vol.GetMasterVolume().ok()?,
+                muted: vol.GetMute().ok()?.as_bool(),
+                ctl,
+                vol,
+            })
+        }
+    };
+    (0..unsafe { list.GetCount() }.unwrap_or(0)).filter_map(one).collect()
+}
+
 /// Varsayılan aygıttaki uygulamalar (exe başına bir satır), en fazla `max` tane.
 /// Sistem sesleri en sonda.
 pub fn apps(max: usize) -> Vec<App> {

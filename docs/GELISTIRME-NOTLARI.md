@@ -418,20 +418,18 @@ yolundan tamamen çekilir; oyuna hiç dokunmaz (hook, enjeksiyon yok, anti-cheat
 | # | Adım | Beklenen |
 |---|------|----------|
 | 1 | Tam ekran bir oyun/video aç | Dock, ada, tepsi paneli kaybolur; kısayollar oyuna gider |
-| 2 | Oyundayken Görev Yöneticisi → Ayrıntılar | `carlui-*` süreçleri "Verimlilik modu" yaprağıyla görünür, bellekleri birkaç MB'a iner |
+| 2 | Oyundayken Görev Yöneticisi → Ayrıntılar | `carlui-*` süreçleri çalışmaya devam eder; bellekleri zorla boşaltılmaz |
 | 3 | Oyundayken bildirim gelsin | Gösterilmez, saklanır |
 | 4 | Oyundan çık | Her şey animasyonla geri gelir; 1 sn sonra kaçan bildirimler gösterilir (3'ten fazlaysa önce "Oyundayken N bildirim geldi" özeti, sonra son üçü) |
 
-Ölçüm (çerçevesiz tam ekran, 5 bildirim): bellek dock 63,7 → 10,2 MB, ada 65,8 → 4,9 MB,
-tepsi 40,9 → 3,5 MB, ana süreç 8,5 → 1,6 MB. Uyku durumu = EcoQoS (verimlilik modu) +
-arka plan önceliği (işlemci, disk, bellek) + çalışma kümesini boşaltma; çıkışta geri alınır.
+Modülleri oyunda uyutma (EcoQoS, arka plan önceliği, çalışma kümesini boşaltma) kaldırıldı:
+tam ekrandan dönüşte dock'u ve adayı donduruyordu (bkz. `carlui-core/src/power.rs`).
 
 Ayarlar (`config.toml`):
 
 ```toml
 [game]
 hide_on_fullscreen = true   # tam ekranda arayüzü gizle
-sleep_modules = true        # oyunda modülleri uyku durumuna al
 hold_notes = true           # oyunda gelen bildirimleri sakla, çıkınca göster
 ```
 
@@ -443,6 +441,6 @@ hold_notes = true           # oyunda gelen bildirimleri sakla, çıkınca göste
 4. ✅ Ada: saat + bildirimler + medya kontrolleri (uygulamaya özel ses)
 5. ✅ Arama (adada) + hızlı başlangıç + ayarlanabilir kısayollar + kapak rengi
 6. ✅ Pano (Win+V, resim görüntüleyici, yerinde metin düzenleme, silme onayı + geri al, gizli kayıtlar, eski Pano'dan içeri aktarma)
-7. ✅ Oyun modu (uyku durumu: verimlilik modu + bellek boşaltma, oyunda gelen bildirimleri sonraya saklama)
+7. ✅ Oyun modu (arayüz gizlenir, oyunda gelen bildirimler sonraya saklanır)
 8. Ayarlar ekranı (Tauri + React)
 9. Yükleyici

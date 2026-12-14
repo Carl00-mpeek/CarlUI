@@ -79,6 +79,30 @@ fn installed_mark() -> PathBuf {
     root().join("installed")
 }
 
+fn volume_file() -> PathBuf {
+    root().join("volume")
+}
+
+fn parse_volume(s: &str) -> Option<u8> {
+    s.trim().parse().ok().filter(|v| *v <= 100)
+}
+
+/// Son bilinen ses düzeyi (0–100); hiç kaydedilmediyse `None`.
+fn volume() -> Option<u8> {
+    parse_volume(&std::fs::read_to_string(volume_file()).ok()?)
+}
+
+/// Ses düzeyini saklar: Soloist bunu kendisi hatırlamaz, her açılışta
+/// `-i` ile verilir (verilmezse %40'tan başlar).
+pub(crate) fn remember_volume(pct: u8) {
+    let pct = pct.min(100);
+    if volume() != Some(pct) {
+        if let Err(e) = std::fs::write(volume_file(), pct.to_string()) {
+            warn!("Soloist ses düzeyi kaydedilemedi: {e}");
+        }
+    }
+}
+
 /// `dir`'de ya da bir alt klasöründe `soloist.exe`.
 fn find_exe(dir: &Path) -> Option<PathBuf> {
     let direct = dir.join(EXE);
@@ -248,9 +272,11 @@ pub fn start() -> Result<bool, Error> {
     }
     // Günlük her açılışta baştan yazılır; -v verilmez.
     let log = std::fs::File::create(root.join("soloist.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
+    let vol = volume().map(|v| ["-i".to_string(), v.to_string()]);
     let mut child = Command::new(&exe)
         .current_dir(exe.parent().unwrap_or(&root))
         .args(["-n", NAME, "-k", &key, "-z", CACHE_MB])
+        .args(vol.iter().flatten())
         .arg("-D")
         .arg(&data)
         .arg("-C")
@@ -564,6 +590,16 @@ mod tests {
         });
         assert!(r.is_ok() && n == 3);
         assert!(patiently(|| Err(std::io::Error::from_raw_os_error(2))).is_err());
+    }
+
+    #[test]
+    fn ses_duzeyi_cozulur() {
+        assert_eq!(parse_volume("30\n"), Some(30));
+        assert_eq!(parse_volume("0"), Some(0));
+        assert_eq!(parse_volume("100"), Some(100));
+        for bad in ["", "101", "-5", "300", "x"] {
+            assert_eq!(parse_volume(bad), None);
+        }
     }
 
     #[test]

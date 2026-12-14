@@ -15,8 +15,12 @@ use std::{
 const API: &str = "https://api.spotify.com/v1";
 /// Çalma listesi önbelleğinin ömrü.
 const CACHE_FOR: Duration = Duration::from_secs(60 * 60);
-/// Başarısız ön yüklemeden sonra yeniden denemeden önce beklenen süre.
-const RETRY_PREFETCH: Duration = Duration::from_secs(60);
+/// Başarısız ön yüklemeden sonra yeniden denemeden önce beklenen süre:
+/// geçici hatada (5xx, ağ) kısa, diğerlerinde uzun.
+const RETRY_TRANSIENT: Duration = Duration::from_secs(15);
+const RETRY_OTHER: Duration = Duration::from_secs(60);
+/// Okuma isteği 5xx alırsa denemeler arasındaki beklemeler.
+const SERVER_RETRY: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
 /// En çok bu kadar sayfa (×50) çalma listesi okunur.
 const MAX_PAGES: usize = 20;
 /// 429'da en çok bu kadar beklenir; daha uzunsa hata döner.
@@ -39,7 +43,8 @@ pub struct Playlist {
 
 static CACHE: Mutex<Option<(Vec<Playlist>, Instant)>> = Mutex::new(None);
 static LOADING: AtomicBool = AtomicBool::new(false);
-static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
+/// Çalma listelerini almadaki son başarısızlık; başarıda silinir.
+static LAST_FAIL: Mutex<Option<(Error, Instant)>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -97,8 +102,20 @@ fn call(method: &str, url: &str, body: Option<&serde_json::Value>) -> Result<Vec
     }
 }
 
+/// `f`'yi çalıştırır; sunucu hatasında (5xx) `waits` kadar bekleyip yeniden dener.
+fn retry_server<T>(waits: &[Duration], mut f: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    for w in waits {
+        match f() {
+            Err(Error::Api(500..=599, _)) => std::thread::sleep(*w),
+            r => return r,
+        }
+    }
+    f()
+}
+
 fn get(url: &str) -> Result<serde_json::Value, Error> {
-    Ok(serde_json::from_slice(&call("GET", url, None)?).unwrap_or_default())
+    let body = retry_server(&SERVER_RETRY, || call("GET", url, None))?;
+    Ok(serde_json::from_slice(&body).unwrap_or_default())
 }
 
 fn str_of(v: &serde_json::Value, k: &str) -> String {
@@ -167,12 +184,16 @@ pub fn play_track(query: &str) -> Result<Track, Error> {
 }
 
 /// Ses düzeyini (0–100) ayarlar: önce şu an çalan cihaz, yoksa çalma
-/// sırasındaki ilk cihaz (Soloist kuruluysa o). Soloist burada açılmaz.
+/// sırasındaki ilk cihaz (Soloist kuruluysa o). Soloist burada açılmaz;
+/// onun sesi sonraki açılışı için saklanır.
 pub fn set_volume(pct: u8) -> Result<(), Error> {
     let list = devices()?;
     let order = if soloist::enabled() { device::SOLOIST_ORDER } else { device::ORDER };
     let d = list.iter().find(|d| d.active && !d.restricted).or_else(|| device::pick(&list, order, &device::host())).ok_or(Error::NoDevice)?;
     call("PUT", &format!("{API}/me/player/volume?volume_percent={}&device_id={}", pct.min(100), auth::enc(&d.id)), None)?;
+    if device::Target::Soloist.accepts(d) {
+        soloist::remember_volume(pct);
+    }
     Ok(())
 }
 
@@ -273,7 +294,18 @@ pub fn now_playing() -> Result<Option<NowPlaying>, Error> {
     if body.is_empty() {
         return Ok(None);
     }
-    Ok(parse_player(&serde_json::from_slice(&body).unwrap_or_default()))
+    let v = serde_json::from_slice(&body).unwrap_or_default();
+    // Ses telefondan ya da başka bir Spotify'dan değiştirilmiş olabilir.
+    if let Some(pct) = soloist_volume(&v) {
+        soloist::remember_volume(pct);
+    }
+    Ok(parse_player(&v))
+}
+
+/// Çalan cihaz Soloist ise ses düzeyi.
+fn soloist_volume(v: &serde_json::Value) -> Option<u8> {
+    let d = v.get("device").filter(|d| str_of(d, "name").eq_ignore_ascii_case(soloist::NAME))?;
+    d.get("volume_percent")?.as_u64().and_then(|p| u8::try_from(p).ok()).filter(|p| *p <= 100)
 }
 
 /// Çalan cihaza gönderilen komut.
@@ -306,7 +338,18 @@ pub fn playlists(force: bool) -> Result<Vec<Playlist>, Error> {
             return Ok(l);
         }
     }
-    *lock(&LAST_TRY) = Some(Instant::now());
+    let r = fetch_playlists();
+    match &r {
+        Ok(l) => {
+            *lock(&CACHE) = Some((l.clone(), Instant::now()));
+            *lock(&LAST_FAIL) = None;
+        }
+        Err(e) => *lock(&LAST_FAIL) = Some((e.clone(), Instant::now())),
+    }
+    r
+}
+
+fn fetch_playlists() -> Result<Vec<Playlist>, Error> {
     let mut out = Vec::new();
     let mut url = format!("{API}/me/playlists?limit=50");
     for _ in 0..MAX_PAGES {
@@ -317,7 +360,6 @@ pub fn playlists(force: bool) -> Result<Vec<Playlist>, Error> {
             _ => break,
         }
     }
-    *lock(&CACHE) = Some((out.clone(), Instant::now()));
     Ok(out)
 }
 
@@ -326,10 +368,23 @@ pub fn playlists_cached() -> Option<Vec<Playlist>> {
     lock(&CACHE).as_ref().filter(|(_, at)| at.elapsed() < CACHE_FOR).map(|(l, _)| l.clone())
 }
 
+/// Çalma listeleri en son neden alınamadı; son deneme başarılıysa `None`.
+pub fn playlists_error() -> Option<Error> {
+    lock(&LAST_FAIL).as_ref().map(|(e, _)| e.clone())
+}
+
+/// Bu hatadan sonra ön yükleme ne kadar bekletilir?
+fn cooldown(e: &Error) -> Duration {
+    match e {
+        Error::Net(_) | Error::Api(500..=599, _) => RETRY_TRANSIENT,
+        _ => RETRY_OTHER,
+    }
+}
+
 /// Önbellek boşsa arka planda bir kez doldurur, bitince `done` çağrılır.
 /// Yükleme sürerken ya da az önce başarısız olduysa bir şey yapmaz.
 pub fn prefetch(done: impl FnOnce() + Send + 'static) {
-    if playlists_cached().is_some() || lock(&LAST_TRY).is_some_and(|t| t.elapsed() < RETRY_PREFETCH) {
+    if playlists_cached().is_some() || lock(&LAST_FAIL).as_ref().is_some_and(|(e, at)| at.elapsed() < cooldown(e)) {
         return;
     }
     if LOADING.swap(true, Ordering::AcqRel) {
@@ -351,7 +406,7 @@ pub fn loading() -> bool {
 
 pub fn forget() {
     *lock(&CACHE) = None;
-    *lock(&LAST_TRY) = None;
+    *lock(&LAST_FAIL) = None;
 }
 
 #[cfg(test)]
@@ -384,6 +439,37 @@ mod tests {
         assert!(n.playing && !n.can_prev && n.can_next && n.can_seek);
         assert_eq!((n.pos_ms, n.dur_ms), (61000, 200000));
         assert_eq!(parse_player(&serde_json::json!({"is_playing":false,"item":null})), None);
+    }
+
+    #[test]
+    fn yalniz_soloist_sesi_okunur() {
+        let on = |name: &str, vol: serde_json::Value| soloist_volume(&serde_json::json!({"device":{"name":name,"volume_percent":vol}}));
+        assert_eq!(on("CarlUI", 30.into()), Some(30));
+        assert_eq!(on("CarlUI", 0.into()), Some(0));
+        assert_eq!(on("Telefon", 30.into()), None);
+        assert_eq!(on("CarlUI", serde_json::Value::Null), None);
+        assert_eq!(soloist_volume(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn sunucu_hatasi_yeniden_denenir() {
+        let waits = [Duration::ZERO; 2];
+        let run = |fails: u32, code: u32| {
+            let mut n = 0;
+            let r = retry_server(&waits, || {
+                n += 1;
+                if n <= fails { Err(Error::Api(code, String::new())) } else { Ok(()) }
+            });
+            (r.is_ok(), n)
+        };
+        assert_eq!(run(0, 503), (true, 1));
+        assert_eq!(run(2, 503), (true, 3));
+        assert_eq!(run(9, 503), (false, 3));
+        // 5xx dışındakiler yinelenmez.
+        assert_eq!(run(1, 404), (false, 1));
+        assert_eq!(run(1, 429), (false, 1));
+        assert_eq!(cooldown(&Error::Api(503, String::new())), RETRY_TRANSIENT);
+        assert_eq!(cooldown(&Error::Api(429, String::new())), RETRY_OTHER);
     }
 
     #[test]

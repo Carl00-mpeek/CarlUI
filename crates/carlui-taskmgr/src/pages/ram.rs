@@ -39,6 +39,6 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     let names: Vec<String> = top.iter().take(3).map(|r| format!("{} {}", r.name, bytes(r.mem as f64))).collect();
     stat(p, cards[0], t!("En çok kullanan", "Top user"), top.first().map(|r| r.name.as_str()).unwrap_or("—"), &names.join(" · "), None);
     let all: u64 = app.procs.rows.iter().map(|r| r.mem).sum();
-    stat(p, cards[1], t!("Süreçlerin çalışma kümesi", "Process working set"), &bytes(all as f64), &t!(format!("{} süreç", app.procs.rows.len()), format!("{} processes", app.procs.rows.len())), None);
+    stat(p, cards[1], t!("Süreçlerin özel belleği", "Private process memory"), &bytes(all as f64), &t!(format!("{} süreç", app.procs.rows.len()), format!("{} processes", app.procs.rows.len())), None);
     0.0
 }

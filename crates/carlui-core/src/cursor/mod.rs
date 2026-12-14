@@ -208,16 +208,15 @@ pub fn prepare_grow(cfg: &CursorConfig) -> Option<PathBuf> {
         }
     }
     std::fs::create_dir_all(&dir).ok()?;
-    let mut images: Vec<Vec<curfile::Image>> = roles.iter().map(|_| Vec::new()).collect();
-    for s in grow_sizes(base) {
-        let r = draw::Renderer::new(s).ok()?;
-        let k = s as f32 / 32.0;
-        for (i, role) in roles.iter().enumerate() {
-            let (hx, hy) = role.hot();
-            images[i].push(curfile::Image { size: s, px: r.render(*role, 0, &l).ok()?, hot: ((hx * k).round() as u16, (hy * k).round() as u16) });
+    let renderers = grow_sizes(base).into_iter().map(|s| draw::Renderer::new(s).ok().map(|r| (s, r))).collect::<Option<Vec<_>>>()?;
+    // Rol rol yazılır: bütün rollerin kareleri birden ~20 MB tutar.
+    for role in &roles {
+        let (hx, hy) = role.hot();
+        let mut imgs = Vec::with_capacity(renderers.len());
+        for (s, r) in &renderers {
+            let k = *s as f32 / 32.0;
+            imgs.push(curfile::Image { size: *s, px: r.render(*role, 0, &l).ok()?, hot: ((hx * k).round() as u16, (hy * k).round() as u16) });
         }
-    }
-    for (role, imgs) in roles.iter().zip(images) {
         std::fs::write(dir.join(role.file()), curfile::encode(&imgs)).ok()?;
     }
     Some(dir)

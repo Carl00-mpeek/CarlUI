@@ -28,6 +28,10 @@ pub struct Proc {
     /// Toplam CPU zamanı (100 ns birimi).
     pub cpu_time: i64,
     pub working_set: u64,
+    /// Yalnızca bu sürece ait, RAM'de duran kısım (paylaşılan DLL'ler hariç).
+    /// Windows Görev Yöneticisi'nin "Bellek" sütunu da budur.
+    pub private_ws: u64,
+    /// Sürecin ayırdığı (commit) özel bellek; bir kısmı disk belleğinde olabilir.
     pub private: u64,
     pub read_bytes: u64,
     pub write_bytes: u64,
@@ -110,6 +114,7 @@ pub fn list() -> Vec<Proc> {
             handles: rd::<u32>(b, 96),
             cpu_time: rd::<i64>(b, 40) + rd::<i64>(b, 48),
             working_set: rd::<usize>(b, 144) as u64,
+            private_ws: rd::<i64>(b, 8) as u64,
             private: rd::<usize>(b, 200) as u64,
             read_bytes: rd::<i64>(b, 232) as u64,
             write_bytes: rd::<i64>(b, 240) as u64,
