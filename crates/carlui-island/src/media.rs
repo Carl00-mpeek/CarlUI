@@ -398,13 +398,14 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                 // Olay bekle; art arda gelenleri birleştir. Kapak bazen başlıktan
                 // biraz sonra gelir, bu yüzden 2 sn'de bir de kontrol et (yalnızca bir şey çalarken).
                 // Soloist olay göndermez: açıkken API'ye düzenli bakılır (çalarken
-                // 3 sn, dururken 8 sn); kuruluysa açılıp açılmadığına 10 sn'de bir.
+                // 3 sn, dururken 8 sn), kapalıyken açılıp açılmadığına 10 sn'de bir.
+                // Kurulu değilken de bakılır: ada açıkken Ayarlar'dan (başka süreç)
+                // kurulabilir ve bunu haber veren bir olay yoktur.
                 let wait = match &last {
                     Some(s) if s.app == SOLOIST_APP && s.playing => Duration::from_secs(3),
                     Some(_) => Duration::from_secs(2),
                     None if solo_on => Duration::from_secs(8),
-                    None if carlui_spotify::soloist::installed() => Duration::from_secs(10),
-                    None => Duration::from_secs(3600),
+                    None => Duration::from_secs(10),
                 };
                 match rx.recv_timeout(wait) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
