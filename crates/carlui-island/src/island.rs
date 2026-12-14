@@ -606,9 +606,9 @@ impl Island {
         let (c, w, h) = self.build(gfx, view, m)?;
         if self.shift_want != self.shift {
             self.shift = self.shift_want;
-            if !self.slid_up {
-                mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0 + self.shift, 0.85, 50, 0)?;
-            }
+            // Yukarı saklıyken de uygulanır: `slide` yalnızca Y'yi geri getirir,
+            // X eski kaymada kalırsa kart kırpma bölgesinden taşıp sağdan kesilir.
+            mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0 + self.shift, 0.85, 50, 0)?;
         }
         self.follow_content(&c, w)?;
         c.SetSize(v2(w, h))?;
