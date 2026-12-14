@@ -15,6 +15,13 @@ on:
 permissions:
   contents: read
 
+# Testler LTO'suz derlenir: süre neredeyse tümüyle test exe'lerini bağlamaya
+# gidiyordu, testlerin kendisi saniyeler sürüyor. Kurucu bu dosyayı kullanmaz,
+# release.yml'de Cargo.toml'daki tam LTO ile derlenir.
+env:
+  CARGO_PROFILE_RELEASE_LTO: 'off'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+
 jobs:
   test:
     runs-on: windows-latest
