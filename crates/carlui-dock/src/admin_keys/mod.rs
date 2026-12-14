@@ -4,7 +4,8 @@
 //! dock'un kancası o sırada kördür. Burası dock'un küçük bir kopyası değil,
 //! yalnızca bu boşluğu dolduran bir yardımcıdır: zamanlanmış görevle yönetici
 //! olarak başlar (`carlui-dock.exe --admin-keys`), yalnızca öndeki pencere
-//! yöneticiyken tek başına basılan Win'i yakalayıp CarlUI menüsünü açar.
+//! yöneticiyken tek başına basılan Win'i, uygulama numaralarını (Win+1…9) ve
+//! Win'li pano kısayolunu yakalayıp işi CarlUI'nin yetkisiz modüllerine iletir.
 //! Başka hiçbir şey yapmaz; uygulama başlatmaz, ayar yazmaz.
 
 mod hook;

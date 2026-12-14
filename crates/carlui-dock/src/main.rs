@@ -252,11 +252,24 @@ impl App {
         self.popup.side = side;
     }
 
+    /// Basılı görünen tuşun bırakma mesajı kaçtı mı? Yönetici penceresi öndeyken
+    /// (kurulum programı gibi) Windows GetAsyncKeyState'e hep "basılı değil" der;
+    /// ona güvenilirse her tıklama yarıda iptal olur. Orada yalnızca fare
+    /// yakalamasına bakılır: yakalama bizdeyse bırakma mesajı da bize gelir.
+    fn press_lost(&self) -> bool {
+        unsafe {
+            if GetCapture() != self.hwnd {
+                return true;
+            }
+            GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 && !start_guard::elevated(GetForegroundWindow())
+        }
+    }
+
     fn refresh_windows(&mut self) {
         self.tracker.refresh();
         // Bırakma mesajı kaybolduysa (yakalama başka pencereye geçti) dock
         // "basılı" sanıp listeyi sonsuza dek ertelemesin.
-        if self.dock.is_interacting() && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } >= 0 {
+        if self.dock.is_interacting() && self.press_lost() {
             info!("dock: takılı kalan basma iptal edildi");
             self.dock.cancel_press();
         }

@@ -50,8 +50,8 @@ pub fn paint(_app: &App, p: &mut P, f: &mut Flow) {
         p,
         t!("Yönetici uygulamalarında da çalış", "Work over admin apps too"),
         t!(
-            "Windows, yönetici olarak çalışan bir uygulama öndeyken tuşları CarlUI'ye göstermez. Win tuşu o zaman Windows'un Başlat'ını açar, bazı kısayollar çalışmaz. Bu ayar yalnızca Win tuşunu dinleyen küçük bir parçayı yönetici olarak başlatır; CarlUI'nin geri kalanı ve ondan açtığın uygulamalar yönetici olmaz.",
-            "Windows hides keys from CarlUI while an app running as admin is in front. The Win key then opens the Windows Start menu and some shortcuts don't work. This starts only a small part that listens for the Win key as admin; the rest of CarlUI and the apps you open from it stay normal."
+            "Windows, yönetici olarak çalışan bir uygulama öndeyken tuşları CarlUI'ye göstermez. Win tuşu o zaman Windows'un Başlat'ını açar, bazı kısayollar çalışmaz. Bu ayar yalnızca Win tuşunu, Win+1…9 ve Win+V kısayollarını dinleyen küçük bir parçayı yönetici olarak başlatır; CarlUI'nin geri kalanı ve ondan açtığın uygulamalar yönetici olmaz.",
+            "Windows hides keys from CarlUI while an app running as admin is in front. The Win key then opens the Windows Start menu and some shortcuts don't work. This starts only a small part that listens for the Win key, Win+1…9 and Win+V as admin; the rest of CarlUI and the apps you open from it stay normal."
         ),
         &sub,
         on,
