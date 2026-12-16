@@ -82,11 +82,13 @@ impl Hub {
             let label = if dl.len() > 1 { t!(format!("{} dosya · {}", dl.len(), carlui_sys::bytes(total as f64)), format!("{} files · {}", dl.len(), carlui_sys::bytes(total as f64))) } else { carlui_sys::bytes(total as f64) };
             v.push((t!("İndirme", "Download"), label, 0));
         }
-        if let Some(app) = carlui_sys::privacy::users("microphone").into_iter().next() {
-            v.push((t!("Mikrofon", "Microphone"), app, 1));
-        }
-        if let Some(app) = carlui_sys::privacy::users("webcam").into_iter().next() {
-            v.push((t!("Kamera", "Camera"), app, 1));
+        if cfg.privacy {
+            if let Some(app) = carlui_sys::privacy::users("microphone").into_iter().next() {
+                v.push((t!("Mikrofon", "Microphone"), app, 1));
+            }
+            if let Some(app) = carlui_sys::privacy::users("webcam").into_iter().next() {
+                v.push((t!("Kamera", "Camera"), app, 1));
+            }
         }
         if let Some((_, p)) = carlui_sys::bt::batteries().into_iter().next() {
             v.push((t!("Kulaklık", "Headphones"), t!(format!("%{p}"), format!("{p}%")), if p <= 15 { 2 } else if p <= 30 { 1 } else { 0 }));

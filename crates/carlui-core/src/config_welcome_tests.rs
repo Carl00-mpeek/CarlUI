@@ -27,10 +27,24 @@ fn ilk_kurulum_karsilama_bekler_ve_korunur() {
     let text = toml::to_string_pretty(&fresh).unwrap();
     let back: Config = toml::from_str(&text).unwrap();
     assert!(back.needs_welcome());
-    // İşaret dışında her şey varsayılanla aynı.
-    let mut d = back.clone();
-    d.general.welcomed = true;
-    assert_eq!(d, Config::default());
+    // Kaydedip okuyunca başlangıç ayarı aynen kalır.
+    assert_eq!(back, fresh);
+}
+
+/// İlk kurulum önerilen görünümle gelir; kasa ve imleç varsayılanda kalır,
+/// Carl Dosyalar seçicisi kapalıdır.
+#[test]
+fn ilk_kurulum_onerilen_gorunum() {
+    let f = Config::fresh();
+    let d = Config::default();
+    assert_eq!(f.dock.live.pet, "lizard");
+    assert!(f.dock.taskbar);
+    assert!(!f.stats.privacy);
+    assert!(!f.tools.dialog_button && !f.tools.dialog_direct);
+    assert_eq!(f.vault, d.vault);
+    assert_eq!(f.cursor, d.cursor);
+    assert!(f.dock.pinned.is_empty());
+    assert!(f.download.folder.is_empty());
 }
 
 /// İşaret yazılınca bir daha istenmez (geri dönüş de korunur).

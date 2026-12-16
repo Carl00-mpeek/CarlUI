@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
 - **Fotoğraftan hayvan:** Bir fotoğraf seç, bilgisayarındaki yapay zekâ özneyi
   kesip piksel hayvana çevirsin. Fotoğraf bilgisayarından çıkmaz.
 - **Ada:** Üst ortada saat; bildirimler, çalan şarkı (kapak, ilerleme,
-  uygulamaya özel ses), indirme ilerlemesi: dosya adı, boyut, hız ve kalan
+  uygulamaya özel ses, Spotify'da beğenilenlere ekleme), indirme ilerlemesi: dosya adı, boyut, hız ve kalan
   süre (her biri Ayarlar'dan kapatılabilir). Başka programların (Steam, Epic,
   torrent…) indirmeleri de görünür: internet ve disk kullanımından tahmin
   edilir, Steam'de oyunun adı ve ilerlemesi de gelir.
@@ -139,6 +139,13 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   düğmeli bildirim çıkar.
 - **Dosya dönüştürücü (Win+Alt):** Seçili resim, video ve ses dosyalarını
   başka biçime çevirir; videodan GIF ya da ses çıkarır.
+- **Carl Dosyalar:** İki panelli dosya yöneticisi; zip, rar ve 7z açar, zip
+  oluşturur (tüm çekirdeklerle; zaten sıkışık dosyaları boşuna sıkıştırmaz).
+  Gezgin'den sürüklenen dosya, fare hangi klasörün ya da soldaki hızlı
+  erişim öğesinin üstündeyse oraya gider; hedef vurgulanır (Ctrl kopyalar,
+  Shift taşır). Adres çubuğuna tıklayınca yol yazılabilir (Tab tamamlar),
+  sağ tıkla konum kopyalanır. Başka uygulamaların Aç/Kaydet pencerelerinde
+  **Carl ile seç** ile dosya, klasör ya da kayıt yeri buradan seçilir.
 - **Küçük araçlar:**
   - **Metin genişletici:** `;adres` gibi bir kısaltma yazınca yerine uzun
     metin gelir; seçtiğin uygulamalarda (oyun, terminal) çalışmaz.

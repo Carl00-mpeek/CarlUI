@@ -74,8 +74,8 @@ fn hayvan_ve_sahne_baska_alana_dokunmaz() {
     assert_eq!(scenes()[0].0, LiveScene::None);
 }
 
-/// Atla: tur boyunca hiçbir seçim yapılmadıysa ayar varsayılan kalır,
-/// yalnızca karşılama işareti yazılır.
+/// Atla: tur boyunca hiçbir seçim yapılmadıysa ilk kurulum ayarı aynen
+/// kalır, yalnızca karşılama işareti yazılır.
 #[test]
 fn atla_varsayilanlari_korur() {
     let mut c = Config::fresh();
@@ -83,7 +83,9 @@ fn atla_varsayilanlari_korur() {
         assert_eq!(navigate(s, Nav::Skip), Outcome::Close);
     }
     mark(&mut c);
-    assert_eq!(c, Config::default());
+    let mut want = Config::fresh();
+    want.general.welcomed = true;
+    assert_eq!(c, want);
 }
 
 /// Özet kartları: dört kart; tuşlar ayardan, kapalı arama tuş göstermez.

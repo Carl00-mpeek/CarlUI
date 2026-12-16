@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
 - **Pet from a photo:** Pick a photo and the on-device AI cuts out the subject
   and turns it into a pixel pet. The photo never leaves your PC.
 - **Island:** Clock at the top center; notifications, now playing (cover,
-  progress, per-app volume), download progress with file name, size, speed
+  progress, per-app volume, add to Liked Songs on Spotify), download progress with file name, size, speed
   and time left (each can be turned off in Settings). Downloads from other
   apps (Steam, Epic, torrent clients…) show up too: estimated from network and
   disk use, with the game's name and progress for Steam.
@@ -134,6 +134,13 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   notification with **Open / Edit / Delete** appears on the island.
 - **File converter (Win+Alt):** Converts the selected images, videos and audio
   files to other formats; turns video into GIF or extracts its audio.
+- **Carl Files:** A two-panel file manager; opens zip, rar and 7z and creates
+  zip files (on all cores, without wasting time on files that are already
+  compressed). Files dragged in from Explorer go to the folder or quick-access
+  item under the mouse, which is highlighted (Ctrl copies, Shift moves). Click
+  the address bar to type a path (Tab completes); right-click it to copy the
+  location. In other apps' Open/Save dialogs, **Pick with Carl** lets you
+  choose the file, folder or save location here.
 - **Small tools:**
   - **Text expander:** Type an abbreviation like `;addr` and it's replaced
     with longer text; it stays off in apps you choose (games, terminals).

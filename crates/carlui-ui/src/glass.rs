@@ -288,9 +288,10 @@ impl Glass {
         ms.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, exact(Rgba(0, 0, 0, 0)))?)?;
         ms.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, exact(Rgba(0, 0, 0, 0)))?)?;
         layer(&mood_brush.cast()?)?;
-        // 3) Üstten sönen hafif parlaklık
+        // 3) Üstten sönen hafif parlaklık: ayardan (varsayılan kapalı, düz cam).
         let clear = Rgba(theme.gloss.0, theme.gloss.1, theme.gloss.2, 0);
         let gloss = layer(&gradient(comp, theme.gloss, clear, 0.55)?.cast()?)?;
+        gloss.SetIsVisible(carlui_core::theme::gloss())?;
 
         // 4) İnce kenar yansıması
         let rim_geom = comp.CreateRoundedRectangleGeometry()?;

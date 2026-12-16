@@ -165,13 +165,16 @@ impl State {
             let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None);
             let all = D2D_RECT_F { left: 0.0, top: 0.0, right: w, bottom: h };
             rt.FillRectangle(&all, &brush(rgb(0x1A1A1E, 0.38))?);
-            let shine = rt.CreateGradientStopCollection(
-                &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let grad = rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 }, endPoint: D2D_POINT_2F { x: 0.0, y: 90.0 } }, None, &shine)?;
-            rt.FillRectangle(&D2D_RECT_F { bottom: 90.0f32.min(h), ..all }, &grad);
+            // Ayar açıksa üstten ince parlama.
+            if carlui_core::theme::gloss() {
+                let shine = rt.CreateGradientStopCollection(
+                    &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                let grad = rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 }, endPoint: D2D_POINT_2F { x: 0.0, y: 90.0 } }, None, &shine)?;
+                rt.FillRectangle(&D2D_RECT_F { bottom: 90.0f32.min(h), ..all }, &grad);
+            }
             let white = brush(pen(0xFFFFFF, 0.93))?;
             let dim = brush(pen(0xFFFFFF, 0.6))?;
             let accent = brush(self.accent)?;

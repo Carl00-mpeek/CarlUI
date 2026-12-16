@@ -193,6 +193,7 @@ pub fn set_volume(pct: u8) -> Result<(), Error> {
     let order = if soloist::enabled() { device::SOLOIST_ORDER } else { device::ORDER };
     let d = list.iter().find(|d| d.active && !d.restricted).or_else(|| device::pick(&list, order, &device::host())).ok_or(Error::NoDevice)?;
     call("PUT", &format!("{API}/me/player/volume?volume_percent={}&device_id={}", pct.min(100), auth::enc(&d.id)), None)?;
+    *lock(&VOLUME) = Some((Some(pct.min(100)), Instant::now()));
     if device::Target::Soloist.accepts(d) {
         soloist::remember_volume(pct);
     }
@@ -361,7 +362,38 @@ pub fn now_playing() -> Result<Option<NowPlaying>, Error> {
     if let Some(pct) = soloist_volume(&v) {
         soloist::remember_volume(pct);
     }
-    Ok(parse_player(&v))
+    let np = parse_player(&v);
+    *lock(&VOLUME) = Some((np.as_ref().and_then(|n| n.volume), Instant::now()));
+    Ok(np)
+}
+
+/// Son bilinen ses düzeyi ve ne zaman öğrenildiği (`None` içi: cihaz yok ya da
+/// ses ayarlatmıyor).
+static VOLUME: Mutex<Option<(Option<u8>, Instant)>> = Mutex::new(None);
+static VOLUME_LOADING: AtomicBool = AtomicBool::new(false);
+/// Ses düzeyi bu kadar süre taze sayılır; telefondan değişmiş olabilir.
+const VOLUME_FRESH: Duration = Duration::from_secs(3);
+
+/// Son bilinen ses düzeyi (ağa çıkmaz). Hiç öğrenilmediyse `None`;
+/// öğrenildi ama cihaz ses ayarlatmıyorsa `Some(None)`.
+pub fn volume_cached() -> Option<Option<u8>> {
+    lock(&VOLUME).map(|(v, _)| v)
+}
+
+/// Ses düzeyi eskiyse arka planda yeniler; bitince `done` çağrılır.
+pub fn prefetch_volume(done: impl FnOnce() + Send + 'static) {
+    if lock(&VOLUME).is_some_and(|(_, at)| at.elapsed() < VOLUME_FRESH) || VOLUME_LOADING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if now_playing().is_err() {
+            // Hata da bir yanıt: kısa süre yeniden sorma.
+            let mut v = lock(&VOLUME);
+            *v = Some((v.and_then(|(p, _)| p), Instant::now()));
+        }
+        VOLUME_LOADING.store(false, Ordering::Release);
+        done();
+    });
 }
 
 /// `/me/player` yanıtının ham hali (tanılama için; boşsa çalan yok).

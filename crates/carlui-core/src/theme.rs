@@ -167,6 +167,17 @@ pub fn set_motion(scale: f32) {
     MOTION.store(scale.max(0.0).to_bits(), Ordering::Relaxed);
 }
 
+/// Cam parlaklığı açık mı (bkz. `ThemeConfig::gloss`); `tone::follow` ayarlar.
+static GLOSS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_gloss(on: bool) {
+    GLOSS.store(on, Ordering::Relaxed);
+}
+
+pub fn gloss() -> bool {
+    GLOSS.load(Ordering::Relaxed)
+}
+
 pub fn motion_scale() -> f32 {
     f32::from_bits(MOTION.load(Ordering::Relaxed))
 }

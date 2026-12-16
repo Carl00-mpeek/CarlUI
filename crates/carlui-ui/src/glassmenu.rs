@@ -3,7 +3,7 @@
 //! penceremizde çizilir:
 //! - Arka plan Windows 11'in kendi akrilik camıdır (DWM sistem arka planı),
 //!   üstüne hafif koyu bir ton ve ince bir parlak kenar çizilir.
-//! - Kategori başlıkları Windows'ta seçili vurgu renginin açık tonundadır.
+//! - Kategori başlıkları CarlUI vurgu renginin açık tonundadır.
 //! - Öğeler uygulama logosu (WIC bitmap) ya da Fluent simgesi taşıyabilir.
 //! `run` kendi mesaj döngüsünü çalıştırır ve seçilen öğenin kimliğini döndürür
 //! (TrackPopupMenu gibi): dışarı tıklamak, Esc ya da odak kaybı iptal eder.
@@ -22,7 +22,7 @@ use windows::{
             Gdi::*,
             Imaging::IWICFormatConverter,
         },
-        System::{LibraryLoader::GetModuleHandleW, Registry::*},
+        System::LibraryLoader::GetModuleHandleW,
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
@@ -92,24 +92,17 @@ pub(crate) fn pen(c: u32, a: f32) -> D2D1_COLOR_F {
     exact(c, a)
 }
 
-/// Windows vurgu renginin geçerli temaya uygun tonu (Ayarlar > Kişiselleştirme > Renkler).
+/// CarlUI vurgu renginin geçerli temaya uygun tonu.
 pub fn accent() -> u32 {
     crate::tone::accent(system_accent())
 }
 
-/// Windows vurgu renginin koyu zemin için açık tonu. Temayı canlı izleyen
-/// pencereler bunu saklar, çizerken `tone::accent`ten geçirir.
+/// CarlUI'nin vurgu rengi (Görünüm > vurgu: palet, özel renk ya da duvar
+/// kâğıdı); Windows'un vurgu rengi kullanılmaz. Koyu zemin tonudur: temayı
+/// canlı izleyen pencereler bunu saklar, çizerken `tone::accent`ten geçirir.
 pub fn system_accent() -> u32 {
-    unsafe {
-        let mut buf = [0u8; 32];
-        let mut len = buf.len() as u32;
-        if RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"), w!("AccentPalette"), RRF_RT_REG_BINARY, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)).is_ok() && len >= 8 {
-            // Sıra: Açık3, Açık2, Açık1, Vurgu, …; her biri R G B A.
-            let p = &buf[4..8];
-            return (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32;
-        }
-    }
-    0x60CDFF
+    let a = carlui_core::config::load().theme.accent_pair().0;
+    (a.0 as u32) << 16 | (a.1 as u32) << 8 | a.2 as u32
 }
 
 pub(crate) fn text_format(dw: &IDWriteFactory, size: f32, weight: DWRITE_FONT_WEIGHT) -> Result<IDWriteTextFormat> {
@@ -221,16 +214,18 @@ impl State {
             rt.BeginDraw();
             rt.Clear(Some(&crate::tone::backdrop()));
             let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None);
-            // Cam: akriliğin üstüne hafif koyu ton, üstte ince parlama.
+            // Cam: akriliğin üstüne hafif koyu ton; ayar açıksa üstte ince parlama.
             let all = D2D_RECT_F { left: 0.0, top: 0.0, right: w, bottom: ht };
             rt.FillRectangle(&all, &brush(rgb(0x1A1A1E, 0.38))?);
-            let shine = rt.CreateGradientStopCollection(
-                &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let grad = rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 }, endPoint: D2D_POINT_2F { x: 0.0, y: 90.0 } }, None, &shine)?;
-            rt.FillRectangle(&D2D_RECT_F { bottom: 90.0f32.min(ht), ..all }, &grad);
+            if carlui_core::theme::gloss() {
+                let shine = rt.CreateGradientStopCollection(
+                    &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                let grad = rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 }, endPoint: D2D_POINT_2F { x: 0.0, y: 90.0 } }, None, &shine)?;
+                rt.FillRectangle(&D2D_RECT_F { bottom: 90.0f32.min(ht), ..all }, &grad);
+            }
             let white = brush(pen(0xFFFFFF, 0.93))?;
             let dim = brush(pen(0xFFFFFF, 0.55))?;
             let accent = brush(self.accent)?;

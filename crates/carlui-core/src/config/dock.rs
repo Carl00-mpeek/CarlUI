@@ -163,7 +163,7 @@ impl Pinned {
 
 impl DockConfig {
     /// Menü başlık rengi (0xRRGGBB); `None` = renksiz. Tanınmayan değer
-    /// sistem rengine düşer.
+    /// CarlUI vurgu rengine düşer (`system`: CarlUI'nin vurgusu).
     pub fn menu_accent_color(&self, system: impl FnOnce() -> u32) -> Option<u32> {
         let v = self.menu_accent.trim().to_lowercase();
         let hex = v.trim_start_matches('#');

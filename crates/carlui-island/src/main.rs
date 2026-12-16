@@ -388,13 +388,14 @@ impl App {
         }
     }
 
-    /// Medya panelindeki şarkı sözleri: ayar açıksa ve Spotify/Soloist çalıyorsa.
+    /// Medya panelindeki şarkı sözleri: ayar açıksa ve Spotify/Soloist/Apple Music çalıyorsa.
+    /// (Tarayıcıdaki video başlıkları şarkı adı olmadığı için orada aranmaz.)
     /// Henüz alınmadıysa arka planda istenir; gelince `WM_APP_LYRICS` ile panel yenilenir.
     fn panel_lyrics(&self) -> Option<std::sync::Arc<lyrics::Lyrics>> {
         if !self.cfg.island.lyrics {
             return None;
         }
-        let m = self.media.as_ref().filter(|m| media::is_spotify(&m.app) || m.app == media::SOLOIST_APP)?;
+        let m = self.media.as_ref().filter(|m| media::is_spotify(&m.app) || media::is_apple_music(&m.app) || m.app == media::SOLOIST_APP)?;
         lyrics::ensure(&m.title, &m.artist, m.end, self.island.hwnd, WM_APP_LYRICS);
         lyrics::get(&m.title, &m.artist)
     }

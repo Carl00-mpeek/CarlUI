@@ -122,10 +122,49 @@ impl Default for GeneralConfig {
 }
 
 impl Config {
-    /// Gerçekten ilk kurulumda yazılan ayar: varsayılanlar + karşılama bekliyor.
+    /// Gerçekten ilk kurulumda yazılan ayar: önerilen başlangıç görünümü +
+    /// karşılama bekliyor. Struct varsayılanları değişmez: onlar eski
+    /// dosyalarda eksik kalan alanları doldurur, yükseltenin ayarı kaymasın.
+    /// Kasa ve imleç varsayılanında kalır; Carl Dosyalar seçicisi kapalı gelir.
     pub fn fresh() -> Self {
         let mut c = Self::default();
         c.general.welcomed = false;
+
+        // Tema rengi mavi (buz mavisi paleti).
+        c.theme.palette = Palette::IceBlue;
+
+        let d = &mut c.dock;
+        d.separators = false;
+        d.taskbar = true;
+        d.taskbar_size = TaskbarSize::Compact;
+        d.stacks = vec!["quick".into()];
+        d.icon_size = 29.0;
+        d.bottom_margin = 3.0;
+        d.behavior = DockBehavior::Intellihide;
+        d.show_search = false;
+        d.downloads_stack = false;
+        d.live.pet = "lizard".into();
+        d.live.scene = crate::live::LiveScene::Clouds;
+        d.live.frost = true;
+
+        c.clock = ClockConfig { mode: ClockMode::WhenAppActive, hour: HourFormat::H12, date: DateFormat::Hidden, hub_date: DateFormat::Hidden };
+        c.island.top_margin = 2.0;
+        c.island.hide_over_maximized = true;
+        c.island.media_tint = false;
+        c.island.style = IslandStyle::Card;
+
+        c.stats.cpu_temp = false;
+        c.stats.gpu_temp = false;
+        c.stats.ram = false;
+        // Mikrofon ve kamera kullanım göstergesi kapalı.
+        c.stats.privacy = false;
+
+        let dl = &mut c.download;
+        (dl.name, dl.percent, dl.size, dl.speed, dl.eta, dl.others, dl.sort) = (false, false, false, false, false, false, false);
+
+        c.shots.select_in_fullscreen = true;
+        c.tools.dialog_button = false;
+        c.tools.dialog_direct = false;
         c
     }
 
@@ -160,6 +199,8 @@ pub struct ThemeConfig {
     pub wallpaper_accent: String,
     /// Hareketi azalt: animasyonlar kapalı ya da anında biter.
     pub reduce_motion: bool,
+    /// Cam yüzeylerin üstünden aşağı sönen parlaklık (varsayılan kapalı: düz cam).
+    pub gloss: bool,
 }
 
 /// Vurgu renginin nereden geldiği.
@@ -219,6 +260,7 @@ impl Default for ThemeConfig {
             custom_accent: String::new(),
             wallpaper_accent: String::new(),
             reduce_motion: false,
+            gloss: false,
         }
     }
 }

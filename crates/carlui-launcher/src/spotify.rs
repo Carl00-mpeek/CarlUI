@@ -409,7 +409,21 @@ pub(crate) fn items(prefix: &str, rest: &str, cx: &Ctx) -> Vec<Item> {
         }
         let mut it = match v {
             Some(v) => Item::new(t!(format!("Spotify sesi: %{v}"), format!("Spotify volume: {v}%")), t!("Enter ile ayarla", "Enter to set"), g, Act::Spotify(Sp::Volume(v)), "Spotify"),
-            None => Item::new(t!("Spotify sesi: 0–100 arası bir sayı yaz", "Spotify volume: type a number 0–100"), t!("ör. sp ses 40", "e.g. sp volume 40"), g, Act::Pending, "Spotify"),
+            None => {
+                // Örnek yerine şu anki ses düzeyi; bilinmiyorsa örnek kalır.
+                let now = if carlui_spotify::connected() {
+                    let wake = cx.wake.clone();
+                    carlui_spotify::prefetch_volume(move || wake());
+                    carlui_spotify::volume_cached().flatten()
+                } else {
+                    None
+                };
+                let hint = match now {
+                    Some(p) => t!(format!("Şu an %{p}"), format!("Now {p}%")),
+                    None => t!("ör. sp ses 40", "e.g. sp volume 40").to_string(),
+                };
+                Item::new(t!("Spotify sesi: 0–100 arası bir sayı yaz", "Spotify volume: type a number 0–100"), hint, g, Act::Pending, "Spotify")
+            }
         };
         it.complete = format!("{prefix}{} ", volume_word());
         return vec![it];

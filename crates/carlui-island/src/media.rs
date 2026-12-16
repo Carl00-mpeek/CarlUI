@@ -242,6 +242,16 @@ pub fn is_spotify(app: &str) -> bool {
     app.eq_ignore_ascii_case("Spotify.exe") || app.to_ascii_lowercase().starts_with("spotifyab.spotifymusic")
 }
 
+/// Windows için Apple Music ("AppleInc.AppleMusicWin_…!App" ya da exe adı).
+pub fn is_apple_music(app: &str) -> bool {
+    app.to_ascii_lowercase().contains("applemusic")
+}
+
+/// Apple Music sanatçı alanına "Sanatçı — Albüm" yazar; yalnızca sanatçı.
+fn apple_artist(s: &str) -> &str {
+    s.split_once(" \u{2014} ").map_or(s, |(a, _)| a).trim()
+}
+
 /// Masaüstü Spotify için Web API'den okunan son durum (başlıkla birlikte).
 /// API'ye her bakışta değil, en çok `EXTRAS_FOR`'da bir (ya da komuttan
 /// sonra, şarkı değişince) gidilir.
@@ -276,6 +286,12 @@ fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMedia
             return Some((*x, uri.clone()));
         }
     }
+    smtc_extras(info).map(|x| (x, String::new()))
+}
+
+/// Karıştır/döngü durumu, uygulamanın Windows medya oturumuna bildirdiğinden
+/// (Apple Music vb.). Uygulama ikisini de desteklemiyorsa `None`: düğme çıkmaz.
+fn smtc_extras(info: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo) -> Option<Extras> {
     let c = info.Controls().ok()?;
     let (can_shuffle, can_repeat) = (c.IsShuffleEnabled().unwrap_or(false), c.IsRepeatEnabled().unwrap_or(false));
     if !can_shuffle && !can_repeat {
@@ -287,7 +303,7 @@ fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMedia
         Ok(MediaPlaybackAutoRepeatMode::List) => Repeat::Context,
         _ => Repeat::Off,
     };
-    Some((Extras { shuffle, smart: false, repeat, can_shuffle, can_repeat, volume: None, liked: None }, String::new()))
+    Some(Extras { shuffle, smart: false, repeat, can_shuffle, can_repeat, volume: None, liked: None })
 }
 
 impl Snap {
@@ -428,7 +444,10 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
     if title.is_empty() {
         return None;
     }
-    let artist = props.Artist().map(|t| t.to_string()).unwrap_or_default();
+    let mut artist = props.Artist().map(|t| t.to_string()).unwrap_or_default();
+    if s.SourceAppUserModelId().is_ok_and(|a| is_apple_music(&a.to_string())) {
+        artist = apple_artist(&artist).to_string();
+    }
     let info = s.GetPlaybackInfo().ok()?;
     let playing = info.PlaybackStatus().ok() == Some(Status::Playing);
     let controls = info.Controls().ok();
@@ -458,9 +477,14 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
         Some(p) if p.art_key == art_key && p.art.is_some() => p.art.clone(),
         _ => thumb.as_ref().and_then(read_stream).map(Arc::new),
     };
-    let (extras, uri) = match is_spotify(&app).then(|| spotify_extras(&title, &info)).flatten() {
-        Some((x, uri)) => (Some(x), uri),
-        None => (None, String::new()),
+    let (extras, uri) = if is_spotify(&app) {
+        match spotify_extras(&title, &info) {
+            Some((x, uri)) => (Some(x), uri),
+            None => (None, String::new()),
+        }
+    } else {
+        // Diğer oynatıcılar (Apple Music…): destekliyorlarsa Windows'tan.
+        (smtc_extras(&info), String::new())
     };
     Some(Snap {
         app,
@@ -820,6 +844,17 @@ pub fn command(m: &Snap, cmd: Cmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apple_music_taninir_ve_album_ayrilir() {
+        assert!(is_apple_music("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"));
+        assert!(is_apple_music("AppleMusic.exe"));
+        assert!(!is_apple_music("Spotify.exe"));
+        assert_eq!(apple_artist("Tarkan \u{2014} Karma"), "Tarkan");
+        assert_eq!(apple_artist("Duman"), "Duman");
+        // Tire içeren sanatçı adı bozulmaz (yalnızca uzun tire ayırır).
+        assert_eq!(apple_artist("Jay-Z \u{2014} The Blueprint"), "Jay-Z");
+    }
 
     #[test]
     fn basilan_durum_spotify_yansitana_kadar_tutulur() {

@@ -257,13 +257,15 @@ pub struct StatsConfig {
     pub cpu_temp: bool,
     pub gpu_temp: bool,
     pub ram: bool,
+    /// Mikrofonu/kamerayı kullanan uygulama ("● Mikrofon Discord").
+    pub privacy: bool,
     /// Fare adanın üstünde bu kadar ms kalınca genişler.
     pub hover_ms: u32,
 }
 
 impl Default for StatsConfig {
     fn default() -> Self {
-        Self { cpu_temp: true, gpu_temp: true, ram: true, hover_ms: 350 }
+        Self { cpu_temp: true, gpu_temp: true, ram: true, privacy: true, hover_ms: 350 }
     }
 }
 

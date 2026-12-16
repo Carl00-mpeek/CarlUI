@@ -191,7 +191,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         _ if custom => 2,
         _ => 0,
     };
-    let mut items = vec![(t!("Sistem rengi", "System color"), edit(|c| c.dock.menu_accent = "system".into())), (t!("Renksiz", "No color"), edit(|c| c.dock.menu_accent = "off".into()))];
+    let mut items = vec![(t!("CarlUI vurgu rengi", "CarlUI accent"), edit(|c| c.dock.menu_accent = "system".into())), (t!("Renksiz", "No color"), edit(|c| c.dock.menu_accent = "off".into()))];
     if custom {
         let v = c.menu_accent.clone();
         items.push((t!("Özel", "Custom"), edit(move |c| c.dock.menu_accent = v.clone())));

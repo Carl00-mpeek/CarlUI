@@ -504,7 +504,9 @@ fn main() -> Result<()> {
             }
             let _ = PostMessageW(HWND(panel_raw as _), WM_APP_THEME, WPARAM(0), LPARAM(0));
         });
-        let s = GetDpiForWindow(panel_hwnd) as f32 / 96.0;
+        // Panel ekran ölçeğinin biraz altında çizilir: daha derli toplu.
+        const PANEL_SCALE: f32 = 0.88;
+        let s = GetDpiForWindow(panel_hwnd) as f32 / 96.0 * PANEL_SCALE;
         let panel = Panel::new(&gfx, panel_hwnd, &theme, s)?;
 
         let inbox: Arc<Mutex<VecDeque<Event>>> = Arc::default();

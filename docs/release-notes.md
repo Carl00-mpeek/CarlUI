@@ -1,39 +1,41 @@
 ## Türkçe
 
-**CarlUI 1.6.7: Spotify adadan yönetiliyor, ekrandaki yazı Win+X ile kopyalanıyor.**
+**CarlUI 1.6.8: Carl Dosyalar'a sürükle-bırak ve adres çubuğu, hızlı zip, Spotify'da beğen.**
 
 **Yenilikler**
-- **Ada ve Spotify:** Adadan karıştır, döngü ve Spotify'ın akıllı karıştırması (mix) açılıp kapanıyor. Ses çubuğu Spotify'ın kendi ses düzeyine bağlı.
-- **Şarkı sözleri:** Spotify ve Soloist çalarken sözler medya panelinde şarkıyla birlikte akıyor. Ada kapalıyken de o anki satır saatin yerinde görünüyor (ayarlardan kapatılabilir).
-- **Medya kısayolları:** Ctrl+Alt+→/← sonraki/önceki, Ctrl+Alt+↓ oynat/duraklat, Ctrl+Alt+↑ karıştır. Kulaklığın oynat/durdur tuşu Soloist'te de çalışıyor.
-- **Kapak rengi her yerde (isteğe bağlı):** Çalan uygulamanın dock'taki noktası, görev çubuğundaki ses simgesi ve tepsideki ses çubukları kapağın rengini alıyor.
-- **Win+X ile ekrandaki yazı:** Bir alan seç, "Metni seç" (X) ile alandaki kelimeleri sürükleyerek seç, Ctrl+C ile kopyala.
-- **Ekran görüntüsü:** Araç çubuğu sadeleşti, az kullanılanlar ⋯ altında. Yeni ayar: alanı seçince hemen kopyala.
-- **Dock:** Pencere önizlemesinde destekleyen uygulamalar için karıştır ve döngü düğmeleri. Çalışma alanları ("İş", "Oyun" gibi gruplar; varsayılan kapalı).
-- **Tepsi:** Rahatsız etme, mikrofon, performans modu ve koyu tema için sade, tek tıklık düğmeler.
+- **Carl Dosyalar, sürükle-bırak:** Gezgin'den ya da masaüstünden sürüklenen dosya ve klasörler artık bırakılabiliyor. Fare hangi klasörün ya da soldaki hızlı erişim öğesinin (Masaüstü, İndirilenler, sürücüler…) üstündeyse o vurgulanıyor ve dosya oraya gidiyor. Ctrl kopyalar, Shift taşır.
+- **Carl Dosyalar, adres çubuğu:** Tıklayınca yol yazılabiliyor; yazarken klasör önerileri çıkıyor, Tab tamamlıyor, `%APPDATA%` ve `~` de çalışıyor. Sağ tıkla konum (tırnaklı ya da tırnaksız) kopyalanıyor ya da Gezgin'de açılıyor. Ctrl+L, Alt+D ve F4 de düzenlemeyi açıyor.
+- **Hızlı zip:** Zip oluşturma tüm çekirdekleri kullanıyor ve birçok küçük dosyada belirgin şekilde hızlı. Zaten sıkışık dosyalar (fotoğraf, video, arşiv) içeriğine bakılarak tanınıyor ve boşuna sıkıştırılmıyor.
+- **Spotify'da beğen:** Ada ve dock'taki medya kontrollerinde çalan şarkıyı Beğenilen Şarkılar'a ekleyen kalp düğmesi var. Görünmesi için Spotify'ı bir kez yeniden bağlaman gerekiyor (Ayarlar → Arama).
+- **`sp ses`:** Aramada `sp ses` yazınca Spotify'ın şu anki ses düzeyi görünüyor.
+- **Apple Music:** Adada sözler, karıştır ve sanatçı bilgisi Apple Music için de geliyor.
+- **Görünüm:** Camın üstündeki parlaklık artık bir ayar (Ayarlar → Görünüm → Cam parlaklığı), varsayılanı kapalı; cam daha düz ve sade. Vurgu rengi Windows'tan değil CarlUI temasından geliyor; dock'taki "Sistem rengi" seçeneğinin adı "CarlUI vurgu rengi" oldu.
+- **Ada:** Mikrofon ve kamera kullanım göstergesi ayarlardan gizlenebiliyor.
+- **Tepsi:** Tepsi paneli biraz daha küçük ve derli toplu.
+- **İlk kurulum:** Yeni kurulumlar IceBlue temasıyla ve sade varsayılanlarla başlıyor. Mevcut ayarlar değişmiyor.
 
 **Düzeltmeler**
-- **Oyunlar:** Çerçevesiz tam ekran oyundayken Win tuşuyla açılan menü artık yazılanı alıyor.
-- **Ada:** Ekranı kaplayan bir pencere öne gelince ada birden kaybolmak yerine yukarı kayarak saklanıyor.
-- Medya düğmeleri, ileri sarma ve sürükleme anında ve akıcı tepki veriyor.
+- **Carl ile seç:** Başka uygulamaların Aç/Kaydet pencerelerinde klasör, dosya ya da kayıt yeri istenmesi doğru anlaşılıyor; yalnızca istenen uzantılar gösteriliyor ("Tümü" ile hepsi), kaydederken önerilen dosya adı korunuyor.
+- **Carl ile seç:** Seçici pencere artık arkada açılmıyor, doğrudan öne geliyor.
 
 ---
 
 ## English
 
-**CarlUI 1.6.7: control Spotify from the island, copy text from your screen with Win+X.**
+**CarlUI 1.6.8: drag and drop and an address bar in Carl Files, faster zip, like songs on Spotify.**
 
 **New**
-- **Island and Spotify:** Turn shuffle, repeat and Spotify's smart shuffle (mix) on and off from the island. The volume bar follows Spotify's own volume.
-- **Lyrics:** While Spotify or Soloist plays, lyrics scroll along with the song in the media panel. The current line also replaces the clock on the collapsed island (can be turned off in settings).
-- **Media shortcuts:** Ctrl+Alt+→/← next/previous, Ctrl+Alt+↓ play/pause, Ctrl+Alt+↑ shuffle. Your headphones' play/pause button now works with Soloist too.
-- **Cover color everywhere (optional):** The playing app's dot on the dock, the volume icon on the taskbar and the tray's volume bars take the cover art's color.
-- **Copy text from the screen with Win+X:** Select an area, press "Select text" (X), drag over the words you want and press Ctrl+C.
-- **Screenshots:** A simpler toolbar, with less used actions under ⋯. New setting: copy as soon as you select an area.
-- **Dock:** Shuffle and repeat buttons in window previews for apps that support them. Workspaces (groups like "Work" and "Games"; off by default).
-- **Tray:** Simple one-click buttons for Do not disturb, microphone, performance mode and dark theme.
+- **Carl Files, drag and drop:** Files and folders dragged from Explorer or the desktop can now be dropped in. The folder or quick-access item (Desktop, Downloads, drives…) under the mouse is highlighted and the files go there. Ctrl copies, Shift moves.
+- **Carl Files, address bar:** Click it to type a path; folder suggestions appear as you type, Tab completes, and `%APPDATA%` and `~` work. Right-click to copy the location (with or without quotes) or open it in Explorer. Ctrl+L, Alt+D and F4 also start editing.
+- **Faster zip:** Creating a zip uses all cores and is much faster with many small files. Files that are already compressed (photos, videos, archives) are recognized by their content and not compressed again for nothing.
+- **Like on Spotify:** The media controls on the island and the dock have a heart button that adds the playing song to your Liked Songs. Reconnect Spotify once for it to appear (Settings → Search).
+- **`sp volume`:** Typing `sp ses` / `sp volume` in search shows Spotify's current volume.
+- **Apple Music:** Lyrics, shuffle and artist info on the island now work with Apple Music too.
+- **Look:** The shine on top of the glass is now a setting (Settings → Look → Glass shine), off by default for flatter, cleaner glass. The accent color comes from the CarlUI theme instead of Windows; the dock's "System color" option is now called "CarlUI accent color".
+- **Island:** The microphone and camera in-use indicator can be hidden in settings.
+- **Tray:** The tray panel is a bit smaller and tidier.
+- **First install:** New installs start with the IceBlue theme and simpler defaults. Existing settings are not changed.
 
 **Fixes**
-- **Games:** In borderless fullscreen games, the menu opened with the Win key now receives what you type.
-- **Island:** When a window covers the screen, the island now slides up out of view instead of vanishing at once.
-- Media buttons, seeking and dragging now react instantly and smoothly.
+- **Pick with Carl:** In other apps' Open/Save dialogs, requests for a folder, a file or a save location are understood correctly; only the requested file types are shown ("All" shows everything) and the suggested file name is kept when saving.
+- **Pick with Carl:** The picker window no longer opens behind other windows; it comes straight to the front.
