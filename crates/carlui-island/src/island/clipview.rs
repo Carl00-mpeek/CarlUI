@@ -533,9 +533,11 @@ impl Island {
                 self.hits.push((Hit::ClipBtn(7), RECT { left: (bx - 4.0 * s) as i32, top: y as i32, right: (bx + bw + 4.0 * s) as i32, bottom: (y + hh) as i32 }));
                 hint_w = (bx - pad - 16.0 * s).max(0.0);
             }
-            let (l, _, lh) = self.label(gfx, v.hint, 10.5, false, hint_w, 0.42)?;
-            Self::place(&l, pad + 8.0 * s, y + (hh - lh) / 2.0)?;
-            kids.InsertAtTop(&l)?;
+            if !v.hint.is_empty() {
+                let (l, _, lh) = self.label(gfx, v.hint, 10.5, false, hint_w, 0.42)?;
+                Self::place(&l, pad + 8.0 * s, y + (hh - lh) / 2.0)?;
+                kids.InsertAtTop(&l)?;
+            }
         }
         y += hh;
         Ok((w, (y + 4.0 * s).round()))

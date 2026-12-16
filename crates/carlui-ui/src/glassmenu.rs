@@ -101,7 +101,13 @@ pub fn accent() -> u32 {
 /// kâğıdı); Windows'un vurgu rengi kullanılmaz. Koyu zemin tonudur: temayı
 /// canlı izleyen pencereler bunu saklar, çizerken `tone::accent`ten geçirir.
 pub fn system_accent() -> u32 {
-    let a = carlui_core::config::load().theme.accent_pair().0;
+    theme_accent(&carlui_core::config::load().theme)
+}
+
+/// `system_accent` elde olan ayardan (dosyayı yeniden okumadan); ayar
+/// değişince pencereler vurgularını bununla yeniler.
+pub fn theme_accent(t: &carlui_core::config::ThemeConfig) -> u32 {
+    let a = t.accent_pair().0;
     (a.0 as u32) << 16 | (a.1 as u32) << 8 | a.2 as u32
 }
 

@@ -18,6 +18,19 @@ pub const H: f32 = 670.0;
 /// Seçenek satırının yüksekliği.
 const ROW: f32 = 46.0;
 const PAD: f32 = 32.0;
+/// Başlık çubuğu yok: bu yükseklikteki üst şerit pencereyi sürükler.
+pub const DRAG: f32 = 96.0;
+
+/// Sağ üstte küçük, sessiz kapatma düğmesi (pencerenin tek denetimi).
+fn close_button(p: &mut P) {
+    let r = R::new(W - 14.0 - 28.0, 14.0, 28.0, 28.0);
+    let h = tween::to(tween::key("close-x"), if p.hover(r) { 1.0 } else { 0.0 }, 18.0);
+    if h > 0.0 {
+        p.round(r, 14.0, mix(0xFFFFFF, RED, h), 0.08 + 0.5 * h);
+    }
+    p.glyph('\u{E8BB}', r, 9.0, TEXT, 0.5 + 0.45 * h);
+    p.hit(r, Act::Close);
+}
 
 /// Vurgu renginde ana düğme (Kur / Kaldır / Kapat).
 fn primary(p: &mut P, r: R, label: &str, act: Act, color: u32) {
@@ -105,6 +118,10 @@ impl App {
             Mode::Uninstall => t!("Kaldırma", "Uninstall").to_string(),
         };
         header(p, logo, &sub);
+        // Kurulum sürerken kapatılamaz (WM_CLOSE da yok sayar).
+        if self.page != Page::Work {
+            close_button(p);
+        }
         let slide = tween::to(tween::key("page"), 0.0, 13.0);
         let y0 = 108.0 + slide;
         // Anahtarlar sayfaya ve içeriğe göre sabit kalsın: sayfa kayarak gelirken
@@ -288,7 +305,7 @@ impl App {
                 for (i, l) in notes::wrap(&text, max, |s| p.fonts.width(s, size, bold)).into_iter().enumerate() {
                     // Maddenin devam satırı imsiz, madde hizasında çizilir.
                     let k = if kind == notes::Kind::Bullet && i > 0 { notes::Kind::More } else { kind };
-                    v.push((k, l));
+                    v.push((k, l, i > 0));
                 }
             }
             v
@@ -296,18 +313,20 @@ impl App {
         // Satır yükseklikleri: başlıktan önce boşluk.
         let mut rows = Vec::with_capacity(laid.len());
         let mut y = 0.0;
-        for (i, (k, _)) in laid.iter().enumerate() {
-            if *k == notes::Kind::Head && i > 0 {
+        for (i, (k, _, more)) in laid.iter().enumerate() {
+            let head = *k == notes::Kind::Head;
+            // Sarılmış başlığın devam satırı başlığa yapışık durur.
+            if head && i > 0 && !more {
                 y += 10.0;
             }
             rows.push(y);
-            y += if *k == notes::Kind::Head { 24.0 } else { 19.0 };
+            y += if head && *more { 20.0 } else if head { 24.0 } else { 19.0 };
         }
         let max = (y - area.h + 6.0).max(0.0);
         self.scroll_max.set(max);
         let off = self.scroll.min(max);
         unsafe { p.rt.PushAxisAlignedClip(&area.d2d(), D2D1_ANTIALIAS_MODE_ALIASED) };
-        for ((k, text), ry) in laid.iter().zip(rows) {
+        for ((k, text, _), ry) in laid.iter().zip(rows) {
             let ty = area.y + ry - off;
             if ty + 24.0 < area.y || ty > area.bottom() {
                 continue;

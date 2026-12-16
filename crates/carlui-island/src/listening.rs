@@ -72,7 +72,8 @@ impl App {
             "review" => {
                 self.island.listen_level(0.0);
                 self.spot.set_text(&g("text"));
-                self.listen_set(ListenStage::Review, t!("Enter gönderir · Esc vazgeçer", "Enter sends · Esc cancels").into());
+                // Kısayol ipucu yok (sade görünüm): Gönder / Vazgeç düğmeleri yeterli.
+                self.listen_set(ListenStage::Review, String::new());
                 // Karar sırası kullanıcıda: yazı düzeltilebilsin diye klavye adaya gelir.
                 // Bu adım kullanıcı tıklamasıyla değil olay yolundan gelir: arada
                 // oyun öne geçtiyse ada odak çalmaz (oyun küçülüp arkaya düşerdi),
@@ -137,7 +138,7 @@ impl App {
 
     fn listen_edit(&mut self) {
         if self.spot.listen.as_ref().is_some_and(|l| l.stage == ListenStage::Review) {
-            self.listen_set(ListenStage::Edit, t!("Düzeltin, Enter ile gönderin", "Fix it, then press Enter").into());
+            self.listen_set(ListenStage::Edit, String::new());
             self.refresh(true);
         }
     }

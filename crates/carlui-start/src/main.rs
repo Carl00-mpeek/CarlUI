@@ -198,6 +198,8 @@ impl App {
         // Dock'un camının hemen üstü (dock'un ölçüleri ayarlardan hesaplanır).
         let cfg = config::load();
         carlui_ui::tone::follow_window(&cfg.theme, self.hwnd);
+        // Her açılışta güncel vurgu rengi.
+        self.accent = glassmenu::theme_accent(&cfg.theme);
         let k = cfg.dock.icon_size.clamp(20.0, 64.0) / 30.0;
         let mon = carlui_core::win::primary_monitor().map(|m| m.rect).unwrap_or_default();
         let (w, h) = ((view::W * s) as i32, (view::H * s) as i32);

@@ -241,27 +241,6 @@ impl Form {
             _ => carlui_core::t!("Ekle", "Add"),
         }
     }
-
-    /// Klavye ipucundaki Enter açıklaması; düğme yazısıyla aynı fiil.
-    pub fn ok_hint(self) -> &'static str {
-        match self {
-            Form::LookName | Form::LookRename | Form::SoloistKey => carlui_core::t!("kaydet", "save"),
-            Form::PetName => carlui_core::t!("oluştur", "create"),
-            Form::City => carlui_core::t!("ara", "search"),
-            Form::SpotifyId => carlui_core::t!("bağlan", "connect"),
-            _ => carlui_core::t!("ekle", "add"),
-        }
-    }
-
-    /// Formun altındaki klavye ipucu (Enter, onay düğmesini izler).
-    pub fn keys_hint(self, multi: bool) -> String {
-        let ok = self.ok_hint();
-        if multi {
-            format!("{} · {} · Enter: {ok} · {}", carlui_core::t!("Tab: alan değiştir", "Tab: next field"), carlui_core::t!("Ctrl+V: yapıştır", "Ctrl+V: paste"), carlui_core::t!("Esc: vazgeç", "Esc: cancel"))
-        } else {
-            format!("{} · Enter: {ok} · {}", carlui_core::t!("Ctrl+V: yapıştır", "Ctrl+V: paste"), carlui_core::t!("Esc: vazgeç", "Esc: cancel"))
-        }
-    }
 }
 
 impl Input {
@@ -339,16 +318,5 @@ mod accent_tests {
             assert!(kind.single());
             assert_eq!(kind.ok_label(), carlui_core::t!("Kaydet", "Save"));
         }
-    }
-
-    /// İpucundaki Enter fiili onay düğmesiyle aynı olmalı.
-    #[test]
-    fn hint_follows_ok_label() {
-        for kind in [Form::Engine, Form::Snippet, Form::NotifyApp, Form::AccentHex, Form::LookName, Form::LookRename, Form::PetName, Form::City, Form::SpotifyId, Form::SoloistKey] {
-            let hint = kind.keys_hint(!kind.single());
-            assert!(hint.contains(&format!("Enter: {}", kind.ok_label().to_lowercase())), "{kind:?}: {hint}");
-        }
-        assert!(Form::LookName.keys_hint(false).contains(carlui_core::t!("Enter: kaydet", "Enter: save")));
-        assert!(!Form::LookRename.keys_hint(false).contains(carlui_core::t!("ekle", "add")));
     }
 }

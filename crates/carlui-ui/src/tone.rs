@@ -120,11 +120,23 @@ pub fn literal_if<T>(yes: bool, f: impl FnOnce() -> T) -> T {
     if yes { literal(f) } else { f() }
 }
 
+/// `follow` ile en son uygulanan vurgu rengi (`SET` biti: yazıldı mı).
+/// Ayarı başka iş parçacığında izleyen pencereler çizerken buradan okur.
+static FOLLOWED_ACCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const SET: u32 = 1 << 24;
+
+/// Son `follow` çağrısının vurgu rengi (koyu zemin tonu); hiç çağrılmadıysa `None`.
+pub fn followed_accent() -> Option<u32> {
+    let v = FOLLOWED_ACCENT.load(Ordering::Relaxed);
+    (v & SET != 0).then_some(v & 0xFF_FFFF)
+}
+
 /// Ayardaki tema kipini bu sürece uygular.
 /// Hız ayarı ve "hareketi azalt" da buradan sürecin geneline geçer
 /// (bkz. `carlui_core::theme::motion_ms`).
 pub fn follow(t: &carlui_core::config::ThemeConfig) {
     set_light(t.is_light());
+    FOLLOWED_ACCENT.store(crate::glassmenu::theme_accent(t) | SET, Ordering::Relaxed);
     carlui_core::theme::set_motion(t.motion_scale());
     carlui_core::theme::set_gloss(t.gloss);
 }
@@ -248,7 +260,9 @@ unsafe extern "system" fn rim_proc(
                     return LRESULT(hit as isize);
                 }
             }
-            if zoomed {
+            // Başlıksız (kenarlıksız) pencerelerde kalın çerçeve yalnızca gölge
+            // içindir: kenardan boyutlandırma verilmez.
+            if zoomed || !titled {
                 return r;
             }
             let (l, rt, bt) = (x < f.left + b, x >= f.right - b, y >= f.bottom - b);

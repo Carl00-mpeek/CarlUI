@@ -186,6 +186,8 @@ impl App {
             None => config::save(&self.cfg),
         }
         carlui_ui::tone::follow_window(&self.cfg.theme, self.hwnd);
+        // Vurgu rengi seçilince pencere de hemen yeni renge geçsin.
+        self.accent = glassmenu::theme_accent(&self.cfg.theme);
         self.saved = Some(Instant::now());
         unsafe {
             SetTimer(self.hwnd, 1, 1600, None);
@@ -875,6 +877,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     if let Some(c) = a.reload.lock().ok().and_then(|mut s| s.take()) {
                         a.cfg = c;
                         carlui_ui::tone::follow_window(&a.cfg.theme, a.hwnd);
+                        a.accent = glassmenu::theme_accent(&a.cfg.theme);
                         a.invalidate();
                     }
                 }

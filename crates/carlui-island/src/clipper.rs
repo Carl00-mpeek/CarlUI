@@ -258,9 +258,9 @@ impl Clipper {
     pub fn view<'a>(&'a self, st: &'a Store) -> ClipView<'a> {
         let items: Vec<&Clip> = self.shown.iter().filter_map(|id| st.get(id)).collect();
         let hint = match self.mode {
-            ClipMode::Actions => t!("↑↓ seç   Enter uygula   Esc geri", "↑↓ select   Enter apply   Esc back"),
+            // Kısayol ipuçları gösterilmiyor (sade görünüm); yalnızca silme bildirimi.
             ClipMode::List if self.undo.is_some() => t!("Kayıt silindi", "Item deleted"),
-            ClipMode::List => t!("Enter yapıştır · Shift+Enter kopyala · Tab diğer", "Enter paste · Shift+Enter copy · Tab more"),
+            _ => "",
         };
         ClipView {
             store: st,

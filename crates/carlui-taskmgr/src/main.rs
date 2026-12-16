@@ -460,6 +460,10 @@ impl App {
 
     /// Pencerenin bütün içeriği (`paint` ve `snapshot` ortak kullanır).
     fn scene(&mut self, base: &ID2D1RenderTarget, hits: &mut Vec<(R, Act)>, w: f32, h: f32) {
+        // Ayar izleyicisi temayı uyguladıysa vurgu da yeni renge geçer.
+        if let Some(a) = carlui_ui::tone::followed_accent() {
+            self.accent = a;
+        }
         let mut p = Painter { rt: base, fonts: &self.fonts, mouse: self.mouse, hits, accent: carlui_ui::tone::accent(self.accent) };
         // Hafif koyu ton: akrilik çok açık arka planlarda da okunaklı kalsın.
         p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);

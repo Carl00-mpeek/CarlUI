@@ -316,12 +316,8 @@ impl Launcher {
     }
 
     pub fn view(&self) -> SpotView<'_> {
-        let hint = match self.mode {
-            SpotMode::Home => t!("Ok tuşları ile seç · Enter aç · yt, chatgpt, wp … kısayollar için @ · Esc kapat", "Arrows to select · Enter to open · @ for yt, chatgpt, wp … shortcuts · Esc to close"),
-            SpotMode::List => t!("Enter aç · Tab tamamla · Alt eylemler · Ctrl+Enter konumu aç · Shift+Enter yönetici · Esc temizle", "Enter open · Tab complete · Alt actions · Ctrl+Enter open location · Shift+Enter admin · Esc clear"),
-            SpotMode::Actions => t!("Enter uygula · Esc ya da Alt geri", "Enter apply · Esc or Alt back"),
-        };
-        let hint = if self.listen.is_some() { "" } else { hint };
+        // Kısayol ipucu satırı gösterilmiyor (sade görünüm).
+        let hint = "";
         SpotView {
             query: &self.text,
             caret: self.caret,

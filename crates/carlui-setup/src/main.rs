@@ -144,7 +144,8 @@ pub struct App {
     pub scroll: f32,
     pub scroll_max: Cell<f32>,
     /// Kaydırılmış Yenilikler satırları (ilk çizimde bir kez hesaplanır).
-    pub laid: OnceCell<Vec<(notes::Kind, String)>>,
+    /// Satırlar: tür, yazı, önceki satırın devamı mı (sarılmış).
+    pub laid: OnceCell<Vec<(notes::Kind, String, bool)>>,
 }
 
 thread_local! {
@@ -481,6 +482,19 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
+        // Kenarlıksız pencere: çerçeve yalnızca cam ve gölge için durur,
+        // istemci alanı pencerenin tamamı.
+        WM_NCCALCSIZE if wp.0 != 0 => LRESULT(0),
+        WM_NCHITTEST => {
+            // Üst şerit (düğme olmayan yerler) pencereyi sürükler.
+            let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+            let _ = ScreenToClient(hwnd, &mut pt);
+            let grab = with_app(|a| {
+                let m = (pt.x as f32 / a.scale, pt.y as f32 / a.scale);
+                m.1 < view::DRAG && !a.hits.iter().any(|(r, _)| r.contains(m))
+            });
+            LRESULT(if grab == Some(true) { HTCAPTION } else { HTCLIENT } as isize)
+        }
         WM_TIMER => {
             let _ = KillTimer(hwnd, wp.0);
             with_app(|a| a.invalidate());
@@ -672,17 +686,19 @@ fn main() -> Result<()> {
         };
         RegisterClassExW(&wc);
         let dpi = GetDpiForSystem().max(96);
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut r = RECT { left: 0, top: 0, right: (view::W * dpi as f32 / 96.0) as i32, bottom: (view::H * dpi as f32 / 96.0) as i32 };
-        let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), dpi);
-        let (ww, wh) = (r.right - r.left, r.bottom - r.top);
+        // Başlık çubuğu yok: kalın çerçeve yalnızca gölge ve cam için
+        // (WM_NCCALCSIZE onu istemci alanına katar, boyutlandırılamaz).
+        let style = WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX;
+        let (ww, wh) = ((view::W * dpi as f32 / 96.0) as i32, (view::H * dpi as f32 / 96.0) as i32);
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         let title = HSTRING::from(if args.mode == Mode::Install { t!("CarlUI Kurulum", "CarlUI Setup") } else { t!("CarlUI'yi Kaldır", "Uninstall CarlUI") });
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, style, (sw - ww) / 2, (sh - wh) / 2, ww, wh, None, None, inst, None)?;
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
-        carlui_ui::tone::caption(hwnd);
+        let corner = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
         carlui_ui::tone::glass_frame(hwnd);
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         let mut app = App::new(hwnd, args.mode, dir.clone(), args.dry)?;
         app.scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;

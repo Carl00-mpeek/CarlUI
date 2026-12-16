@@ -90,6 +90,4 @@ pub fn paint(app: &App, p: &mut P, w: f32, h: f32) {
             p.button(R::new(x, r.bottom() - 58.0, 150.0, 36.0), None, t!("Tarayıcıya bırak", "Use browser"), Act::PasskeyDecline, true, false);
         }
     }
-    let hint = t!("Enter: onayla · Esc: tarayıcıya bırak", "Enter: confirm · Esc: use browser");
-    p.text(hint, R::new(r.x, r.bottom() + 8.0, r.w, 18.0), 11.5, false, TEXT, 0.45, Align::Center);
 }

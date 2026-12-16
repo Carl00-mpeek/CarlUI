@@ -23,7 +23,7 @@ pub fn note_text(raw: &str) -> Option<&str> {
 
 /// Not alma sonucu.
 pub fn take_item(text: &str) -> Item {
-    let mut it = Item::new(t!(format!("Not al: {text}"), format!("Take a note: {text}")), t!("Enter ile notlara ekle · \"notlar\" ile bul", "Enter to add to notes · find with \"notes\""), Icon::Glyph('\u{E70B}'), Act::Note(text.to_string()), "Not");
+    let mut it = Item::new(t!(format!("Not al: {text}"), format!("Take a note: {text}")), String::new(), Icon::Glyph('\u{E70B}'), Act::Note(text.to_string()), "Not");
     it.key = "note:take".into();
     it
 }

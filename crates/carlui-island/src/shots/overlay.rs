@@ -781,12 +781,8 @@ impl Overlay {
             let sel = self.sel_norm().filter(|(a, b, c, d)| c - a >= 1.0 && d - b >= 1.0);
             match sel {
                 None => {
+                    // Kısayol ipucu yazısı yok (sade görünüm).
                     rt.FillRectangle(&img, &dim);
-                    for m in self.mon_rects() {
-                        let (l, t) = self.to_win(m.left, m.top);
-                        let (r, _) = self.to_win(m.right, m.bottom);
-                        self.label(&rt, t!("Alanı sürükleyerek seç · tıkla: bu ekran · Esc: iptal", "Drag to select an area · click: this screen · Esc: cancel"), (l + r) / 2.0, t + 54.0 * s, true)?;
-                    }
                 }
                 Some((a, b, c, d)) => {
                     let (l, t) = self.to_win(a, b);
@@ -871,11 +867,12 @@ impl Overlay {
         } else if tm.pending > 0 && tm.words.is_empty() {
             t!("Yazılar okunuyor…", "Reading text…").to_string()
         } else if tm.words.is_empty() {
-            t!("Alanda yazı bulunamadı · Esc: geri", "No text in this area · Esc: back").to_string()
+            t!("Alanda yazı bulunamadı", "No text in this area").to_string()
         } else if n == 0 {
-            t!("Yazıyı sürükleyerek seç · Ctrl+C kopyala · Esc: geri", "Drag over text · Ctrl+C to copy · Esc: back").to_string()
+            // Kısayol ipucu yok (sade görünüm).
+            String::new()
         } else {
-            t!(format!("{n} kelime · Ctrl+C kopyala"), format!("{n} words · Ctrl+C to copy"))
+            t!(format!("{n} kelime"), format!("{n} words"))
         };
         // İpucu alanın üstünde (yer yoksa altında), alanın ekranından taşmadan.
         let m = self.mon_at((tm.area.0 + tm.area.2) / 2.0, (tm.area.1 + tm.area.3) / 2.0);
@@ -887,6 +884,9 @@ impl Overlay {
 
     /// Koyu hap üzerinde ortalanmış kısa yazı.
     unsafe fn label(&self, rt: &ID2D1RenderTarget, text: &str, cx: f32, cy: f32, big: bool) -> Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
         let s = self.s;
         let size = if big { 14.0 } else { 12.0 } * s;
         let fmt = self.dw.CreateTextFormat(w!("Segoe UI"), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("tr-tr"))?;

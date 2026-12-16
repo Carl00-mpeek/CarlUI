@@ -104,20 +104,11 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
         _ => '\u{E8B7}',
     };
     match ui.addr.as_ref().filter(|_| ui.focus == Focus::Address) {
-        // Yazı kipi: yol düz metin olarak, sağda ne yapılacağı ipucu.
+        // Yazı kipi: yol düz metin olarak (kısayol ipucu yok, sade görünüm).
         Some(a) => {
-            let hint = t!("Enter git · Tab tamamla · Esc", "Enter go · Tab complete · Esc");
-            let hw = p.fonts.width(hint, 11.0, false) + 16.0;
-            // İpucu yalnız yazının üstüne binmiyorsa görünür.
-            let show_hint = p.fonts.width(&a.field.text, 13.0, false) + hw + 40.0 < ar.w;
             a.field.paint(p, ar, true, t!("Bir yol yazın (ör. C:\\Users, %APPDATA%, ~\\Desktop)", "Type a path (e.g. C:\\Users, %APPDATA%, ~\\Desktop)"), A::AddrField);
             if a.bad {
                 p.outline(ar, 6.0, RED, 0.95);
-            }
-            if show_hint {
-                let hr = R::new(ar.right() - hw - 4.0, ar.y + 7.0, hw, ar.h - 14.0);
-                p.round(hr, 4.0, 0x000000, 0.55);
-                p.text(hint, hr, 11.0, false, TEXT, 0.5, Align::Center);
             }
         }
         None => {

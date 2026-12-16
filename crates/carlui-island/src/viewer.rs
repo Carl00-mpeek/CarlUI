@@ -172,11 +172,7 @@ impl Viewer {
         inner.Children()?.InsertAtTop(&self.sprite(surf, cw, ch, 0.0, 0.0)?)?;
         vp.Children()?.InsertAtTop(&inner)?;
         layer.Children()?.InsertAtTop(&vp)?;
-        // Alt şerit: ipucu solda, X sağda.
-        let t = self.text.render(gfx, t!("Tekerlek ya da Ctrl +/- yakınlaştır · sürükle · Esc kapat", "Wheel or Ctrl +/- to zoom · drag · Esc to close"), 11.5 * s, false, tw - 80.0 * s, 0.55)?;
-        let hint = self.sprite(&t.surface, t.width, t.height, pad + 6.0 * s, th - foot + (foot - t.height) / 2.0)?;
-        layer.Children()?.InsertAtTop(&hint)?;
-        frame.push(hint.cast()?);
+        // Alt şerit: X sağda (kısayol ipucu yazısı yok, sade görünüm).
         let bs = (26.0 * s).round();
         let (bx, by) = (tw - pad - bs, th - foot + (foot - bs) / 2.0);
         let xb = self.rrect(bs, bs, bs / 2.0, Rgba(255, 255, 255, 0x1C))?;
