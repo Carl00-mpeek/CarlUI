@@ -124,6 +124,8 @@ pub enum Hit {
     /// Spotify: karıştır ve döngü düğmeleri.
     Shuffle,
     Repeat,
+    /// Spotify: beğen (kalp) düğmesi, Beğenilen Şarkılar'a ekler/çıkarır.
+    Like,
     Seek,
     Volume,
     Source,
@@ -386,6 +388,8 @@ impl Island {
         let win_w = (680.0 * s).round();
         let win_h = (top_margin * s + 600.0 * s).round();
         let glass = Glass::new(&comp, theme, 15.0 * s)?;
+        // Adada üstten parlama yok: düz cam.
+        glass.set_gloss(false)?;
         glass.root.SetAnchorPoint(v2(0.5, 0.0))?;
         glass.root.SetOffset(v3(win_w / 2.0, (top_margin * s).round()))?;
         glass.root.SetSize(v2(80.0 * s, 30.0 * s))?;

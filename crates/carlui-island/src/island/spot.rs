@@ -163,7 +163,7 @@ impl Island {
         let right = w - pad - 8.0 * s;
         match m.media {
             Some(snap) => {
-                let eq_w = 13.0 * s;
+                let eq_w = self.eq_width();
                 self.equalizer(kids, right - eq_w, ((head - 13.0 * s) / 2.0 + 2.0 * s).round(), snap.playing)?;
                 let text = if snap.artist.is_empty() { snap.title.clone() } else { format!("{} — {}", snap.title, snap.artist) };
                 let (tl, tw, tlh) = self.label(gfx, &text, 12.0, false, 300.0 * s, 0.72)?;

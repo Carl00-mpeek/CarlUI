@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Zip okuma/yazma yerleşik; rar, 7z, tar, iso… Windows'un tar.exe'siyle (libarchive).
 zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+# Zip'in zaten kullandığı sıkıştırıcı: dosyanın sıkışıp sıkışmayacağını denemek için.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [dependencies.windows]
 features = ["Win32_System_Time"]

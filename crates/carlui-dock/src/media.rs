@@ -55,6 +55,9 @@ pub struct Extras {
     pub can_repeat: bool,
     /// Adadan geldi: komut adaya gider, karıştır üç adımlıdır (kapalı → açık → mix).
     pub island: bool,
+    /// Spotify: şarkı Beğenilen Şarkılar'da mı (adadan). `None`: beğen
+    /// (kalp) düğmesi gösterilmez.
+    pub liked: Option<bool>,
 }
 
 impl Extras {
@@ -95,6 +98,7 @@ pub fn set_island(data: &serde_json::Value) -> bool {
             can_shuffle: b("can_shuffle"),
             can_repeat: b("can_repeat"),
             island: true,
+            liked: data.get("liked").and_then(|v| v.as_bool()),
         };
         (app.to_string(), x)
     });
@@ -135,6 +139,8 @@ pub enum Cmd {
     Prev,
     Shuffle,
     Repeat,
+    /// Spotify beğen (kalp): yalnızca adaya gider (Web API orada).
+    Like,
 }
 
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
@@ -201,6 +207,7 @@ fn scan() -> Vec<Session> {
                 can_shuffle,
                 can_repeat,
                 island: false,
+                liked: None,
             });
             Some(Session {
                 app: s.SourceAppUserModelId().ok()?.to_string(),
@@ -242,6 +249,10 @@ pub fn refresh(notify: HWND) {
 /// Komutu yalnızca o uygulamanın oturumuna gönderir, sonra gerçek durumu bildirir:
 /// düğme simgesi tıklayınca hemen değiştiği için komut tutmadıysa geri dönsün.
 pub fn send(app: String, cmd: Cmd, notify: HWND) {
+    // Beğenmenin SMTC karşılığı yok: ada yapar.
+    if cmd == Cmd::Like {
+        return;
+    }
     let notify = notify.0 as isize;
     std::thread::spawn(move || {
         let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
@@ -268,6 +279,7 @@ pub fn send(app: String, cmd: Cmd, notify: HWND) {
                     };
                     s.TryChangeAutoRepeatModeAsync(next).and_then(|op| op.get())
                 }
+                Cmd::Like => Ok(false),
             };
             match r {
                 Ok(true) => {}
@@ -333,6 +345,19 @@ mod tests {
         assert!(a.shuffle && !a.smart && b.shuffle && b.smart && !c.shuffle && !c.smart);
         // Yalnızca Spotify oturumları adanın durumunu alır.
         assert!(is_spotify("Spotify.exe") && is_spotify("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") && !is_spotify("chrome.exe"));
+    }
+
+    #[test]
+    fn begeni_adadan_gelir() {
+        let liked = |v: serde_json::Value| {
+            set_island(&v);
+            ISLAND.lock().unwrap().as_ref().and_then(|(_, x)| x.liked)
+        };
+        assert_eq!(liked(serde_json::json!({"app": "Spotify.exe", "liked": true})), Some(true));
+        assert_eq!(liked(serde_json::json!({"app": "Spotify.exe", "liked": false})), Some(false));
+        // Bilinmiyor (bölüm, izin yok): kalp gösterilmez.
+        assert_eq!(liked(serde_json::json!({"app": "Spotify.exe", "liked": null})), None);
+        assert_eq!(liked(serde_json::json!({"app": "chrome.exe", "liked": true})), None);
     }
 
     #[test]

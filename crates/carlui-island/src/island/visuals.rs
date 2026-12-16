@@ -2,6 +2,7 @@
 //! kapak resmi, ekolayzer ve ilerleme çubuğu.
 
 use super::*;
+use crate::meter::BANDS;
 
 impl Island {
     pub(super) fn rrect(&self, w: f32, h: f32, r: f32, brush: &CompositionBrush) -> Result<(ShapeVisual, CompositionRoundedRectangleGeometry)> {
@@ -189,19 +190,35 @@ impl Island {
         c.cast()
     }
 
-    /// Çalarken sese göre (bas, orta, tiz) zıplayan üç küçük çubuk (bkz. `beat.rs`).
-    pub(super) fn equalizer(&self, kids: &VisualCollection, x: f32, y: f32, playing: bool) -> Result<()> {
+    /// Ekolayzırın (çubuk genişliği, aralık, yükseklik) ölçüleri.
+    fn eq_dims(&self) -> (f32, f32, f32) {
         let s = self.s;
-        let (bw, gap, mh) = ((3.0 * s).round(), (2.5 * s).round(), (13.0 * s).round());
-        let brush = self.accent_brush()?;
-        for i in 0..3 {
+        ((2.0 * s).round().max(2.0), (1.5 * s).round().max(1.0), (13.0 * s).round())
+    }
+
+    /// Ekolayzırın kapladığı genişlik.
+    pub(super) fn eq_width(&self) -> f32 {
+        let (bw, gap, _) = self.eq_dims();
+        BANDS as f32 * bw + (BANDS - 1) as f32 * gap
+    }
+
+    /// Çalarken sese göre zıplayan yedi ince kapsül (soldan sağa bastan tize,
+    /// bkz. `beat.rs`). Ortadan yukarı ve aşağı açılır; renk kapağın tonunda,
+    /// bastan tize koyudan açığa kayar. Sessizken nokta kadar kalır.
+    pub(super) fn equalizer(&self, kids: &VisualCollection, x: f32, y: f32, playing: bool) -> Result<()> {
+        let (bw, gap, mh) = self.eq_dims();
+        let (c0, c1) = self.accent_colors();
+        let mix = |a: u8, b: u8, t: f32| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        for i in 0..BANDS {
+            let t = i as f32 / (BANDS - 1) as f32;
+            let brush = self.solid(Rgba(mix(c0.0, c1.0, t), mix(c0.1, c1.1, t), mix(c0.2, c1.2, t), 255))?;
             let (bar, _) = self.rrect(bw, mh, bw / 2.0, &brush)?;
             bar.SetOffset(v3(x + i as f32 * (bw + gap), y))?;
-            bar.SetCenterPoint(Vector3 { X: bw / 2.0, Y: mh, Z: 0.0 })?;
+            bar.SetCenterPoint(Vector3 { X: bw / 2.0, Y: mh / 2.0, Z: 0.0 })?;
             if playing {
                 self.eq_bounce(i, &bar)?;
             } else {
-                bar.SetScale(Vector3 { X: 1.0, Y: 0.3, Z: 1.0 })?;
+                bar.SetScale(Vector3 { X: 1.0, Y: self.eq_rest(), Z: 1.0 })?;
             }
             kids.InsertAtTop(&bar)?;
             self.eq_bars.borrow_mut().push((i, bar));
@@ -211,7 +228,7 @@ impl Island {
 
     /// Ekolayzır çubuğunu sese bağlar (bkz. `beat.rs`).
     fn eq_bounce(&self, i: usize, bar: &ShapeVisual) -> Result<()> {
-        let e = format!("Vector3(1, {}, 1)", beat::bar_expr(i, 0.25));
+        let e = format!("Vector3(1, {}, 1)", beat::bar_expr(i, self.eq_rest()));
         let a = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
         a.SetReferenceParameter(h!("c"), &self.eq_fx)?;
         bar.StartAnimation(h!("Scale"), &a)
@@ -223,9 +240,15 @@ impl Island {
             let _ = if playing {
                 self.eq_bounce(*i, bar)
             } else {
-                bar.StopAnimation(h!("Scale")).and_then(|_| self.motion.animate(bar, h!("Scale.Y"), 0.3, 0.8, 60, 0))
+                bar.StopAnimation(h!("Scale")).and_then(|_| self.motion.animate(bar, h!("Scale.Y"), self.eq_rest(), 0.8, 60, 0))
             };
         }
+    }
+
+    /// Sessizdeki boy oranı: kapsül yuvarlak bir noktaya iner.
+    fn eq_rest(&self) -> f32 {
+        let (bw, _, mh) = self.eq_dims();
+        (bw / mh).clamp(0.1, 0.4)
     }
 
     pub(super) fn bar(&self, kids: &VisualCollection, x0: f32, y: f32, w: f32, value: f32, knob: bool) -> Result<Bar> {

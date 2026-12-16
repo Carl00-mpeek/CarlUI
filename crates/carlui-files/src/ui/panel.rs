@@ -247,7 +247,7 @@ impl Panel {
 
     fn refilter_with(&mut self, hidden: bool) {
         let f = crate::search::Query::new(&self.filter);
-        let mut v: Vec<usize> = (0..self.all.len()).filter(|&i| (hidden || !self.all[i].hidden) && (f.is_empty() || f.hit(&self.all[i].name))).collect();
+        let mut v: Vec<usize> = (0..self.all.len()).filter(|&i| (hidden || !self.all[i].hidden) && !crate::ui::pick_hides(&self.all[i]) && (f.is_empty() || f.hit(&self.all[i].name))).collect();
         let all = &self.all;
         let (col, desc) = self.sort;
         let drives = matches!(self.loc, Loc::Drives);

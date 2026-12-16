@@ -15,7 +15,7 @@ pub mod device;
 pub mod soloist;
 mod store;
 
-pub use api::{control, loading, now_playing, pause, player_json, play_list, play_track, playlists, playlists_cached, playlists_error, prefetch, resume, set_volume, Control, NowPlaying, Playlist, Repeat, Track};
+pub use api::{control, likeable, liked, loading, now_playing, pause, player_json, play_list, play_track, playlists, playlists_cached, playlists_error, prefetch, resume, set_liked, set_volume, Control, NowPlaying, Playlist, Repeat, Track};
 pub use auth::{connect, valid_client_id, REDIRECT};
 pub use device::Target;
 
@@ -43,6 +43,8 @@ pub enum Error {
     NotPaired,
     /// Duraklatılacak, çalan bir şey yok.
     NothingPlaying,
+    /// Bağlantı bu işin iznini içermiyor (eski bağlantı): yeniden bağlanmalı.
+    Scope,
 }
 
 impl Error {
@@ -57,6 +59,11 @@ impl Error {
             Error::NotPaired if !soloist::lan_allowed() => t!(
                 "Telefon \"CarlUI\"yi göremiyor: güvenlik duvarı engelliyor. Ayarlar › Arama › Spotify › Kurulum › Yerel ağ izni'nde \"İzin ver\"e bas.",
                 "Your phone can't see \"CarlUI\": the firewall blocks it. Press \"Allow\" under Settings › Search › Spotify › Setup › Network access."
+            )
+            .into(),
+            Error::Scope => t!(
+                "Bu iş için Spotify izni yok. Ayarlar → Arama'dan Spotify'ı yeniden bağla.",
+                "Spotify hasn't granted permission for this. Reconnect Spotify in Settings → Search."
             )
             .into(),
             Error::NothingPlaying => t!("Spotify'da çalan bir şey yok.", "Nothing is playing on Spotify.").into(),

@@ -1,19 +1,26 @@
-//! Bu modül "ekolayzırın üç çubuğu sesin neresine bakacak?" sorununu çözüyor:
-//! gelen örnekler iki tek kutuplu alçak geçiren süzgeçle bas, orta ve tiz
-//! bantlarına ayrılır; her bandın enerjisi hızlı yükselen, yavaş sönen bir
-//! zarfa dönüşür. Ses yüksekliği her bilgisayarda farklı olduğundan her bant
-//! kendi yakın geçmişteki tepesine göre ölçeklenir (otomatik kazanç); böylece
-//! kısık sesle de çubuklar aynı boyda oynar. Eşikler de sabit değil, o tepeye
-//! oranlıdır: kısık müziğin zayıf orta ve tiz bantları eşiğin altında kalmaz.
+//! Bu modül "ekolayzırın yedi çubuğu sesin neresine bakacak?" sorununu çözüyor:
+//! gelen örnekler logaritmik aralıklı yedi bant geçiren süzgeçle (biquad) bas,
+//! alt orta, orta, üst orta ve tiz bölgelere ayrılır; böylece kick, vokal ve
+//! hi-hat ayrı çubuklarda görünür. Her bandın enerjisi anında yükselen, bant
+//! frekansına göre sönen bir zarfa dönüşür: bas biraz uzun kalır (vuruş
+//! okunur), tiz hızlı söner (hi-hat'ler kesik kesik görünür).
+//! Ses yüksekliği her bilgisayarda farklı olduğundan her bant kendi yakın
+//! geçmişteki tepesine göre ölçeklenir (otomatik kazanç); böylece kısık sesle
+//! de çubuklar aynı boyda oynar. Eşikler de sabit değil, o tepeye oranlıdır.
 //! Yalnızca duyulmayacak kadar kısık ses (gürültü) büyütülmez.
 
-use std::f32::consts::TAU;
+use std::f64::consts::TAU;
 
-/// Bas/orta ve orta/tiz sınırları (Hz).
-const LOW_HZ: f32 = 220.0;
-const HIGH_HZ: f32 = 2400.0;
-/// Zarfın sönme ve tepenin unutulma süreleri (sn).
-const RELEASE_S: f32 = 0.14;
+/// Bant sayısı.
+pub const N: usize = 7;
+/// Bant merkezleri (Hz): kick, bas, alt orta, vokal, üst orta, zil, hava.
+const CENTERS: [f32; N] = [60.0, 150.0, 400.0, 1000.0, 2500.0, 6000.0, 12000.0];
+/// Bant genişliği (~1 oktav): komşu bantlar az örtüşür.
+const Q: f64 = 1.4;
+/// Zarfın sönme süresi (sn): ilk bantta (bas) uzun, sonda (tiz) kısa.
+const RELEASE_LO_S: f32 = 0.12;
+const RELEASE_HI_S: f32 = 0.05;
+/// Tepenin unutulma süresi (sn).
 const PEAK_S: f32 = 4.0;
 /// Bandın tepesinin bu oranından kısığı sessiz sayılır.
 const GATE: f32 = 0.03;
@@ -31,62 +38,88 @@ const DROP_END: f32 = 0.8;
 /// En güçlü bant tepesinin, diğer bantlara alt sınır olan payı.
 const SHARED: f32 = 0.15;
 
+/// Sabit tepe kazançlı bant geçiren biquad (RBJ), transpoze doğrudan biçim II.
+#[derive(Clone, Copy)]
+struct Biquad {
+    b0: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl Biquad {
+    fn band(hz: f32, rate: u32) -> Self {
+        let rate = rate.max(1) as f64;
+        // Nyquist'e çok yakın merkez kararsızlaşır: örnekleme düşükse içeri çekilir.
+        let w0 = TAU * (hz as f64).min(rate * 0.45) / rate;
+        let alpha = w0.sin() / (2.0 * Q);
+        let a0 = 1.0 + alpha;
+        Self { b0: (alpha / a0) as f32, a1: (-2.0 * w0.cos() / a0) as f32, a2: ((1.0 - alpha) / a0) as f32, z1: 0.0, z2: 0.0 }
+    }
+
+    #[inline]
+    fn run(&mut self, x: f32) -> f32 {
+        // b1 = 0, b2 = -b0.
+        let y = self.b0 * x + self.z1;
+        self.z1 = -self.a1 * y + self.z2;
+        self.z2 = -self.b0 * x - self.a2 * y;
+        y
+    }
+}
+
 pub struct Bands {
-    a_lo: f32,
-    a_hi: f32,
-    lp_lo: f32,
-    lp_hi: f32,
-    sum: [f32; 3],
+    filters: [Biquad; N],
+    release: [f32; N],
+    sum: [f32; N],
     n: u32,
-    env: [f32; 3],
-    peak: [f32; 3],
+    env: [f32; N],
+    peak: [f32; N],
     /// Genel seviyenin ne kadardır tepenin çok altında olduğu (sn).
     low: f32,
 }
 
-fn coef(hz: f32, rate: u32) -> f32 {
-    1.0 - (-TAU * hz / rate.max(1) as f32).exp()
-}
-
 impl Bands {
     pub fn new(rate: u32) -> Self {
-        Self { a_lo: coef(LOW_HZ, rate), a_hi: coef(HIGH_HZ, rate), lp_lo: 0.0, lp_hi: 0.0, sum: [0.0; 3], n: 0, env: [0.0; 3], peak: [FLOOR; 3], low: 0.0 }
+        let release = std::array::from_fn(|i| {
+            let t = i as f32 / (N - 1) as f32;
+            RELEASE_LO_S + (RELEASE_HI_S - RELEASE_LO_S) * t
+        });
+        Self { filters: CENTERS.map(|hz| Biquad::band(hz, rate)), release, sum: [0.0; N], n: 0, env: [0.0; N], peak: [FLOOR; N], low: 0.0 }
     }
 
     /// Tek (mono) örnek ekler.
     pub fn push(&mut self, x: f32) {
-        self.lp_lo += self.a_lo * (x - self.lp_lo);
-        self.lp_hi += self.a_hi * (x - self.lp_hi);
-        let v = [self.lp_lo, self.lp_hi - self.lp_lo, x - self.lp_hi];
-        for (s, v) in self.sum.iter_mut().zip(v) {
+        for (f, s) in self.filters.iter_mut().zip(self.sum.iter_mut()) {
+            let v = f.run(x);
             *s += v * v;
         }
         self.n += 1;
     }
 
     /// Son çağrıdan beri gelen örneklerin bant seviyeleri (0..1). `dt`: geçen süre (sn).
-    pub fn take(&mut self, dt: f32) -> [f32; 3] {
-        let release = (-dt / RELEASE_S).exp();
+    pub fn take(&mut self, dt: f32) -> [f32; N] {
         let forget = (-dt / if self.low > DROP_S { DROP_PEAK_S } else { PEAK_S }).exp();
-        for i in 0..3 {
+        for i in 0..N {
             let rms = if self.n == 0 { 0.0 } else { (self.sum[i] / self.n as f32).sqrt() };
             let e = &mut self.env[i];
-            *e = if rms > *e { *e + (rms - *e) * 0.7 } else { (*e * release).max(rms) };
+            // Anında yükselir (vuruş kaçmaz), banda göre söner.
+            *e = if rms > *e { rms } else { (*e * (-dt / self.release[i]).exp()).max(rms) };
             self.peak[i] = (self.peak[i] * forget).max(*e).max(FLOOR);
         }
         // Bir bandın sızıntısı tek başına "tam" sayılmasın: en güçlü bandın
         // tepesinin bir kısmı herkes için alt sınırdır.
-        let max = |v: &[f32; 3]| v.iter().fold(0.0f32, |a, &b| a.max(b));
+        let max = |v: &[f32; N]| v.iter().fold(0.0f32, |a, &b| a.max(b));
         let top = max(&self.peak);
         let until = if self.low > DROP_S { DROP_END } else { DROP };
         self.low = if max(&self.env) < top * until { self.low + dt } else { 0.0 };
-        let mut out = [0.0; 3];
-        for i in 0..3 {
+        let mut out = [0.0; N];
+        for i in 0..N {
             let v = ((self.env[i] / self.peak[i].max(top * SHARED) - GATE) / (1.0 - GATE)).clamp(0.0, 1.0);
             // Kare: yüksek kısımlar ayrışsın, çubuklar hep tepede durmasın.
             out[i] = v * v;
         }
-        self.sum = [0.0; 3];
+        self.sum = [0.0; N];
         self.n = 0;
         out
     }

@@ -32,6 +32,8 @@ use windows::{
 
 /// Spotify'ın akıllı karıştırma (mix) yeşili.
 const SPOTIFY_GREEN: carlui_core::theme::Rgba = carlui_core::theme::Rgba(30, 215, 96, 255);
+/// Beğenilen şarkının kalbi (adadakiyle aynı).
+const LIKE_RED: carlui_core::theme::Rgba = carlui_core::theme::Rgba(255, 56, 86, 255);
 
 pub const TIMER_THUMBS: usize = 21;
 pub const TIMER_HIDE: usize = 22;
@@ -73,6 +75,9 @@ struct Button {
     icon: SpriteVisual,
     /// Karıştır / döngü: açıkken simgenin altındaki nokta ve rengi.
     dot: Option<(ShapeVisual, CompositionColorBrush)>,
+    /// Beğen (kalp): içini dolduran kırmızı kalp ve en son çizilen durum
+    /// (aynı durum yeniden gelince süren animasyon kesilmesin diye).
+    fill: Option<(SpriteVisual, Option<bool>)>,
 }
 
 struct Card {
@@ -114,8 +119,38 @@ pub struct Popup {
     play_glyphs: Vec<Glyph>,
     /// [karıştır, karıştır (mix, yeşil), döngü, tek şarkı döngüsü]
     extra_glyphs: Vec<Glyph>,
+    /// [boş kalp, kırmızı kalp çizgisi, kırmızı dolu kalp]
+    like_glyphs: Vec<Glyph>,
     /// Dock'un kenarı: yüzey ikonun üstüne mi yanına mı açılır.
     pub side: DockPosition,
+}
+
+/// Beğenince: kırmızının kalbi doldurma süresi, sonra kalbin büyüyüp dönmesi (ms).
+const LIKE_FILL_MS: i64 = 260;
+const LIKE_BEAT_MS: i64 = 320;
+
+/// Beğeni animasyonunun ölçek kareleri (0–1 arası an, ölçek): dolgu ortadan
+/// `LIKE_FILL_MS`'de dolar, sonra kalp büyüyüp eski boyuna döner. Dolgu da
+/// büyüme için aynı izi kullanır: aynı özellikteki ikinci bir animasyon
+/// ilkini keserdi.
+fn like_frames() -> [(f32, f32); 3] {
+    let total = (LIKE_FILL_MS + LIKE_BEAT_MS) as f32;
+    let fill = LIKE_FILL_MS as f32 / total;
+    let peak = (LIKE_FILL_MS as f32 + 0.45 * LIKE_BEAT_MS as f32) / total;
+    [(fill, 1.0), (peak, 1.3), (1.0, 1.0)]
+}
+
+/// Beğenince: dolgu 0'dan dolar; çizgi dolunca dolguyla birlikte "atar".
+fn like_beat(motion: &Motion, fill: &SpriteVisual, icon: &SpriteVisual, center: (f32, f32)) -> Result<()> {
+    let frames = like_frames();
+    let ms = LIKE_FILL_MS + LIKE_BEAT_MS;
+    fill.SetScale(Vector3 { X: 0.0, Y: 0.0, Z: 1.0 })?;
+    motion.scale_keys(fill, &frames, ms, 0)?;
+    let off = icon.Offset()?;
+    icon.SetCenterPoint(Vector3 { X: center.0 - off.X, Y: center.1 - off.Y, Z: 0.0 })?;
+    icon.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
+    // Çizgi dolma süresince 1'de kalır (ilk kare), sonra atar.
+    motion.scale_keys(icon, &[(frames[0].0, 1.0), frames[1], frames[2]], ms, 0)
 }
 
 fn contains(r: &RECT, x: i32, y: i32) -> bool {
@@ -151,6 +186,7 @@ impl Popup {
             media_card: None,
             play_glyphs: Vec::new(),
             extra_glyphs: Vec::new(),
+            like_glyphs: Vec::new(),
             side: DockPosition::Bottom,
         })
     }
@@ -285,7 +321,13 @@ impl Popup {
         let close_px = (18.0 * s).round();
         // Karıştır / döngü de varsa beş düğme karta sığsın diye daralır.
         let extras = media.as_ref().is_some_and(|m| m.extras.is_some());
-        let (btn_w, btn_h, btn_gap) = if extras { ((38.0 * s).round(), (30.0 * s).round(), (2.0 * s).round()) } else { ((48.0 * s).round(), (30.0 * s).round(), (4.0 * s).round()) };
+        // Spotify şarkısıysa en sağda beğen (kalp): altı düğme.
+        let like = media.as_ref().and_then(|m| m.extras).is_some_and(|x| x.liked.is_some());
+        let (btn_w, btn_h, btn_gap) = match (extras, like) {
+            (true, true) => ((32.0 * s).round(), (30.0 * s).round(), (2.0 * s).round()),
+            (true, false) => ((38.0 * s).round(), (30.0 * s).round(), (2.0 * s).round()),
+            _ => ((48.0 * s).round(), (30.0 * s).round(), (4.0 * s).round()),
+        };
         let w = n as f32 * card_w + (n - 1) as f32 * gap + pad * 2.0;
         let row = if media.is_some() { 4.0 * s + btn_h } else { 0.0 };
         let card_h = inner + title_h + 4.0 * s + thumb_h + row + inner;
@@ -299,6 +341,11 @@ impl Popup {
             self.play_glyphs = vec![self.glyph(gfx, '\u{E768}', 15.0)?, self.glyph(gfx, '\u{E769}', 15.0)?];
             self.extra_glyphs = if extras {
                 vec![self.glyph(gfx, '\u{E8B1}', 13.0)?, self.tinted(gfx, '\u{E8B1}', 13.0, SPOTIFY_GREEN)?, self.glyph(gfx, '\u{E8EE}', 13.0)?, self.glyph(gfx, '\u{E8ED}', 13.0)?]
+            } else {
+                Vec::new()
+            };
+            self.like_glyphs = if like {
+                vec![self.glyph(gfx, '\u{EB51}', 13.0)?, self.tinted(gfx, '\u{EB51}', 13.0, LIKE_RED)?, self.tinted(gfx, '\u{EB52}', 13.0, LIKE_RED)?]
             } else {
                 Vec::new()
             };
@@ -354,6 +401,9 @@ impl Popup {
                     row.insert(0, (Cmd::Shuffle, None));
                     row.push((Cmd::Repeat, None));
                 }
+                if like {
+                    row.push((Cmd::Like, None));
+                }
                 let k_n = row.len() as f32;
                 let left = x0 + ((card_w - btn_w * k_n - btn_gap * (k_n - 1.0)) / 2.0).round();
                 for (k, (cmd, glyph)) in row.into_iter().enumerate() {
@@ -367,6 +417,19 @@ impl Popup {
                     }
                     // Simge merkezden "pop" yapabilsin (bkz. `pop`).
                     icon.SetCenterPoint(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
+                    // Kalbin dolgusu çizginin altında; ortasından büyüyüp küçülür.
+                    let fill = match (cmd, self.like_glyphs.get(2)) {
+                        (Cmd::Like, Some(g)) => {
+                            let f = self.comp.CreateSpriteVisual()?;
+                            g.put(&f, center)?;
+                            let off = f.Offset()?;
+                            f.SetCenterPoint(Vector3 { X: center.0 - off.X, Y: center.1 - off.Y, Z: 0.0 })?;
+                            f.SetScale(Vector3 { X: 0.0, Y: 0.0, Z: 1.0 })?;
+                            content.InsertAtTop(&f)?;
+                            Some((f, None))
+                        }
+                        _ => None,
+                    };
                     content.InsertAtTop(&icon)?;
                     let dot = if matches!(cmd, Cmd::Shuffle | Cmd::Repeat) {
                         let d = (4.0 * s).round();
@@ -377,7 +440,7 @@ impl Popup {
                     } else {
                         None
                     };
-                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon, dot });
+                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon, dot, fill });
                 }
             }
             self.cards.push(Card {
@@ -420,10 +483,12 @@ impl Popup {
                 Cmd::PlayPause => true,
                 Cmd::Shuffle => x.can_shuffle,
                 Cmd::Repeat => x.can_repeat,
+                Cmd::Like => x.liked.is_some(),
             };
             let active = match b.cmd {
                 Cmd::Shuffle => x.shuffle || x.smart,
                 Cmd::Repeat => x.repeat != 0,
+                Cmd::Like => x.liked == Some(true),
                 _ => true,
             };
             let smart = b.cmd == Cmd::Shuffle && x.smart && b.on;
@@ -437,10 +502,20 @@ impl Popup {
                 Cmd::PlayPause => self.play_glyphs.get(m.playing as usize),
                 Cmd::Shuffle => self.extra_glyphs.get(smart as usize),
                 Cmd::Repeat => self.extra_glyphs.get(if x.repeat == 2 { 3 } else { 2 }),
+                Cmd::Like => self.like_glyphs.get(active as usize),
                 _ => None,
             };
             if let Some(g) = glyph {
                 let _ = g.put(&b.icon, b.center);
+            }
+            // Dolgu yalnızca durum gerçekten değişince ayarlanır: tıklamayla
+            // başlayan dolma animasyonu, adadan gelen aynı durumla kesilmesin.
+            if let Some((fill, shown)) = &mut b.fill {
+                if *shown != x.liked {
+                    let k = if x.liked == Some(true) { 1.0 } else { 0.0 };
+                    let _ = fill.SetScale(Vector3 { X: k, Y: k, Z: 1.0 });
+                    *shown = x.liked;
+                }
             }
             if let Some((dot, brush)) = &b.dot {
                 let c = if smart { SPOTIFY_GREEN } else { carlui_core::theme::Rgba(255, 255, 255, 0xF0) };
@@ -462,6 +537,26 @@ impl Popup {
         }
     }
 
+    /// Beğen (kalp): komutun sonucunu beklemeden döner. Beğenince kırmızı
+    /// dolgu kalbin ortasından büyüyerek içini doldurur, dolunca kalp bir an
+    /// büyüyüp eski boyutuna döner; beğeni kalkınca dolgu ortaya küçülür.
+    /// Kalp yoksa `false`.
+    pub fn toggle_like(&mut self) -> bool {
+        let Some(x) = self.media.as_mut().and_then(|m| m.extras.as_mut()) else { return false };
+        let Some(on) = x.liked else { return false };
+        let want = Some(!on);
+        x.liked = want;
+        let Some(b) = self.cards.iter_mut().flat_map(|c| &mut c.buttons).find(|b| b.cmd == Cmd::Like) else { return false };
+        let Some((fill, shown)) = &mut b.fill else { return false };
+        *shown = want;
+        let r = if on { self.motion.scale_keys(fill, &[(1.0, 0.0)], 200, 0) } else { like_beat(&self.motion, fill, &b.icon, b.center) };
+        if let Err(e) = r {
+            carlui_core::warn!("kalp animasyonu başlatılamadı: {e}");
+        }
+        self.paint_media();
+        true
+    }
+
     /// Açık önizlemenin karıştır/döngü durumu adadan mı geldi (Spotify).
     pub fn extras_from_island(&self) -> bool {
         self.media.as_ref().and_then(|m| m.extras).is_some_and(|x| x.island)
@@ -481,7 +576,8 @@ impl Popup {
         let titles: Vec<&str> = self.cards.iter().map(|c| c.title.as_str()).collect();
         let card = media.as_ref().and_then(|m| media::pick(&titles, m));
         // Karıştır / döngü düğmeleri gelip gidiyorsa sıra yeniden dizilmeli.
-        let extras = |m: &Option<Session>| m.as_ref().is_some_and(|m| m.extras.is_some());
+        // Kalp gelip gidiyorsa da (Spotify şarkısı ↔ bölüm/izin yok).
+        let extras = |m: &Option<Session>| m.as_ref().map(|m| (m.extras.is_some(), m.extras.is_some_and(|x| x.liked.is_some())));
         if card != self.media_card || (card.is_some() && extras(&media) != extras(&self.media)) {
             return false;
         }

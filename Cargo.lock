@@ -336,6 +336,7 @@ dependencies = [
  "carlui-clip",
  "carlui-core",
  "carlui-ui",
+ "flate2",
  "serde",
  "serde_json",
  "windows",
@@ -528,6 +529,7 @@ version = "1.6.7"
 dependencies = [
  "carlui-core",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

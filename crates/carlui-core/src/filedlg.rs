@@ -61,6 +61,100 @@ fn name_edit(dlg: HWND) -> Option<HWND> {
     find(host, &|c| class_name(c) == "Edit")
 }
 
+/// Kutunun ne istediği.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Kind {
+    /// Bir ya da birkaç dosya aç.
+    #[default]
+    Open,
+    /// Dosya adı ve yer seç (Farklı kaydet).
+    Save,
+    /// Klasör seç.
+    Folder,
+}
+
+/// Kutudan dışarıdan okunabilenler.
+#[derive(Clone, Debug, Default)]
+pub struct Info {
+    pub kind: Kind,
+    /// Dosya türü süzgeci, küçük harfli uzantılar ("png"); boş = hepsi.
+    pub exts: Vec<String>,
+    /// Süzgecin kutuda görünen adı ("Resimler (*.png;*.jpg)").
+    pub filter: String,
+    /// Kutunun o an gösterdiği klasör.
+    pub dir: Option<std::path::PathBuf>,
+}
+
+/// Başka süreçteki pencerenin yazısı (sistem taşır; askıdaysa boş).
+fn text_of(h: HWND) -> String {
+    unsafe {
+        let mut n = 0usize;
+        if SendMessageTimeoutW(h, WM_GETTEXTLENGTH, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, Some(&mut n as *mut usize)).0 == 0 || n == 0 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; n + 1];
+        let mut got = 0usize;
+        let _ = SendMessageTimeoutW(h, WM_GETTEXT, WPARAM(buf.len()), LPARAM(buf.as_mut_ptr() as isize), SMTO_ABORTIFHUNG, 500, Some(&mut got as *mut usize));
+        String::from_utf16_lossy(&buf[..got.min(n)])
+    }
+}
+
+/// "Resimler (*.png;*.JPG)" → ["png", "jpg"]; "*" ya da "*.*" varsa boş (hepsi).
+pub fn parse_exts(filter: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = filter;
+    while let Some(i) = rest.find('*') {
+        let tail = &rest[i + 1..];
+        let Some(ext) = tail.strip_prefix('.') else {
+            // Tek başına "*": her dosya.
+            return Vec::new();
+        };
+        let e: String = ext.chars().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+' | '~')).collect();
+        if e.is_empty() || ext.starts_with('*') {
+            return Vec::new();
+        }
+        let e = e.to_lowercase();
+        if !out.contains(&e) {
+            out.push(e);
+        }
+        rest = tail;
+    }
+    out
+}
+
+/// Kutunun türünü, süzgecini ve bulunduğu klasörü okur.
+pub fn info(dlg: HWND) -> Info {
+    let visible = |c: HWND| unsafe { IsWindowVisible(c).as_bool() };
+    let ty = find(dlg, &|c| unsafe { GetDlgCtrlID(c) == 0x470 } && class_name(c) == "ComboBox" && visible(c));
+    let filter = ty.map(text_of).unwrap_or_default();
+    let ok = ok_button(dlg).map(text_of).unwrap_or_default().replace('&', "").to_lowercase();
+    let title = text_of(dlg).to_lowercase();
+    let has = |s: &str, words: &[&str]| words.iter().any(|w| s.contains(w));
+    const FOLDER: &[&str] = &["folder", "klasör", "ordner", "dossier", "carpeta", "cartella", "pasta", "папк"];
+    const SAVE: &[&str] = &["save", "kaydet", "speichern", "enregistrer", "guardar", "salva", "сохран", "opslaan"];
+    // Klasör seçicide dosya türü kutusu yoktur; düğme ya da başlık "klasör" der.
+    let kind = if ty.is_none() && (has(&ok, FOLDER) || has(&title, FOLDER)) {
+        Kind::Folder
+    } else if find(dlg, &|c| unsafe { GetDlgCtrlID(c) == NAME_ID }).is_none() || has(&ok, SAVE) {
+        Kind::Save
+    } else {
+        Kind::Open
+    };
+    // Adres çubuğu: "Adres: C:\Users\..." (önek dile göre değişir).
+    let dir = find(dlg, &|c| class_name(c) == "ToolbarWindow32" && text_of(c).contains(":\\")).map(text_of).and_then(|t| {
+        let i = t.find(":\\")?;
+        let start = t[..i].rfind(|c: char| c.is_whitespace()).map_or(0, |j| j + 1);
+        let p = std::path::PathBuf::from(t[start..].trim());
+        p.is_dir().then_some(p)
+    });
+    Info { kind, exts: if kind == Kind::Folder { Vec::new() } else { parse_exts(&filter) }, filter, dir }
+}
+
+/// Dosya adı alanında şu an yazan (Kaydet'te uygulamanın önerdiği ad).
+pub fn name_text(dlg: HWND) -> String {
+    name_edit(dlg).map(text_of).unwrap_or_default()
+}
+
 /// Yolları kutuya yazar ve onaylar. Tek yol olduğu gibi yazılır (klasörse
 /// kutu oraya gider); birden çok dosya çoklu seçimin biçimiyle tırnaklanır.
 pub fn deliver(dlg: HWND, paths: &[String]) -> bool {
@@ -121,4 +215,18 @@ pub fn finish(dlg: HWND, delivered: bool) {
         }
     }
     reveal(dlg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_exts;
+
+    #[test]
+    fn filter_exts() {
+        assert_eq!(parse_exts("Resimler (*.png;*.JPG; *.jpeg)"), ["png", "jpg", "jpeg"]);
+        assert!(parse_exts("Tüm dosyalar (*.*)").is_empty());
+        assert!(parse_exts("All (*)").is_empty());
+        assert!(parse_exts("Metin belgeleri").is_empty());
+        assert_eq!(parse_exts("Word (*.docx) | *.doc"), ["docx", "doc"]);
+    }
 }

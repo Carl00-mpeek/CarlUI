@@ -502,15 +502,210 @@ fn options(mtime: u64) -> zip::write::SimpleFileOptions {
     o
 }
 
+/// Sıkıştırmaya değer mi? Uzantıya değil içeriğe bakılır: dosyanın birkaç
+/// yerinden alınan örnekler hızlıca sıkıştırılır. Belirgin küçülmüyorsa
+/// (jpg, mp4, 7z, zip… ya da rastgele veri) dosya zaten sıkışıktır;
+/// yeniden sıkıştırmak yalnız zaman alır, arşive olduğu gibi (Stored) konur.
+/// Adı ".7z" olup içi düz metin olan dosya yine küçültülür.
+fn worth_compressing(path: &Path, len: u64) -> bool {
+    // Testte eski davranışla karşılaştırmak için (her şey Deflate).
+    #[cfg(test)]
+    if std::env::var_os("CARLUI_ZIP_OLD").is_some() {
+        return true;
+    }
+    use std::io::Seek;
+    /// Örnek başına okunan; küçük dosyalar denenmeden sıkıştırılır.
+    const SAMPLE: u64 = 128 * 1024;
+    if len < 4096 {
+        return true;
+    }
+    let Ok(mut f) = std::fs::File::open(path) else { return true };
+    // Büyük dosyada baş, iki ara ve son bölgeden; küçükte bütünü.
+    let spots: Vec<u64> = if len <= SAMPLE * 4 { vec![0] } else { (0..4).map(|i| (len - SAMPLE) * i / 3).collect() };
+    let mut z = flate2::write::DeflateEncoder::new(std::io::sink(), flate2::Compression::fast());
+    let mut buf = vec![0u8; SAMPLE.min(len) as usize];
+    let mut read = 0u64;
+    for at in spots {
+        if f.seek(std::io::SeekFrom::Start(at)).is_err() {
+            return true;
+        }
+        let n = match f.read(&mut buf) {
+            Ok(n) => n,
+            Err(_) => return true,
+        };
+        read += n as u64;
+        if z.write_all(&buf[..n]).is_err() {
+            return true;
+        }
+    }
+    let _ = z.flush();
+    let out = z.total_out();
+    // %5'ten az kazanç: sıkıştırmaya değmez.
+    read == 0 || (out as f64) < read as f64 * 0.95
+}
+
+/// Öğenin seçenekleri: sıkışmayan içerik saklanır, diğerleri Deflate.
+fn file_options(path: &Path, mtime: u64, len: u64) -> zip::write::SimpleFileOptions {
+    let o = options(mtime);
+    if worth_compressing(path, len) {
+        o
+    } else {
+        o.compression_method(zip::CompressionMethod::Stored)
+    }
+}
+
+/// Arşive girecek öğe (ağaç önce gezilir, sonra sırayla yazılır).
+enum Node {
+    Dir { path: PathBuf, name: String, mtime: u64 },
+    File { path: PathBuf, name: String, mtime: u64, len: u64 },
+}
+
+/// Bundan büyük dosyalar belleğe alınmadan, sırayla akıtılarak sıkıştırılır.
+const BIG: u64 = 32 << 20;
+/// Paralel sıkıştırılan bir öbekteki en çok ham veri (bellek sınırı).
+const BATCH: u64 = 256 << 20;
+
+/// Dosyayı tek başına, bellekteki küçük bir zip'e sıkıştırır (iş parçacığında).
+fn pack_one(path: &Path, name: &str, mtime: u64, len: u64, prog: &Progress, buf: &mut [u8]) -> Result<Vec<u8>, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::with_capacity(len as usize / 2 + 256)));
+    w.start_file(name, file_options(path, mtime, len)).map_err(|e| e.to_string())?;
+    loop {
+        if prog.cancelled() {
+            return Err(t!("iptal edildi", "cancelled").into());
+        }
+        let n = f.read(buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        prog.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    Ok(w.finish().map_err(|e| e.to_string())?.into_inner())
+}
+
 /// Dosya ve klasörleri yazara ekler; arşiv içi adları `inner/ad` olur.
 /// Bağlantılara girilmez (döngü ve beklenmedik yerleri arşivleme olmasın).
+///
+/// Hız: küçük ve orta dosyalar öbekler hâlinde tüm çekirdeklerde aynı anda
+/// sıkıştırılır, sonra sırayla (yeniden sıkıştırmadan) arşive kopyalanır;
+/// büyük dosyalar akıtılır. Arşivdeki sıra ve içerik tek iş parçacığıyla
+/// yazılanla aynıdır.
 fn add_all<W: Write + std::io::Seek>(w: &mut zip::ZipWriter<W>, files: &[PathBuf], inner: &str, skip: &Path, prog: &Progress, rep: &mut Report) {
-    let mut stack: Vec<(PathBuf, String)> = files.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), if inner.is_empty() { n.to_string_lossy().into_owned() } else { format!("{inner}/{}", n.to_string_lossy()) }))).collect();
-    stack.reverse();
+    let items = walk(files, inner, skip, prog, rep);
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
+    // Testte karşılaştırma için iş parçacığı sayısı değiştirilebilir.
+    #[cfg(test)]
+    let workers = std::env::var("CARLUI_ZIP_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(workers);
     let mut buf = vec![0u8; 256 * 1024];
-    while let Some((p, name)) = stack.pop() {
+    let mut i = 0;
+    while i < items.len() {
         if prog.cancelled() {
             return;
+        }
+        if let Node::File { path, name, mtime, len } = &items[i] {
+            if *len >= BIG {
+                stream_one(w, path, name, *mtime, *len, prog, rep, &mut buf);
+                i += 1;
+                continue;
+            }
+        }
+        // Öbek: büyük dosyaya ya da bellek sınırına kadar ardışık öğeler.
+        let mut j = i;
+        let mut raw = 0u64;
+        while j < items.len() && raw < BATCH {
+            match &items[j] {
+                Node::File { len, .. } if *len >= BIG => break,
+                Node::File { len, .. } => raw += len,
+                Node::Dir { .. } => {}
+            }
+            j += 1;
+        }
+        let batch = &items[i..j];
+        let out: Vec<std::sync::Mutex<Option<Result<Vec<u8>, String>>>> = batch.iter().map(|_| std::sync::Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let files_in = batch.iter().filter(|it| matches!(it, Node::File { .. })).count();
+        std::thread::scope(|s| {
+            for _ in 0..workers.min(files_in.max(1)) {
+                s.spawn(|| {
+                    let mut buf = vec![0u8; 256 * 1024];
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(it) = batch.get(k) else { break };
+                        if let Node::File { path, name, mtime, len } = it {
+                            if prog.cancelled() {
+                                break;
+                            }
+                            prog.set_current(name);
+                            let r = pack_one(path, name, *mtime, *len, prog, &mut buf);
+                            *out[k].lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                        }
+                    }
+                });
+            }
+        });
+        for (it, res) in batch.iter().zip(out) {
+            match it {
+                Node::Dir { path, name, mtime } => {
+                    if let Err(e) = w.add_directory(format!("{name}/"), options(*mtime)) {
+                        rep.fail(path, e);
+                    }
+                }
+                Node::File { path, .. } => {
+                    let r = match res.into_inner().unwrap_or_else(|e| e.into_inner()) {
+                        Some(Ok(bytes)) => (|| -> Result<(), String> {
+                            let mut a = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+                            let f = a.by_index_raw(0).map_err(|e| e.to_string())?;
+                            w.raw_copy_file(f).map_err(|e| e.to_string())
+                        })(),
+                        Some(Err(e)) => Err(e),
+                        None => Err(t!("iptal edildi", "cancelled").into()),
+                    };
+                    match r {
+                        Ok(()) => rep.ok += 1,
+                        Err(e) => rep.fail(path, e),
+                    }
+                }
+            }
+        }
+        i = j;
+    }
+}
+
+/// Büyük dosyayı doğrudan arşive akıtır.
+#[allow(clippy::too_many_arguments)]
+fn stream_one<W: Write + std::io::Seek>(w: &mut zip::ZipWriter<W>, path: &Path, name: &str, mtime: u64, len: u64, prog: &Progress, rep: &mut Report, buf: &mut [u8]) {
+    prog.set_current(name);
+    let r = (|| -> Result<(), String> {
+        let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        w.start_file(name, file_options(path, mtime, len).large_file(len >= 0xFFFF_FFFF)).map_err(|e| e.to_string())?;
+        loop {
+            if prog.cancelled() {
+                return Err(t!("iptal edildi", "cancelled").into());
+            }
+            let n = f.read(buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            prog.done.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        Ok(())
+    })();
+    match r {
+        Ok(()) => rep.ok += 1,
+        Err(e) => rep.fail(path, e),
+    }
+}
+
+/// Eklenecek ağacı sırayla gezer (klasör, ardından içindekiler, ada göre).
+fn walk(files: &[PathBuf], inner: &str, skip: &Path, prog: &Progress, rep: &mut Report) -> Vec<Node> {
+    let mut items = Vec::new();
+    let mut stack: Vec<(PathBuf, String)> = files.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), if inner.is_empty() { n.to_string_lossy().into_owned() } else { format!("{inner}/{}", n.to_string_lossy()) }))).collect();
+    stack.reverse();
+    while let Some((p, name)) = stack.pop() {
+        if prog.cancelled() {
+            break;
         }
         // Arşiv kendi içine eklenmesin.
         if p == skip {
@@ -526,41 +721,18 @@ fn add_all<W: Write + std::io::Seek>(w: &mut zip::ZipWriter<W>, files: &[PathBuf
             continue;
         }
         if m.is_dir() {
-            if let Err(e) = w.add_directory(format!("{name}/"), options(mtime)) {
-                rep.fail(&p, e);
-                continue;
-            }
             if let Ok(rd) = std::fs::read_dir(&p) {
                 let mut kids: Vec<_> = rd.flatten().map(|e| (e.path(), format!("{name}/{}", e.file_name().to_string_lossy()))).collect();
                 kids.sort();
                 kids.reverse();
                 stack.extend(kids);
             }
+            items.push(Node::Dir { path: p, name, mtime });
             continue;
         }
-        prog.set_current(&name);
-        let r = (|| -> Result<(), String> {
-            let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
-            let big = m.len() >= 0xFFFF_FFFF;
-            w.start_file(name.as_str(), options(mtime).large_file(big)).map_err(|e| e.to_string())?;
-            loop {
-                if prog.cancelled() {
-                    return Err(t!("iptal edildi", "cancelled").into());
-                }
-                let n = f.read(&mut buf).map_err(|e| e.to_string())?;
-                if n == 0 {
-                    break;
-                }
-                w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-                prog.done.fetch_add(n as u64, Ordering::Relaxed);
-            }
-            Ok(())
-        })();
-        match r {
-            Ok(()) => rep.ok += 1,
-            Err(e) => rep.fail(&p, e),
-        }
+        items.push(Node::File { path: p, name, mtime, len: m.len() });
     }
+    items
 }
 
 /// Yeni zip oluşturur.
@@ -790,6 +962,66 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&one).unwrap(), "ığüşöç");
         let _ = std::fs::remove_dir_all(temp_for(&z));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Paralel öbekler, akıtılan büyük dosya ve saklanan (Stored) biçimler:
+    /// sıra korunur, içerik bire bir geri çıkar.
+    #[test]
+    fn zip_parallel_and_stored() {
+        let d = tmp("par");
+        let src = d.join("src");
+        for i in 0..40 {
+            let sub = src.join(format!("d{:02}", i % 5));
+            std::fs::create_dir_all(&sub).unwrap();
+            std::fs::write(sub.join(format!("f{i:02}.txt")), format!("satır {i}\n").repeat(500 + i)).unwrap();
+        }
+        // İçerik belirler, ad değil: rastgele "foto" saklanır, metin dolu ".7z" küçültülür.
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        let noise: Vec<u8> = (0..300_000)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect();
+        std::fs::write(src.join("foto.jpg"), &noise).unwrap();
+        std::fs::write(src.join("sahte.7z"), "düz metin satırı\n".repeat(20_000)).unwrap();
+        let big: Vec<u8> = (0..(BIG as usize + 4096)).map(|i| (i % 251) as u8).collect();
+        std::fs::write(src.join("büyük.bin"), &big).unwrap();
+        let z = d.join("a.zip");
+        let r = create_zip(&z, std::slice::from_ref(&src), &Progress::default());
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert_eq!(r.ok, 43);
+        let mut a = zip::ZipArchive::new(std::fs::File::open(&z).unwrap()).unwrap();
+        let names: Vec<String> = (0..a.len()).map(|i| a.by_index_raw(i).unwrap().name().unwrap().to_string()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted, "sıra tek iş parçacıklı yazımla aynı olmalı");
+        assert_eq!(a.by_name("src/foto.jpg").unwrap().compression(), zip::CompressionMethod::Stored);
+        assert_eq!(a.by_name("src/sahte.7z").unwrap().compression(), zip::CompressionMethod::Deflated);
+        assert_eq!(a.by_name("src/d00/f00.txt").unwrap().compression(), zip::CompressionMethod::Deflated);
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let r = zip_extract(&z, &[String::new()], "", &out, fsx::Clash::Skip, &Progress::default());
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert_eq!(std::fs::read(out.join("src/büyük.bin")).unwrap(), big);
+        assert_eq!(std::fs::read(out.join("src/foto.jpg")).unwrap(), noise);
+        assert_eq!(std::fs::read_to_string(out.join("src/d03/f13.txt")).unwrap(), "satır 13\n".repeat(513));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Elle ölçüm: `CARLUI_ZIP_BENCH=<klasör>` ve `CARLUI_ZIP_THREADS=1` ile karşılaştırın.
+    #[test]
+    #[ignore]
+    fn zip_bench() {
+        let Ok(src) = std::env::var("CARLUI_ZIP_BENCH") else { return };
+        let z = std::env::temp_dir().join(format!("carlui-bench-{}.zip", std::process::id()));
+        let t = std::time::Instant::now();
+        let r = create_zip(&z, &[PathBuf::from(src)], &Progress::default());
+        let size = std::fs::metadata(&z).map(|m| m.len()).unwrap_or(0);
+        println!("ZIPBENCH {} öğe, {:.2} sn, {:.1} MB", r.ok, t.elapsed().as_secs_f64(), size as f64 / 1e6);
+        let _ = std::fs::remove_file(&z);
     }
 
     /// Kötü niyetli adlar taşıyan zip: hiçbiri hedefin dışına ya da

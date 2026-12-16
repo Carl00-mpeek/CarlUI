@@ -55,6 +55,9 @@ pub struct Snap {
     art_key: String,
     /// Karıştır/döngü: yalnızca Spotify (masaüstü ya da Soloist) için.
     pub extras: Option<Extras>,
+    /// Spotify'da çalan şarkının adresi ("spotify:track:…"; Web API'den,
+    /// bilinmiyorsa boş). Beğen (+) düğmesi bunu kullanır.
+    pub uri: String,
 }
 
 /// Spotify'ın karıştırma ve döngü durumu.
@@ -69,6 +72,10 @@ pub struct Extras {
     /// Spotify'ın kendi ses düzeyi (0–100, Web API'den); bilinmiyorsa `None`
     /// ve çubuk Windows'taki uygulama sesine döner.
     pub volume: Option<u8>,
+    /// Şarkı Beğenilen Şarkılar'da mı (Web API'den). `None`: bilinmiyor ya
+    /// da beğenilemez (bölüm, yerel dosya, hesap bağlı değil, izin yok);
+    /// o zaman beğen (+) düğmesi gösterilmez.
+    pub liked: Option<bool>,
 }
 
 impl Extras {
@@ -77,8 +84,92 @@ impl Extras {
         if let Some(p) = n.volume {
             crate::volstore::save(SOLOIST_APP, p as f32 / 100.0);
         }
-        Extras { shuffle: n.shuffle || n.smart_shuffle, smart: n.smart_shuffle, repeat: n.repeat, can_shuffle: n.can_shuffle, can_repeat: n.can_repeat, volume: n.volume }
+        Extras {
+            shuffle: n.shuffle || n.smart_shuffle,
+            smart: n.smart_shuffle,
+            repeat: n.repeat,
+            can_shuffle: n.can_shuffle,
+            can_repeat: n.can_repeat,
+            volume: n.volume,
+            liked: liked_of(&n.uri),
+        }
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Son okunan beğeni durumu: (şarkı adresi, beğenildi mi, ne zaman).
+/// Şarkı başına bir kez, sonra en çok `LIKED_FOR`'da bir sorulur (Spotify'da
+/// elle beğenilirse de görünsün diye).
+static LIKED: Mutex<Option<(String, bool, Instant)>> = Mutex::new(None);
+const LIKED_FOR: Duration = Duration::from_secs(30);
+/// Bağlantı kitaplık iznini içermiyorsa (eski bağlantı) ne zaman anlaşıldı;
+/// o zamandan `SCOPE_RETRY` geçene kadar sorulmaz, düğme gizli kalır.
+static NO_SCOPE: Mutex<Option<Instant>> = Mutex::new(None);
+const SCOPE_RETRY: Duration = Duration::from_secs(120);
+
+/// Şarkının beğeni durumu (gerekirse Web API'den; engelleyici). Beğenilemez
+/// ya da bilinemezse `None`.
+fn liked_of(uri: &str) -> Option<bool> {
+    if !carlui_spotify::likeable(uri) || lock(&NO_SCOPE).is_some_and(|at| at.elapsed() < SCOPE_RETRY) {
+        return None;
+    }
+    let cached = lock(&LIKED).as_ref().filter(|(u, ..)| u == uri).map(|(_, l, at)| (*l, *at));
+    if let Some((l, at)) = cached {
+        if at.elapsed() < LIKED_FOR {
+            return Some(l);
+        }
+    }
+    match carlui_spotify::liked(uri) {
+        Ok(l) => {
+            *lock(&LIKED) = Some((uri.to_string(), l, Instant::now()));
+            *lock(&NO_SCOPE) = None;
+            Some(l)
+        }
+        Err(carlui_spotify::Error::Scope) => {
+            warn!("Spotify beğeni durumu okunamadı: bağlantıda kitaplık izni yok; Ayarlar'dan yeniden bağlanmalı");
+            *lock(&NO_SCOPE) = Some(Instant::now());
+            None
+        }
+        Err(e) => {
+            warn!("Spotify beğeni durumu okunamadı: {}", e.text());
+            // Hata sürekli yinelenmesin: eski değeri bir süre daha kullan.
+            let l = cached.map(|(l, _)| l)?;
+            *lock(&LIKED) = Some((uri.to_string(), l, Instant::now()));
+            Some(l)
+        }
+    }
+}
+
+/// Beğen (+) düğmesi: kart tıklama anında yeni durumu gösterir (iyimser),
+/// istek arkada gider. Kartta düğme yoksa `false`.
+pub fn toggle_like(m: &mut Snap) -> bool {
+    let Some(x) = m.extras.as_mut() else { return false };
+    let Some(on) = x.liked else { return false };
+    if !carlui_spotify::likeable(&m.uri) {
+        return false;
+    }
+    let want = !on;
+    x.liked = Some(want);
+    hold(*x);
+    let uri = m.uri.clone();
+    std::thread::spawn(move || {
+        match carlui_spotify::set_liked(&uri, want) {
+            Ok(()) => *lock(&LIKED) = Some((uri, want, Instant::now())),
+            Err(e) => {
+                warn!("Spotify beğenisi değiştirilemedi: {}", e.text());
+                if e == carlui_spotify::Error::Scope {
+                    *lock(&NO_SCOPE) = Some(Instant::now());
+                }
+                // Gerçek durum yeniden okunsun; iyimser gösterim süresi dolunca geri döner.
+                *lock(&LIKED) = None;
+            }
+        }
+        settle();
+    });
+    true
 }
 
 /// Spotify'ın ses düzeyini (0–100) ayarlar; bitince kart yeniden okunur.
@@ -154,7 +245,7 @@ pub fn is_spotify(app: &str) -> bool {
 /// Masaüstü Spotify için Web API'den okunan son durum (başlıkla birlikte).
 /// API'ye her bakışta değil, en çok `EXTRAS_FOR`'da bir (ya da komuttan
 /// sonra, şarkı değişince) gidilir.
-static EXTRAS: Mutex<Option<(String, Extras, Instant)>> = Mutex::new(None);
+static EXTRAS: Mutex<Option<(String, Extras, Instant, String)>> = Mutex::new(None);
 static EXTRAS_STALE: AtomicBool = AtomicBool::new(false);
 /// Komuttan sonra durum değişmese de kart yeniden çizilsin (iyimser
 /// gösterim geri alınsın diye).
@@ -162,14 +253,15 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 const EXTRAS_FOR: Duration = Duration::from_secs(5);
 
 /// Masaüstü Spotify oturumunun karıştır/döngü durumu: hesap bağlıysa Web
-/// API'den, değilse Windows medya oturumunun bildirdiğinden.
-fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo) -> Option<Extras> {
+/// API'den, değilse Windows medya oturumunun bildirdiğinden. Yanında çalan
+/// şarkının adresi (yalnızca Web API'den; yoksa boş).
+fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo) -> Option<(Extras, String)> {
     if carlui_spotify::connected() {
         let mut g = EXTRAS.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh = g.as_ref().is_some_and(|(t, _, at)| t == title && at.elapsed() < EXTRAS_FOR) && !EXTRAS_STALE.swap(false, Ordering::SeqCst);
+        let fresh = g.as_ref().is_some_and(|(t, _, at, _)| t == title && at.elapsed() < EXTRAS_FOR) && !EXTRAS_STALE.swap(false, Ordering::SeqCst);
         if !fresh {
             match carlui_spotify::now_playing() {
-                Ok(Some(n)) => *g = Some((title.to_string(), Extras::of(&n), Instant::now())),
+                Ok(Some(n)) => *g = Some((title.to_string(), Extras::of(&n), Instant::now(), n.uri)),
                 Ok(None) => {}
                 Err(e) => {
                     warn!("Spotify karıştır/döngü durumu okunamadı: {}", e.text());
@@ -180,8 +272,8 @@ fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMedia
                 }
             }
         }
-        if let Some((_, x, _)) = g.as_ref() {
-            return Some(*x);
+        if let Some((_, x, _, uri)) = g.as_ref() {
+            return Some((*x, uri.clone()));
         }
     }
     let c = info.Controls().ok()?;
@@ -195,7 +287,7 @@ fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMedia
         Ok(MediaPlaybackAutoRepeatMode::List) => Repeat::Context,
         _ => Repeat::Off,
     };
-    Some(Extras { shuffle, smart: false, repeat, can_shuffle, can_repeat, volume: None })
+    Some((Extras { shuffle, smart: false, repeat, can_shuffle, can_repeat, volume: None, liked: None }, String::new()))
 }
 
 impl Snap {
@@ -366,7 +458,10 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
         Some(p) if p.art_key == art_key && p.art.is_some() => p.art.clone(),
         _ => thumb.as_ref().and_then(read_stream).map(Arc::new),
     };
-    let extras = if is_spotify(&app) { spotify_extras(&title, &info) } else { None };
+    let (extras, uri) = match is_spotify(&app).then(|| spotify_extras(&title, &info)).flatten() {
+        Some((x, uri)) => (Some(x), uri),
+        None => (None, String::new()),
+    };
     Some(Snap {
         app,
         title,
@@ -381,6 +476,7 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
         art,
         art_key,
         extras,
+        uri,
     })
 }
 
@@ -421,6 +517,7 @@ fn soloist_snap(prev: &Option<Snap>) -> Option<Snap> {
     };
     let end = n.dur_ms as f64 / 1000.0;
     let extras = Some(Extras::of(&n));
+    let uri = n.uri.clone();
     Some(Snap {
         app: SOLOIST_APP.into(),
         title: n.title,
@@ -435,6 +532,7 @@ fn soloist_snap(prev: &Option<Snap>) -> Option<Snap> {
         art,
         art_key,
         extras,
+        uri,
     })
 }
 

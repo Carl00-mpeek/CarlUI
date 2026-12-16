@@ -352,6 +352,13 @@ pub(crate) extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                         match cmd {
                             media::Cmd::PlayPause => a.popup.toggle_play(),
                             media::Cmd::Shuffle | media::Cmd::Repeat => a.popup.toggle_extra(cmd),
+                            // Kalp tıklama anında dolar; beğenmeyi ada yapar (Web API orada).
+                            media::Cmd::Like => {
+                                if a.popup.toggle_like() {
+                                    a.send_bus(&carlui_core::bus::Event::Custom { name: "media-like".into(), data: serde_json::Value::Null });
+                                }
+                                return;
+                            }
                             _ => {}
                         }
                         // Spotify'ın karıştır/döngüsünü ada yönetir (akıllı karıştırma

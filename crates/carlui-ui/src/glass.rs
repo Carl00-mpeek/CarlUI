@@ -214,6 +214,8 @@ pub struct Glass {
     mood_brush: CompositionLinearGradientBrush,
     clip: CompositionRoundedRectangleGeometry,
     rim: CompositionRoundedRectangleGeometry,
+    /// Üstten sönen parlaklık katmanı (bkz. `set_gloss`).
+    gloss: SpriteVisual,
     /// Windows 10'da canlı tutulan bulanıklık katmanı (bkz. `win10_refresh`).
     live: Option<SpriteVisual>,
 }
@@ -248,11 +250,12 @@ impl Glass {
         root.SetClip(&comp.CreateGeometricClipWithGeometry(&clip_geom)?)?;
 
         let kids = root.Children()?;
-        let layer = |brush: &CompositionBrush| -> Result<()> {
+        let layer = |brush: &CompositionBrush| -> Result<SpriteVisual> {
             let v = comp.CreateSpriteVisual()?;
             v.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
             v.SetBrush(brush)?;
-            kids.InsertAtTop(&v)
+            kids.InsertAtTop(&v)?;
+            Ok(v)
         };
 
         // 1) Sistem arka plan bulanıklığı
@@ -287,7 +290,7 @@ impl Glass {
         layer(&mood_brush.cast()?)?;
         // 3) Üstten sönen hafif parlaklık
         let clear = Rgba(theme.gloss.0, theme.gloss.1, theme.gloss.2, 0);
-        layer(&gradient(comp, theme.gloss, clear, 0.55)?.cast()?)?;
+        let gloss = layer(&gradient(comp, theme.gloss, clear, 0.55)?.cast()?)?;
 
         // 4) İnce kenar yansıması
         let rim_geom = comp.CreateRoundedRectangleGeometry()?;
@@ -308,7 +311,7 @@ impl Glass {
         content.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
         kids.InsertAtTop(&content)?;
 
-        Ok(Self { root, content, tint_brush, mood_brush, clip: clip_geom, rim: rim_geom, live })
+        Ok(Self { root, content, tint_brush, mood_brush, clip: clip_geom, rim: rim_geom, gloss, live })
     }
 
     /// Ruh hali rengini yumuşakça değiştirir; `None` saydama döner.
@@ -351,5 +354,10 @@ impl Glass {
     /// Tema değişince (ör. cam yoğunluğu) yeniden oluşturmadan güncelle.
     pub fn apply_theme(&self, theme: &Theme) -> Result<()> {
         self.tint_brush.SetColor(exact(theme.glass_tint))
+    }
+
+    /// Üstten sönen parlaklığı açar/kapatır.
+    pub fn set_gloss(&self, on: bool) -> Result<()> {
+        self.gloss.SetIsVisible(on)
     }
 }

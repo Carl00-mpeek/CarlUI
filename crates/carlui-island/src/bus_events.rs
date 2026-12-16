@@ -180,6 +180,8 @@ impl App {
                         let shuffle = data.get("shuffle").and_then(|v| v.as_bool()).unwrap_or(true);
                         self.toggle_extra(shuffle);
                     }
+                    // Dock önizlemesindeki beğen (kalp) düğmesi.
+                    "media-like" => self.toggle_like(),
                     "assist" => self.assist_event(&data),
                     // {"secs": 300, "label": "çay"} · secs 0 = kronometre · {"stop": true}
                     "timer" => {
@@ -232,6 +234,8 @@ impl App {
                 "repeat": match x.repeat { media::Repeat::Off => 0, media::Repeat::Context => 1, media::Repeat::Track => 2 },
                 "can_shuffle": x.can_shuffle,
                 "can_repeat": x.can_repeat,
+                // Beğen (kalp) düğmesi: null ise gösterilmez.
+                "liked": x.liked,
             }),
             None => serde_json::Value::Null,
         };
@@ -313,6 +317,18 @@ impl App {
         // tıklama anında görünür, panelin geri kalanı (dalga, çubuklar)
         // yeniden kurulmadığı için takılma olmaz. Komutun sonucu beklenmez.
         if self.media.as_mut().is_some_and(|m| media::toggle_extra(m, shuffle)) {
+            if let Some(x) = self.media.as_ref().and_then(|m| m.extras) {
+                self.island.redraw_extras(&self.gfx, x);
+            }
+            let m = self.media.clone();
+            self.publish_extras(m.as_ref());
+        }
+    }
+
+    /// Spotify beğen (kalp) düğmesi: kalp tıklama anında dolar (yerinde,
+    /// panel yeniden kurulmadan), istek arkada gider; tutmazsa geri döner.
+    pub(super) fn toggle_like(&mut self) {
+        if self.media.as_mut().is_some_and(media::toggle_like) {
             if let Some(x) = self.media.as_ref().and_then(|m| m.extras) {
                 self.island.redraw_extras(&self.gfx, x);
             }

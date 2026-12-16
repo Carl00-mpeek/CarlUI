@@ -60,6 +60,8 @@ fn api_error(status: u32, body: &[u8]) -> Error {
         (403, "PREMIUM_REQUIRED") => Error::Premium,
         (404, "NO_ACTIVE_DEVICE") => Error::NoDevice,
         (404, _) if msg.to_ascii_lowercase().contains("device") => Error::NoDevice,
+        // Eski bağlantı yeni izni (ör. kitaplık) içermiyor: yeniden bağlanmalı.
+        (403, _) if msg.to_ascii_lowercase().contains("scope") => Error::Scope,
         (401, _) => Error::Auth(t!(
             "Spotify bağlantısı reddedildi. Ayarlar → Arama'dan yeniden bağla.",
             "Spotify rejected the connection. Reconnect it in Settings → Search."
@@ -242,6 +244,8 @@ pub struct NowPlaying {
     pub device: String,
     /// Şarkı/bölüm kimliği (kapak önbelleği için).
     pub id: String,
+    /// Spotify adresi ("spotify:track:…"; bölümde "spotify:episode:…").
+    pub uri: String,
     pub title: String,
     pub artist: String,
     pub playing: bool,
@@ -322,6 +326,7 @@ fn parse_player(v: &serde_json::Value) -> Option<NowPlaying> {
     Some(NowPlaying {
         device: v.get("device").map(|d| str_of(d, "name")).unwrap_or_default(),
         id: str_of(item, "id"),
+        uri: str_of(item, "uri"),
         title,
         artist,
         playing: v.get("is_playing").and_then(|x| x.as_bool()).unwrap_or(false),
@@ -390,6 +395,33 @@ pub fn control(c: Control) -> Result<(), Error> {
         Control::Shuffle(on) => call("PUT", &format!("{API}/me/player/shuffle?state={on}"), None),
         Control::Repeat(r) => call("PUT", &format!("{API}/me/player/repeat?state={}", r.api()), None),
     }?;
+    Ok(())
+}
+
+/// Beğenilen Şarkılar'a eklenebilir bir şarkı adresi mi? (Bölümler,
+/// yerel dosyalar ve reklamlar değil.)
+pub fn likeable(uri: &str) -> bool {
+    uri.strip_prefix("spotify:track:").is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// Şarkı Beğenilen Şarkılar'da mı? (`GET /me/library/contains`, Şubat 2026
+/// sonrası kitaplık ucu; `user-library-read` izni ister.)
+pub fn liked(uri: &str) -> Result<bool, Error> {
+    if !likeable(uri) {
+        return Err(Error::NotFound);
+    }
+    let v = get(&format!("{API}/me/library/contains?uris={}", auth::enc(uri)))?;
+    Ok(v.as_array().and_then(|a| a.first()).and_then(|b| b.as_bool()).unwrap_or(false))
+}
+
+/// Şarkıyı Beğenilen Şarkılar'a ekler (`on`) ya da oradan çıkarır
+/// (`PUT`/`DELETE /me/library`; `user-library-modify` izni ister).
+pub fn set_liked(uri: &str, on: bool) -> Result<(), Error> {
+    if !likeable(uri) {
+        return Err(Error::NotFound);
+    }
+    call(if on { "PUT" } else { "DELETE" }, &format!("{API}/me/library?uris={}", auth::enc(uri)), None)?;
+    info!("Spotify: {uri} {}", if on { "beğenilenlere eklendi" } else { "beğenilenlerden çıkarıldı" });
     Ok(())
 }
 
@@ -560,5 +592,18 @@ mod tests {
         assert_eq!(api_error(404, br#"{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}"#), Error::NoDevice);
         assert_eq!(api_error(404, br#"{"error":{"status":404,"message":"Device not found"}}"#), Error::NoDevice);
         assert_eq!(api_error(500, b"x"), Error::Api(500, String::new()));
+        assert_eq!(api_error(403, br#"{"error":{"status":403,"message":"Insufficient client scope"}}"#), Error::Scope);
+    }
+
+    #[test]
+    fn begenilebilir() {
+        assert!(likeable("spotify:track:4uLU6hMCjMI75M1A2tKUQC"));
+        assert!(!likeable("spotify:episode:4uLU6hMCjMI75M1A2tKUQC"));
+        assert!(!likeable("spotify:local:Sanatci:Album:Sarki:200"));
+        assert!(!likeable("spotify:track:"));
+        assert!(!likeable("spotify:track:a,spotify:track:b"));
+        assert!(!likeable(""));
+        let v = serde_json::json!({"item":{"name":"x","uri":"spotify:track:abc"}});
+        assert_eq!(parse_player(&v).unwrap().uri, "spotify:track:abc");
     }
 }

@@ -9,7 +9,7 @@ impl App {
         if pressed == Hit::Pill {
             self.island.press(false);
         }
-        if matches!(pressed, Hit::Shuffle | Hit::Repeat | Hit::Play | Hit::Prev | Hit::Next) {
+        if matches!(pressed, Hit::Shuffle | Hit::Repeat | Hit::Like | Hit::Play | Hit::Prev | Hit::Next) {
             self.island.press_extra(pressed, false);
         }
         if let Some((x0, y0)) = self.swipe.take() {
@@ -152,6 +152,7 @@ impl App {
                 Hit::Next => self.skip(Hit::Next),
                 Hit::Play => self.play_pause(),
                 Hit::Shuffle | Hit::Repeat => self.toggle_extra(h == Hit::Shuffle),
+                Hit::Like => self.toggle_like(),
                 Hit::Source => {
                     if let Some(m) = &self.media {
                         activate::open_app(&m.app);
@@ -181,6 +182,7 @@ impl App {
                 Hit::Next => self.skip(Hit::Next),
                 Hit::Play => self.play_pause(),
                 Hit::Shuffle | Hit::Repeat => self.toggle_extra(h == Hit::Shuffle),
+                Hit::Like => self.toggle_like(),
                 Hit::Source => {
                     if let Some(m) = &self.media {
                         activate::open_app(&m.app);

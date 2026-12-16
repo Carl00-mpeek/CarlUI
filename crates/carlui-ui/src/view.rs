@@ -74,6 +74,17 @@ pub trait View: 'static {
     }
     fn drag(&mut self, _at: (f32, f32), _ctx: &mut Ctx) {}
     fn release(&mut self, _at: (f32, f32), _ctx: &mut Ctx) {}
+    /// Dışarıdan (Gezgin, masaüstü) sürüklenen dosyalar pencerenin üstünde
+    /// geziyor; yalnız `accept_drops` çağıran görünümlere gelir. `keys`:
+    /// `MK_CONTROL` (8) / `MK_SHIFT` (4). Dönüş: bırakılırsa ne olur
+    /// (`DROP_NONE`, `DROP_COPY`, `DROP_MOVE`); imleç buna göre değişir.
+    fn drop_over(&mut self, _paths: &[std::path::PathBuf], _at: (f32, f32), _keys: u32, _ctx: &mut Ctx) -> u32 {
+        DROP_NONE
+    }
+    /// Sürükleme pencereden çıktı ya da vazgeçildi.
+    fn drop_leave(&mut self, _ctx: &mut Ctx) {}
+    /// Pencereye dışarıdan dosya bırakıldı (`keys` `drop_over`daki gibi).
+    fn dropped(&mut self, _paths: Vec<std::path::PathBuf>, _at: (f32, f32), _keys: u32, _ctx: &mut Ctx) {}
     /// `poke` ile uyandırıldı ya da zamanlayıcı.
     fn tick(&mut self, _ctx: &mut Ctx) {}
     /// Çizimden sonra hâlâ canlandırma sürüyor mu (sürekli yeniden çizim).
@@ -370,6 +381,29 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             after(hwnd, ctx);
             LRESULT(0)
         }
+        WM_DROPFILES => {
+            use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
+            let drop = HDROP(wp.0 as _);
+            let n = DragQueryFileW(drop, u32::MAX, None);
+            let mut paths = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                let len = DragQueryFileW(drop, i, None) as usize;
+                let mut buf = vec![0u16; len + 1];
+                let got = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
+                paths.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..got])));
+            }
+            let mut p = POINT::default();
+            let _ = DragQueryPoint(drop, &mut p);
+            DragFinish(drop);
+            let keys = if ctrl() { MK_CONTROL_BIT } else { 0 } | if shift() { MK_SHIFT_BIT } else { 0 };
+            with::<V, _>(|h| {
+                let at = (p.x as f32 / h.scale, (p.y - crate::caption::inset(hwnd)) as f32 / h.scale);
+                h.mouse = at;
+                h.view.dropped(paths, at, keys, &mut ctx)
+            });
+            after(hwnd, ctx);
+            LRESULT(0)
+        }
         WM_APP_TICK | WM_TIMER => {
             with::<V, _>(|h| h.view.tick(&mut ctx));
             after(hwnd, ctx);
@@ -400,6 +434,164 @@ unsafe extern "system" fn wnd_proc<V: View>(hwnd: HWND, msg: u32, wp: WPARAM, lp
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+pub const DROP_NONE: u32 = 0;
+pub const DROP_COPY: u32 = 1;
+pub const DROP_MOVE: u32 = 2;
+const MK_SHIFT_BIT: u32 = 4;
+const MK_CONTROL_BIT: u32 = 8;
+
+/// Dışarıdan sürükle-bırak (OLE): sürüklenirken `drop_over` her kıpırtıda
+/// çağrılır, görünüm hedefi vurgular ve imleci (kopyala/taşı/yasak) seçer.
+/// Kendi `SHDoDragDrop`umuz sürerken görünüm meşguldür; o zaman kendi
+/// penceremize bırakma kabul edilmez (içeride sürükleme zaten ayrıca işlenir).
+#[windows_core::implement(windows::Win32::System::Ole::IDropTarget)]
+struct DropTarget {
+    hwnd: HWND,
+    paths: RefCell<Vec<std::path::PathBuf>>,
+    over: fn(HWND, &[std::path::PathBuf], POINTL, u32) -> Option<u32>,
+    leave: fn(HWND),
+    drop: fn(HWND, Vec<std::path::PathBuf>, POINTL, u32),
+}
+
+fn files_of(data: Option<&windows::Win32::System::Com::IDataObject>) -> Vec<std::path::PathBuf> {
+    use windows::Win32::System::{Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL}, Ole::ReleaseStgMedium};
+    use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+    let Some(data) = data else { return Vec::new() };
+    let fmt = FORMATETC { cfFormat: 15 /* CF_HDROP */, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+    unsafe {
+        let Ok(mut med) = data.GetData(&fmt) else { return Vec::new() };
+        let drop = HDROP(med.u.hGlobal.0);
+        let n = DragQueryFileW(drop, u32::MAX, None);
+        let mut out = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            let len = DragQueryFileW(drop, i, None) as usize;
+            let mut buf = vec![0u16; len + 1];
+            let got = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
+            out.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..got])));
+        }
+        ReleaseStgMedium(&mut med);
+        out
+    }
+}
+
+impl windows::Win32::System::Ole::IDropTarget_Impl for DropTarget_Impl {
+    fn DragEnter(&self, data: Option<&windows::Win32::System::Com::IDataObject>, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut windows::Win32::System::Ole::DROPEFFECT) -> Result<()> {
+        *self.paths.borrow_mut() = files_of(data);
+        self.DragOver(keys, pt, effect)
+    }
+    fn DragOver(&self, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut windows::Win32::System::Ole::DROPEFFECT) -> Result<()> {
+        let paths = self.paths.borrow();
+        let e = if paths.is_empty() { None } else { (self.over)(self.hwnd, &paths, *pt, keys.0) };
+        unsafe { *effect = windows::Win32::System::Ole::DROPEFFECT(e.unwrap_or(DROP_NONE)) };
+        Ok(())
+    }
+    fn DragLeave(&self) -> Result<()> {
+        self.paths.borrow_mut().clear();
+        (self.leave)(self.hwnd);
+        Ok(())
+    }
+    fn Drop(&self, data: Option<&windows::Win32::System::Com::IDataObject>, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut windows::Win32::System::Ole::DROPEFFECT) -> Result<()> {
+        let mut paths = std::mem::take(&mut *self.paths.borrow_mut());
+        if paths.is_empty() {
+            paths = files_of(data);
+        }
+        let e = if paths.is_empty() { None } else { (self.over)(self.hwnd, &paths, *pt, keys.0) };
+        let e = e.unwrap_or(DROP_NONE);
+        unsafe { *effect = windows::Win32::System::Ole::DROPEFFECT(e) };
+        if e == DROP_NONE {
+            (self.leave)(self.hwnd);
+        } else {
+            // Taşımayı kaynak (Gezgin) değil biz yaparız: ona "kopyalandı" deriz ki
+            // kendi tarafında silmeye kalkmasın.
+            unsafe { *effect = windows::Win32::System::Ole::DROPEFFECT(DROP_COPY) };
+            (self.drop)(self.hwnd, paths, *pt, keys.0);
+        }
+        Ok(())
+    }
+}
+
+/// Ekran noktasını görünüm koordinatına çevirir.
+fn view_pt<V: View>(h: &Host<V>, hwnd: HWND, pt: POINTL) -> (f32, f32) {
+    let mut p = POINT { x: pt.x, y: pt.y };
+    unsafe {
+        let _ = ScreenToClient(hwnd, &mut p);
+    }
+    (p.x as f32 / h.scale, (p.y - crate::caption::inset(hwnd)) as f32 / h.scale)
+}
+
+fn drop_over<V: View>(hwnd: HWND, paths: &[std::path::PathBuf], pt: POINTL, keys: u32) -> Option<u32> {
+    let mut ctx = Ctx { hwnd, close: false };
+    let e = with::<V, _>(|h| {
+        let at = view_pt(h, hwnd, pt);
+        h.mouse = at;
+        h.view.drop_over(paths, at, keys, &mut ctx)
+    });
+    after(hwnd, ctx);
+    e
+}
+
+fn drop_leave<V: View>(hwnd: HWND) {
+    let mut ctx = Ctx { hwnd, close: false };
+    with::<V, _>(|h| h.view.drop_leave(&mut ctx));
+    after(hwnd, ctx);
+}
+
+fn drop_done<V: View>(hwnd: HWND, paths: Vec<std::path::PathBuf>, pt: POINTL, keys: u32) {
+    let mut ctx = Ctx { hwnd, close: false };
+    with::<V, _>(|h| {
+        let at = view_pt(h, hwnd, pt);
+        h.view.dropped(paths, at, keys, &mut ctx)
+    });
+    after(hwnd, ctx);
+}
+
+/// Pencere dışarıdan dosya bırakmayı kabul etsin: sürüklenirken `drop_over`,
+/// bırakınca `dropped` çağrılır. OLE açılmış olmalı (`OleInitialize`).
+/// Yönetici olarak çalışırken OLE sürükleme gelmez; `WM_DROPFILES` yedek
+/// olarak da açılır.
+pub fn accept_drops<V: View>(hwnd: HWND) {
+    unsafe {
+        windows::Win32::UI::Shell::DragAcceptFiles(hwnd, true);
+        let t: windows::Win32::System::Ole::IDropTarget = DropTarget { hwnd, paths: RefCell::new(Vec::new()), over: drop_over::<V>, leave: drop_leave::<V>, drop: drop_done::<V> }.into();
+        if let Err(e) = windows::Win32::System::Ole::RegisterDragDrop(hwnd, &t) {
+            carlui_core::warn!("sürükle-bırak hedefi kaydedilemedi: {e}");
+        }
+    }
+}
+
+/// Pencereyi öne getirir. Araçlar çoğu zaman arka plandaki ana süreçten
+/// (kısayol, "Carl ile seç") açılır; Windows'un ön plan kilidi o zaman
+/// `SetForegroundWindow`'u yok sayar ve pencere arkada kalır. Kilit, öndeki
+/// pencerenin girdi kuyruğuna bağlanarak, olmazsa tek bir Alt dokunuşuyla aşılır.
+pub fn force_foreground(hwnd: HWND) {
+    unsafe {
+        let ours = || GetForegroundWindow() == hwnd;
+        if SetForegroundWindow(hwnd).as_bool() && ours() {
+            return;
+        }
+        let fg = GetForegroundWindow();
+        let me = windows::Win32::System::Threading::GetCurrentThreadId();
+        let other = if fg.is_invalid() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        let attached = other != 0 && other != me && windows::Win32::System::Threading::AttachThreadInput(me, other, true).as_bool();
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        if !ours() {
+            // Son girdiyi bu süreç almış sayılır; kilit kalkar.
+            let alt = |up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_MENU, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+            };
+            SendInput(&[alt(false), alt(true)], std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        if attached {
+            let _ = windows::Win32::System::Threading::AttachThreadInput(me, other, false);
+        }
+        let _ = SetActiveWindow(hwnd);
+        let _ = SetFocus(hwnd);
     }
 }
 
@@ -481,7 +673,7 @@ pub fn run<V: View>(view: V, o: Opts) -> Result<V> {
             let _ = SendMessageW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
         } else {
             let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
+            force_foreground(hwnd);
         }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

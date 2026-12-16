@@ -1,7 +1,7 @@
 //! Bu modül "medya ekolayzırı sese göre değil, ezbere zıplıyor" sorununu
 //! çözüyor: medya çalarken onu çalan uygulamanın sesi dinlenir (bkz. `source.rs`),
-//! bas/orta/tiz seviyelerine ayrılır (bkz. `bands.rs`) ve saniyede ~30 kez
-//! adaya iletilir. Çubuklar bu değerleri compositor'de yumuşakça izler.
+//! bastan tize yedi banda ayrılır (bkz. `bands.rs`) ve ekranın yenileme
+//! hızında adaya iletilir. Çubuklar bu değerleri compositor'de yumuşakça izler.
 //! Medya durunca yakalama kapanır; boşta CPU harcanmaz. Ses yakalanamazsa
 //! (aygıt yok, biçim desteklenmiyor) `live` false olur ve çubuklar eski
 //! ezbere animasyona döner.
@@ -27,10 +27,32 @@ use windows::Win32::{
     UI::WindowsAndMessaging::PostMessageW,
 };
 
-/// Seviye iletilerinin aralığı.
-const TICK: Duration = Duration::from_millis(33);
-/// Çıkış aygıtı ve ses oturumları bu kadar adımda bir denetlenir (~2 sn).
-const CHECK_EVERY: u32 = 60;
+/// Ekran hızı okunamazsa seviye iletilerinin aralığı (60 Hz).
+const TICK: Duration = Duration::from_micros(16_667);
+/// Ses ~10 ms'lik paketlerle gelir; daha sık iletmek yeni bilgi taşımaz.
+const MIN_TICK: Duration = Duration::from_millis(7);
+/// Çıkış aygıtı, ses oturumları ve ekran hızı bu arayla denetlenir.
+const CHECK_EVERY: Duration = Duration::from_secs(2);
+
+/// Adanın bulunduğu ekranın bir karesi: seviyeler ekran hızında iletilir.
+fn frame(hwnd: isize) -> Duration {
+    use windows::Win32::Graphics::Gdi::*;
+    let hz = unsafe {
+        let mon = MonitorFromWindow(HWND(hwnd as _), MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFOEXW::default();
+        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        let mut dm = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+        if GetMonitorInfoW(mon, &mut mi as *mut _ as *mut MONITORINFO).as_bool()
+            && EnumDisplaySettingsW(windows::core::PCWSTR(mi.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm).as_bool()
+        {
+            dm.dmDisplayFrequency
+        } else {
+            0
+        }
+    };
+    // 0 ve 1 "donanım varsayılanı" demek.
+    if hz < 24 { TICK } else { Duration::from_secs_f64(1.0 / hz as f64).max(MIN_TICK) }
+}
 
 /// Çalan medyanın kimliği; çalmıyorsa `None`.
 static WANT: Mutex<Option<String>> = Mutex::new(None);
@@ -44,15 +66,19 @@ fn wanted() -> Option<String> {
     WANT.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Üç bant (0..1) ve "ses gerçekten dinleniyor" bilgisini tek sayıya sığdırır.
-pub fn pack(v: [f32; 3], live: bool) -> usize {
+pub use bands::N as BANDS;
+
+// Yedi bant × 8 bit + 1 bit tek `WPARAM`'a sığmalı.
+const _: () = assert!(usize::BITS > BANDS as u32 * 8);
+
+/// Bantlar (0..1) ve "ses gerçekten dinleniyor" bilgisini tek sayıya sığdırır.
+pub fn pack(v: [f32; BANDS], live: bool) -> usize {
     let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as usize;
-    b(v[0]) | b(v[1]) << 8 | b(v[2]) << 16 | (live as usize) << 24
+    v.iter().enumerate().fold((live as usize) << (BANDS * 8), |acc, (i, &x)| acc | b(x) << (i * 8))
 }
 
-pub fn unpack(code: usize) -> ([f32; 3], bool) {
-    let b = |s: u32| ((code >> s) & 0xFF) as f32 / 255.0;
-    ([b(0), b(8), b(16)], code >> 24 & 1 == 1)
+pub fn unpack(code: usize) -> ([f32; BANDS], bool) {
+    (std::array::from_fn(|i| ((code >> (i * 8)) & 0xFF) as f32 / 255.0), code >> (BANDS * 8) & 1 == 1)
 }
 
 pub fn start(hwnd: isize, msg: u32) {
@@ -65,16 +91,21 @@ pub fn start(hwnd: isize, msg: u32) {
         };
         let mut src: Option<(String, Source, Bands)> = None;
         let mut last = usize::MAX;
-        let mut tick = 0u32;
+        let mut tick = frame(hwnd);
+        let mut checked = Instant::now();
         let mut at = Instant::now();
         loop {
-            std::thread::sleep(TICK);
+            std::thread::sleep(tick);
             let Some(app) = wanted() else {
                 src = None;
                 continue;
             };
-            tick = tick.wrapping_add(1);
-            if src.as_mut().is_some_and(|(a, s, _)| *a != app || (tick.is_multiple_of(CHECK_EVERY) && !s.refresh(&app))) {
+            let check = checked.elapsed() >= CHECK_EVERY;
+            if check {
+                checked = Instant::now();
+                tick = frame(hwnd);
+            }
+            if src.as_mut().is_some_and(|(a, s, _)| *a != app || (check && !s.refresh(&app))) {
                 src = None;
             }
             if src.is_none() {
@@ -86,7 +117,7 @@ pub fn start(hwnd: isize, msg: u32) {
                     }
                     Err(_) => {
                         // Bir süre sonra yeniden dene; o sırada ezbere animasyon.
-                        let code = pack([0.0; 3], false);
+                        let code = pack([0.0; BANDS], false);
                         if code != last {
                             post(code);
                             last = code;

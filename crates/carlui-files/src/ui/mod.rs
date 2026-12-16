@@ -14,6 +14,7 @@ use crate::{
     fsx::{self, Clash, Entry, Progress, Report},
     search,
 };
+pub use carlui_core::filedlg::Kind as PickKind;
 use carlui_ui::{
     glassmenu::{self, Icon, Row},
     paint::R,
@@ -47,6 +48,23 @@ static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 pub fn show_hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
+}
+
+/// Seçici kipte listede gizlenenler: (kutu türü, izinli uzantılar, hepsini göster).
+static PICK_RULE: Mutex<Option<(PickKind, Vec<String>, bool)>> = Mutex::new(None);
+
+/// Seçici kipte bu öğe listede gösterilmez mi (klasör seçerken dosyalar,
+/// dosya açarken süzgece uymayanlar).
+pub fn pick_hides(e: &Entry) -> bool {
+    let g = PICK_RULE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((kind, exts, all)) = g.as_ref() else { return false };
+    if e.dir || *all {
+        return false;
+    }
+    if *kind == PickKind::Folder {
+        return true;
+    }
+    !exts.is_empty() && !Path::new(&e.name).extension().is_some_and(|x| exts.iter().any(|w| x.to_string_lossy().eq_ignore_ascii_case(w)))
 }
 
 /// Alt basılı mı (Alt+sürükle: klasörü yan panelde aç).
@@ -89,6 +107,75 @@ pub enum A {
     PickCancel,
     /// Seçici kip: Windows'un kendi kutusuna dön.
     PickNative,
+    /// Seçici kip: kutunun dosya türü süzgecini aç/kapat.
+    PickAll,
+    /// Adres çubuğunun boş yeri: tıklayınca yol yazılarak düzenlenir.
+    Address(usize),
+    /// Düzenlenen adres kutusu.
+    AddrField,
+    /// Adres önerilerinden biri.
+    AddrPick(usize),
+}
+
+/// Adres çubuğu yazı kipindeyken: yazılan yol ve ona uyan alt klasörler.
+pub struct Addr {
+    pub field: Field,
+    pub side: usize,
+    /// Yazılanın son parçasıyla başlayan klasörler (açılır liste).
+    pub sugg: Vec<PathBuf>,
+    /// Listede seçili öneri (↑/↓).
+    pub pick: Option<usize>,
+    /// Son Enter'da yol bulunamadı (kırmızı çerçeve).
+    pub bad: bool,
+}
+
+/// Yazılan yolu açar: tırnaklar, `~` ve `%DEĞİŞKEN%`.
+fn expand(s: &str) -> PathBuf {
+    let s = s.trim().trim_matches('"').replace('/', "\\");
+    let mut out = String::new();
+    let mut rest = s.as_str();
+    while let Some(a) = rest.find('%') {
+        let Some(b) = rest[a + 1..].find('%') else { break };
+        out.push_str(&rest[..a]);
+        let name = &rest[a + 1..a + 1 + b];
+        match std::env::var(name) {
+            Ok(v) if !name.is_empty() => out.push_str(&v),
+            _ => out.push_str(&rest[a..a + 2 + b]),
+        }
+        rest = &rest[a + 2 + b..];
+    }
+    out.push_str(rest);
+    if let Some(tail) = out.strip_prefix('~') {
+        return fsx::home().join(tail.trim_start_matches('\\'));
+    }
+    // "C:" tek başına o sürücünün köküdür.
+    if out.len() == 2 && out.ends_with(':') {
+        out.push('\\');
+    }
+    PathBuf::from(out)
+}
+
+/// Dışarıdan sürüklenenlerin şu an vurgulanan hedefi.
+#[derive(Clone, Debug)]
+pub enum Hl {
+    /// Panel; satır varsa o klasör, yoksa panelin kendisi.
+    Panel(usize, Option<usize>),
+    /// Sol menüdeki klasör.
+    Side(PathBuf),
+}
+
+/// Gezgin gibi: Ctrl kopyalar, Shift taşır; tuşsuzken aynı sürücüde taşır,
+/// başka sürücüye kopyalar. Arşive hep kopyalanır.
+fn drop_moves(paths: &[PathBuf], to: &Target, keys: u32) -> bool {
+    let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    match (keys & 8 != 0, keys & 4 != 0) {
+        (true, _) => false,
+        (_, true) => !matches!(to, Target::Zip(..)),
+        _ => match to {
+            Target::Dir(d) => paths.iter().all(|p| drive(p) == drive(d)),
+            Target::Zip(..) => false,
+        },
+    }
 }
 
 /// Aktarımın gideceği yer.
@@ -177,6 +264,8 @@ pub enum Focus {
     Panel,
     Search,
     Modal,
+    /// Adres çubuğuna yol yazılıyor (`Ui::addr`).
+    Address,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,6 +362,10 @@ pub struct Ui {
     pub win_w: f32,
     pub focus: Focus,
     pub search: Field,
+    /// Adres yazı kipi (yalnız `focus == Focus::Address` iken geçerli).
+    pub addr: Option<Addr>,
+    /// Son çizimdeki adres kutusu.
+    pub addr_rect: R,
     /// 0 bu klasörde, 1 her yerde.
     pub scope: u8,
     roots: [Vec<PathBuf>; 2],
@@ -286,6 +379,8 @@ pub struct Ui {
     /// Çıkarma bitmeden masaüstüne bırakıldı: bitince oraya taşınır.
     drop_desktop: bool,
     pub band: Option<Band>,
+    /// Dışarıdan sürüklenirken vurgulanan hedef.
+    pub ext_hl: Option<Hl>,
     pub drag_at: (f32, f32),
     last_click: Option<(usize, usize, Instant)>,
     pub geo: [Geo; 2],
@@ -300,6 +395,10 @@ pub struct Ui {
     pub hover_since: Option<(PathBuf, Instant)>,
     /// Seçici kip: seçilen yolun yazılacağı Aç/Kaydet kutusu.
     pub pick: Option<isize>,
+    /// Seçici kip: kutunun türü (aç / kaydet / klasör) ve süzgeci.
+    pub pick_info: carlui_core::filedlg::Info,
+    /// Seçici kip: süzgece uymayan dosyalar da gösteriliyor.
+    pub pick_all: bool,
     /// Başlık çubuğunda gösterilen ad (son yazılan).
     shown: String,
     hwnd: HWND,
@@ -867,25 +966,53 @@ impl Ui {
         }
     }
 
-    /// Bulunulan klasörü kutuya verir (kutu o klasöre gider).
+    /// Bulunulan klasörü kutuya verir. Klasör seçicide o klasör seçilir;
+    /// Kaydet'te uygulamanın önerdiği adla oraya kaydedilir; Aç'ta kutu
+    /// o klasöre gider.
     fn pick_dir(&mut self) {
-        match self.panels[self.side].loc.dir().map(Path::to_path_buf) {
-            Some(d) => self.pick_paths(vec![d]),
-            None => self.say(vec![t!("Burası bir klasör değil.", "This isn't a folder.").into()], false),
+        let p = &self.panels[self.side];
+        let Some(d) = p.loc.dir().filter(|_| p.unpacked.is_none()).map(Path::to_path_buf) else {
+            return self.say(vec![t!("Burası bir klasör değil.", "This isn't a folder.").into()], false);
+        };
+        if self.pick_info.kind == PickKind::Save {
+            let name = self.pick.map(|h| carlui_core::filedlg::name_text(HWND(h as _))).unwrap_or_default();
+            let name = Path::new(name.trim().trim_matches('"')).file_name().map(|n| n.to_owned());
+            if let Some(n) = name {
+                return self.pick_paths(vec![d.join(n)]);
+            }
         }
+        self.pick_paths(vec![d]);
     }
 
-    /// Seçili dosyaları kutuya verir; dosya seçili değilse imleçteki öğeyi açar
-    /// (klasörse içine girer).
+    /// Seç: kutunun türüne göre seçili öğeleri verir; uygun seçim yoksa
+    /// imleçteki öğeyi açar (klasörse içine girer).
     fn pick_selected(&mut self) {
         let p = &self.panels[self.side];
-        if matches!(p.loc, Loc::Dir(_) | Loc::Search(..)) {
-            let files: Vec<PathBuf> = p.selected().filter(|e| !e.dir).map(|e| e.path.clone()).collect();
-            if !files.is_empty() {
-                return self.pick_paths(files);
+        if matches!(p.loc, Loc::Dir(_) | Loc::Search(..)) && p.unpacked.is_none() {
+            let kind = self.pick_info.kind;
+            let want_dir = kind == PickKind::Folder;
+            let mut v: Vec<PathBuf> = p.selected().filter(|e| e.dir == want_dir).map(|e| e.path.clone()).collect();
+            // Klasör ve kayıt yeri tektir; dosya açmada çoklu seçim olabilir.
+            if kind != PickKind::Open {
+                v.truncate(1);
+            }
+            if !v.is_empty() {
+                return self.pick_paths(v);
+            }
+            if want_dir {
+                return self.pick_dir();
             }
         }
         self.open_current(self.side);
+    }
+
+    /// Seçici kipin süzgecini listelere uygular.
+    fn apply_pick_rule(&mut self) {
+        let rule = self.pick.map(|_| (self.pick_info.kind, self.pick_info.exts.clone(), self.pick_all));
+        *PICK_RULE.lock().unwrap_or_else(|e| e.into_inner()) = rule;
+        for p in &mut self.panels {
+            p.refilter_keep(show_hidden());
+        }
     }
 
     fn unpack(&mut self, side: usize, file: PathBuf) {
@@ -1258,6 +1385,12 @@ impl Ui {
 
     /// Sürükleme şu an bırakılsa nereye gider (çizim de kullanır).
     pub fn drop_target(&self) -> Option<(usize, Option<usize>)> {
+        if let Some(h) = &self.ext_hl {
+            return match h {
+                Hl::Panel(s, r) => Some((*s, *r)),
+                Hl::Side(_) => None,
+            };
+        }
         let d = self.drag.as_ref().filter(|d| d.moved)?;
         let side = self.panel_at(self.drag_at)?;
         let row = self.row_at(side, self.drag_at).filter(|&r| {
@@ -1271,6 +1404,32 @@ impl Ui {
         self.target_of(side, row).map(|_| (side, row))
     }
 
+    /// Dışarıdan sürüklenenler `at`'ta bırakılsa: vurgulanacak yer ve hedef.
+    /// Sol menüde klasör; panelde imlecin altındaki klasör satırı, yoksa
+    /// panelin kendisi. Zaten orada duranlar ya da klasörü kendi içine
+    /// bırakmak hedef sayılmaz.
+    fn ext_pick(&self, paths: &[PathBuf], at: (f32, f32)) -> Option<(Hl, Target)> {
+        let here = |d: &Path| paths.iter().all(|p| p.parent().is_some_and(|q| fsx::same(q, d)));
+        let inside = |d: &Path| paths.iter().any(|p| fsx::same(p, d) || fsx::inside(d, p));
+        if self.side_rect.contains(at) {
+            let (_, dir) = self.side_hits.iter().find(|(r, _)| r.contains(at))?;
+            return (!here(dir) && !inside(dir)).then(|| (Hl::Side(dir.clone()), Target::Dir(dir.clone())));
+        }
+        let side = self.panel_at(at)?;
+        let p = &self.panels[side];
+        let row = self.row_at(side, at).filter(|&r| {
+            let e = &p.all[p.view[r]];
+            e.dir && !inside(&e.path)
+        });
+        let to = self.target_of(side, row)?;
+        if let Target::Dir(d) = &to {
+            if here(d) || inside(d) {
+                return None;
+            }
+        }
+        Some((Hl::Panel(side, row), to))
+    }
+
     pub fn dragging(&self) -> Option<usize> {
         self.drag.as_ref().filter(|d| d.moved).map(|_| self.panels[self.drag.as_ref().unwrap().side].picked().len())
     }
@@ -1278,6 +1437,12 @@ impl Ui {
     /// Sürükleme şu an sol menüdeki bir klasörün (Masaüstü, İndirilenler,
     /// sabitlenen, sürücü) üstünde bırakılsa gideceği yer.
     pub fn side_target(&self) -> Option<PathBuf> {
+        if let Some(h) = &self.ext_hl {
+            return match h {
+                Hl::Side(d) => Some(d.clone()),
+                Hl::Panel(..) => None,
+            };
+        }
         let d = self.drag.as_ref().filter(|d| d.moved)?;
         if !self.side_rect.contains(self.drag_at) {
             return None;
@@ -1412,6 +1577,149 @@ impl Ui {
         work(&self.mail, |m| m.send(Msg::Drives(fsx::drives())));
     }
 
+    // ------------------------------------------------------------ adres
+
+    /// Bir yerin kopyalanabilir / yazılabilir yolu (Bu bilgisayar, arama ve
+    /// çöp kutusunun yolu yok).
+    fn loc_path(&self, side: usize, loc: &Loc) -> Option<PathBuf> {
+        match loc {
+            Loc::Dir(d) => {
+                // Açılmış arşivin geçici klasörü yerine arşivin kendi yolu.
+                if let Some(u) = self.panels[side].unpacked.as_ref() {
+                    if let Ok(rel) = d.strip_prefix(&u.root) {
+                        return Some(u.archive.join(rel));
+                    }
+                }
+                Some(d.clone())
+            }
+            Loc::Zip(f, inner) => Some(if inner.is_empty() { f.clone() } else { f.join(inner.replace('/', "\\")) }),
+            _ => None,
+        }
+    }
+
+    fn copy_text(&mut self, text: String) {
+        carlui_ui::textarea::set_clipboard(&text);
+        self.say(vec![t!("Kopyalandı", "Copied").into(), text], false);
+    }
+
+    /// Adres çubuğunu yazı kipine alır; yol tümüyle seçili gelir.
+    fn edit_address(&mut self, side: usize) {
+        self.side = side;
+        let loc = self.panels[side].loc.clone();
+        let text = self.loc_path(side, &loc).map(|p| p.display().to_string()).unwrap_or_default();
+        let mut field = Field::new(&text);
+        field.key(0x41, true);
+        self.addr = Some(Addr { field, side, sugg: Vec::new(), pick: None, bad: false });
+        self.focus = Focus::Address;
+    }
+
+    /// Yazılanın son parçasıyla başlayan alt klasörleri bulur.
+    fn suggest(&mut self) {
+        let Some(a) = self.addr.as_mut() else { return };
+        a.bad = false;
+        a.pick = None;
+        a.sugg.clear();
+        let full = expand(&a.field.text);
+        let s = full.to_string_lossy().into_owned();
+        let Some(cut) = s.rfind('\\') else { return };
+        let (dir, prefix) = (PathBuf::from(&s[..=cut]), s[cut + 1..].to_lowercase());
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        let hidden = show_hidden();
+        let mut v: Vec<PathBuf> = rd
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                n.starts_with(&prefix) && (hidden || !prefix.is_empty() || !n.starts_with('.')) && n != prefix
+            })
+            .map(|e| e.path())
+            .collect();
+        v.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        v.truncate(8);
+        a.sugg = v;
+    }
+
+    /// Öneriyi kutuya yazar (Tab): sonuna `\` eklenir, alt klasörleri gelir.
+    fn complete(&mut self) {
+        let Some(a) = self.addr.as_mut() else { return };
+        let Some(p) = a.sugg.get(a.pick.unwrap_or(0)) else { return };
+        a.field.text = format!("{}\\", p.display());
+        self.suggest();
+    }
+
+    /// Enter: yazılan yere (ya da seçili öneriye) git.
+    fn address_go(&mut self) {
+        let Some(a) = self.addr.as_ref() else { return };
+        let side = a.side;
+        let raw = a.field.text.trim().to_string();
+        let target = match a.pick.and_then(|i| a.sugg.get(i)) {
+            Some(p) => p.clone(),
+            None => expand(&raw),
+        };
+        let lower = raw.to_lowercase();
+        let loc = if raw.is_empty() || lower == "this pc" || lower == "bu bilgisayar" {
+            Some((Loc::Drives, None))
+        } else if target.is_dir() {
+            Some((Loc::Dir(target), None))
+        } else if target.is_file() {
+            // Dosya yazıldıysa bulunduğu klasör açılır, dosya seçili gelir.
+            let name = target.file_name().map(|n| n.to_string_lossy().into_owned());
+            target.parent().map(|d| (Loc::Dir(d.to_path_buf()), name))
+        } else {
+            None
+        };
+        let Some((loc, keep)) = loc else {
+            if let Some(a) = self.addr.as_mut() {
+                a.bad = true;
+            }
+            self.say(vec![t!(format!("“{raw}” bulunamadı."), format!("Can't find “{raw}”."))], true);
+            return;
+        };
+        self.addr = None;
+        self.focus = Focus::Panel;
+        self.side = side;
+        self.navigate(side, loc);
+        if let Some(k) = keep {
+            self.panels[side].keep = vec![k];
+        }
+    }
+
+    /// Adres çubuğunda sağ tık; `crumb` = üstüne tıklanan yol parçası.
+    fn address_menu(&mut self, side: usize, crumb: Option<Loc>) {
+        self.side = side;
+        let here = self.panels[side].loc.clone();
+        let cur = self.loc_path(side, &here);
+        let part = crumb.as_ref().and_then(|l| self.loc_path(side, l)).filter(|p| cur.as_ref().is_none_or(|c| !fsx::same(c, p)));
+        let mut rows = Vec::new();
+        if cur.is_some() {
+            rows.push(item(1, t!("Adresi kopyala", "Copy address"), '\u{E8C8}'));
+            rows.push(item(2, t!("Adresi metin olarak kopyala (tırnaklı)", "Copy address as text (quoted)"), '\u{E8C8}'));
+        }
+        if let Some(p) = &part {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+            rows.push(item(3, &t!(format!("“{name}” konumunu kopyala"), format!("Copy “{name}” location")), '\u{E8C8}'));
+        }
+        rows.push(Row::Sep);
+        rows.push(item(4, t!("Adresi düzenle   Ctrl+L", "Edit address   Ctrl+L"), '\u{E70F}'));
+        let open = part.clone().or(cur.clone()).filter(|p| p.is_dir());
+        if open.is_some() {
+            rows.push(item(5, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
+        }
+        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        match id {
+            1 => self.copy_text(cur.map(|p| p.display().to_string()).unwrap_or_default()),
+            2 => self.copy_text(cur.map(|p| format!("\"{}\"", p.display())).unwrap_or_default()),
+            3 => self.copy_text(part.map(|p| p.display().to_string()).unwrap_or_default()),
+            4 => self.edit_address(side),
+            5 => {
+                if let Some(d) = open {
+                    fsx::explore(&d);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Sol menüde sağ tık.
     fn nav_menu(&mut self, loc: Loc) {
         let dir = loc.dir().map(Path::to_path_buf);
@@ -1523,8 +1831,24 @@ impl View for Ui {
         if self.modal.is_some() && !matches!(a, A::ModalOk | A::ModalCancel | A::ModalField) {
             return;
         }
+        // Adres kutusunun dışına tıklamak yazı kipini kapatır.
+        if self.focus == Focus::Address && !matches!(a, A::AddrField | A::AddrPick(_) | A::Address(_)) {
+            self.addr = None;
+            self.focus = Focus::Panel;
+        }
         match a {
-            A::Nothing | A::Splitter => {}
+            A::Nothing | A::Splitter | A::AddrField => {}
+            A::Address(s) => {
+                if self.focus != Focus::Address {
+                    self.edit_address(s);
+                }
+            }
+            A::AddrPick(i) => {
+                if let Some(a) = self.addr.as_mut() {
+                    a.pick = Some(i);
+                }
+                self.address_go();
+            }
             A::Search => self.focus = Focus::Search,
             A::Scope(s) => {
                 self.scope = s;
@@ -1594,6 +1918,10 @@ impl View for Ui {
                 self.panels[s].refilter_keep(show_hidden());
             }
             A::PickDir => self.pick_dir(),
+            A::PickAll => {
+                self.pick_all = !self.pick_all;
+                self.apply_pick_rule();
+            }
             A::PickSel => self.pick_selected(),
             A::PickCancel => unsafe {
                 let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -1628,6 +1956,9 @@ impl View for Ui {
             A::Row(s, r) => (s, Some(r)),
             A::List(s) => (s, None),
             A::Nav(loc) => return self.nav_menu(loc),
+            // Adres çubuğu: yolu kopyala / düzenle.
+            A::Address(s) => return self.address_menu(s, None),
+            A::Go(s, loc) => return self.address_menu(s, Some(loc)),
             _ => return,
         };
         self.side = side;
@@ -1862,6 +2193,12 @@ impl View for Ui {
     fn char(&mut self, c: char, _ctx: &mut Ctx) {
         match self.focus {
             Focus::Search => self.search.char(c),
+            Focus::Address => {
+                if let Some(a) = self.addr.as_mut() {
+                    a.field.char(c);
+                }
+                self.suggest();
+            }
             Focus::Modal => {
                 if let Some(m) = self.modal.as_mut() {
                     m.field.char(c);
@@ -1918,6 +2255,44 @@ impl View for Ui {
                     TAB | 0x28 => self.focus = Focus::Panel,
                     _ => {
                         self.search.key(vk, ctrl);
+                    }
+                }
+                true
+            }
+            Focus::Address => {
+                let Some(a) = self.addr.as_mut() else {
+                    self.focus = Focus::Panel;
+                    return true;
+                };
+                let n = a.sugg.len();
+                match vk {
+                    ENTER => self.address_go(),
+                    ESC if a.pick.is_some() || !a.sugg.is_empty() => {
+                        a.sugg.clear();
+                        a.pick = None;
+                    }
+                    ESC => {
+                        self.addr = None;
+                        self.focus = Focus::Panel;
+                    }
+                    TAB => self.complete(),
+                    0x26 | 0x28 if n > 0 => {
+                        let down = vk == 0x28;
+                        a.pick = match a.pick {
+                            None if down => Some(0),
+                            None => Some(n - 1),
+                            Some(i) if down => (i + 1 < n).then_some(i + 1),
+                            Some(i) => i.checked_sub(1),
+                        };
+                    }
+                    0x26 | 0x28 => {}
+                    _ => {
+                        if a.field.key(vk, ctrl) {
+                            // Yalnız yazıyı değiştiren tuşlar önerileri yeniler.
+                            if matches!(vk, 0x08 | 0x2E) || (ctrl && vk == 0x56) {
+                                self.suggest();
+                            }
+                        }
                     }
                 }
                 true
@@ -1992,6 +2367,62 @@ impl View for Ui {
         self.load(0);
         self.load(1);
         self.scan_drives();
+        unsafe {
+            // Gezgin'den / masaüstünden bırakılanları kabul et (WM_DROPFILES).
+            // Yönetici olarak açıldıysa düşük yetkili Gezgin'in mesajları da geçsin.
+            for m in [WM_DROPFILES, WM_COPYDATA, 0x0049 /* WM_COPYGLOBALDATA */] {
+                let _ = ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, None);
+            }
+            // OLE bırakma hedefi: sürüklerken hedef vurgulanır (+ WM_DROPFILES yedeği).
+            view::accept_drops::<Ui>(hwnd);
+        }
+    }
+
+    fn drop_over(&mut self, paths: &[PathBuf], at: (f32, f32), keys: u32, _ctx: &mut Ctx) -> u32 {
+        self.drag_at = at;
+        match self.ext_pick(paths, at) {
+            Some((hl, to)) => {
+                let mv = drop_moves(paths, &to, keys);
+                self.ext_hl = Some(hl);
+                if mv {
+                    view::DROP_MOVE
+                } else {
+                    view::DROP_COPY
+                }
+            }
+            None => {
+                self.ext_hl = None;
+                view::DROP_NONE
+            }
+        }
+    }
+
+    fn drop_leave(&mut self, _ctx: &mut Ctx) {
+        self.ext_hl = None;
+    }
+
+    fn dropped(&mut self, paths: Vec<PathBuf>, at: (f32, f32), keys: u32, _ctx: &mut Ctx) {
+        self.ext_hl = None;
+        unsafe {
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+        if paths.is_empty() {
+            return;
+        }
+        let Some((hl, to)) = self.ext_pick(&paths, at) else {
+            self.say(vec![t!("Buraya bırakılamaz.", "Can't drop here.").into()], true);
+            return;
+        };
+        if let Hl::Panel(side, _) = hl {
+            self.side = side;
+        }
+        let mv = drop_moves(&paths, &to, keys);
+        let src = paths[0].parent().map(Path::to_path_buf).unwrap_or_default();
+        let items = paths
+            .into_iter()
+            .map(|p| Entry { name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), dir: p.is_dir(), path: p, ..Default::default() })
+            .collect();
+        self.later(Op::Transfer { items, src: Loc::Dir(src), ro: false, to, mv });
     }
 
     fn closing(&mut self) -> bool {
@@ -2023,6 +2454,8 @@ impl Ui {
                 self.side = 1 - self.side;
             }
             0x0D if self.pick.is_some() && ctrl => self.pick_dir(),
+            // Klasör seçicide Enter klasöre girer (Seç düğmesi seçer).
+            0x0D if self.pick.is_some() && self.pick_info.kind == PickKind::Folder => self.open_current(self.side),
             0x0D if self.pick.is_some() => self.pick_selected(),
             0x0D => self.open_current(self.side),
             0x08 => {
@@ -2070,6 +2503,10 @@ impl Ui {
             }
             0x74 => self.transfer_to_other(false),
             0x75 => self.transfer_to_other(true),
+            // Ctrl+L, Alt+D, F4: adresi yazarak düzenle (Gezgin gibi).
+            0x4C if ctrl => self.edit_address(self.side),
+            0x44 if alt() => self.edit_address(self.side),
+            0x73 => self.edit_address(self.side),
             0x44 if ctrl => self.click(A::Split, &mut Ctx { hwnd: self.hwnd, close: false }),
             0x50 if alt() => self.click(A::Preview, &mut Ctx { hwnd: self.hwnd, close: false }),
             0x76 => self.new_dir(),
@@ -2110,7 +2547,14 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         let s = a.to_string_lossy().to_ascii_lowercase();
         s == "shell:recyclebinfolder" || s.contains("645ff040-5081-101b-9f08-00aa002f954e")
     });
-    let mut left = Panel::new(if trash { Loc::Trash } else { start(args.first(), saved.left, fsx::home()) });
+    // Seçici kip: kutunun türü, süzgeci ve gösterdiği klasör (oradan başlanır).
+    let pick_info = pick.map(|d| carlui_core::filedlg::info(HWND(d as _))).unwrap_or_default();
+    if pick.is_some() {
+        info!("seçici: {:?}, süzgeç “{}” {:?}, klasör {:?}", pick_info.kind, pick_info.filter, pick_info.exts, pick_info.dir);
+        *PICK_RULE.lock().unwrap_or_else(|e| e.into_inner()) = Some((pick_info.kind, pick_info.exts.clone(), false));
+    }
+    let first = pick_info.dir.clone().or_else(|| args.first().cloned());
+    let mut left = Panel::new(if trash { Loc::Trash } else { start(first.as_ref(), saved.left, fsx::home()) });
     let mut right = Panel::new(start(args.get(1), saved.right, downloads));
     left.sort = saved.sort[0];
     right.sort = saved.sort[1];
@@ -2149,6 +2593,7 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         staged: None,
         drop_desktop: false,
         band: None,
+        ext_hl: None,
         drag_at: (0.0, 0.0),
         last_click: None,
         geo: [Geo::default(); 2],
@@ -2160,9 +2605,13 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         hover_thumb: None,
         hover_since: None,
         pick,
+        pick_info,
+        pick_all: false,
         shown: String::new(),
         hwnd: HWND::default(),
         ticks: 0,
+        addr: None,
+        addr_rect: R::default(),
     };
     let mut ui = ui;
     if let Some(a) = archive {

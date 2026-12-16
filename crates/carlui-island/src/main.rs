@@ -597,7 +597,8 @@ impl App {
         // Yalnızca çalıyor/durdu değiştiyse de öyle: oynat simgesi, dalga ve
         // ekolayzır yerinde geçer.
         if let (Some(cur), Some(n)) = (&self.media, &new) {
-            let vol = |m: &media::Snap| m.extras.and_then(|x| x.volume);
+            // Ses ve kalbin varlığı da aynıysa: kalp gelip gidiyorsa yuvası kurulmalı.
+            let vol = |m: &media::Snap| (m.extras.and_then(|x| x.volume), m.extras.is_some_and(|x| x.liked.is_some()));
             let play = cur.playing != n.playing;
             let same = {
                 let mut t = n.clone();

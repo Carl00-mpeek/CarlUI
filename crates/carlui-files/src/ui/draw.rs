@@ -3,7 +3,7 @@
 //! sürükleme etiketi. Yalnızca görünen satırlar çizilir; simgeler kare
 //! başına sınırlı sayıda okunur.
 
-use super::{alt, icons, panel::Loc, panel::Panel, Focus, Geo, ModalKind, Ui, A};
+use super::{alt, icons, panel::Loc, panel::Panel, Focus, Geo, ModalKind, PickKind, Ui, A};
 use crate::fsx::{self, Entry};
 use carlui_ui::{
     paint::{Align, Painter, R, RED, TEXT},
@@ -67,6 +67,7 @@ pub fn paint(ui: &mut Ui, p: &mut P, w: f32, h: f32) {
     bottom_bar(ui, p, R::new(PAD, h - PAD - BAR, w - PAD * 2.0, BAR));
     toast(ui, p, w, h);
     ghost(ui, p, target);
+    addr_list(ui, p);
     hover_thumb(ui, p, w, h);
     modal(ui, p, w, h);
 }
@@ -95,16 +96,40 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
     let sx = bx0 - 10.0 - sw - 37.0;
     // Adres kutusu.
     let ar = R::new(x, y, (sx - 10.0 - x).max(80.0), bh);
-    p.round(ar, 6.0, 0xFFFFFF, 0.05);
-    p.outline(ar, 6.0, 0xFFFFFF, 0.10);
+    ui.addr_rect = ar;
     let g = match pn.loc {
         Loc::Drives => '\u{EDA2}',
         Loc::Search(..) => '\u{E721}',
         Loc::Trash => '\u{E74D}',
         _ => '\u{E8B7}',
     };
-    p.glyph(g, R::new(ar.x + 6.0, y, 20.0, bh), 13.0, TEXT, 0.7);
-    crumb_row(ui, p, s, R::new(ar.x + 28.0, y + 3.0, ar.w - 32.0, bh - 6.0));
+    match ui.addr.as_ref().filter(|_| ui.focus == Focus::Address) {
+        // Yazı kipi: yol düz metin olarak, sağda ne yapılacağı ipucu.
+        Some(a) => {
+            let hint = t!("Enter git · Tab tamamla · Esc", "Enter go · Tab complete · Esc");
+            let hw = p.fonts.width(hint, 11.0, false) + 16.0;
+            // İpucu yalnız yazının üstüne binmiyorsa görünür.
+            let show_hint = p.fonts.width(&a.field.text, 13.0, false) + hw + 40.0 < ar.w;
+            a.field.paint(p, ar, true, t!("Bir yol yazın (ör. C:\\Users, %APPDATA%, ~\\Desktop)", "Type a path (e.g. C:\\Users, %APPDATA%, ~\\Desktop)"), A::AddrField);
+            if a.bad {
+                p.outline(ar, 6.0, RED, 0.95);
+            }
+            if show_hint {
+                let hr = R::new(ar.right() - hw - 4.0, ar.y + 7.0, hw, ar.h - 14.0);
+                p.round(hr, 4.0, 0x000000, 0.55);
+                p.text(hint, hr, 11.0, false, TEXT, 0.5, Align::Center);
+            }
+        }
+        None => {
+            let hot = p.hover(ar);
+            p.round(ar, 6.0, 0xFFFFFF, if hot { 0.07 } else { 0.05 });
+            p.outline(ar, 6.0, 0xFFFFFF, if hot { 0.16 } else { 0.10 });
+            // Boş yere tıklamak yazı kipine geçer; parçalar üstte kalır.
+            p.hit(ar, A::Address(s));
+            p.glyph(g, R::new(ar.x + 6.0, y, 20.0, bh), 13.0, TEXT, 0.7);
+            crumb_row(ui, p, s, R::new(ar.x + 28.0, y + 3.0, ar.w - 32.0, bh - 6.0));
+        }
+    }
     // Arama kapsamı düğmesi + küçük arama kutusu.
     let scope = ui.scope.min(1);
     p.button(R::new(sx, y, 34.0, bh), Some(if scope == 0 { '\u{E8B7}' } else { '\u{E774}' }), "", A::Scope(1 - scope), true, false);
@@ -136,6 +161,35 @@ fn top(ui: &mut Ui, p: &mut P, w: f32) {
         p.outline(spr, 6.0, p.accent, 0.9);
         x += 37.0;
         p.button(R::new(x, y, 34.0, bh), Some('\u{E8AB}'), "", A::Swap, true, false);
+    }
+}
+
+/// Adres yazılırken altında açılan öneri listesi: yazılanla başlayan alt
+/// klasörler; eşleşen baş vurgulu, ↑/↓ ile seçilir, Tab tamamlar.
+fn addr_list(ui: &Ui, p: &mut P) {
+    let Some(a) = ui.addr.as_ref().filter(|a| ui.focus == Focus::Address && !a.sugg.is_empty()) else { return };
+    let ar = ui.addr_rect;
+    let rh = 28.0;
+    let r = R::new(ar.x, ar.bottom() + 4.0, ar.w.min(560.0), a.sugg.len() as f32 * rh + 8.0);
+    p.round(r, 8.0, 0x1C1C20, 0.98);
+    p.outline(r, 8.0, 0xFFFFFF, 0.12);
+    let typed = a.field.text.rsplit(['\\', '/']).next().unwrap_or("").chars().count();
+    for (i, path) in a.sugg.iter().enumerate() {
+        let row = R::new(r.x + 4.0, r.y + 4.0 + i as f32 * rh, r.w - 8.0, rh);
+        if a.pick == Some(i) {
+            p.round(row, 5.0, p.accent, 0.35);
+        } else if p.hover(row) {
+            p.round(row, 5.0, 0xFFFFFF, 0.07);
+        }
+        p.glyph('\u{E8B7}', R::new(row.x + 6.0, row.y, 18.0, rh), 13.0, TEXT, 0.75);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let cut = name.char_indices().nth(typed).map_or(name.len(), |(i, _)| i);
+        let (head, tail) = name.split_at(cut);
+        let tx = row.x + 30.0;
+        let hw = p.fonts.width(head, 13.0, true);
+        p.text(head, R::new(tx, row.y, hw + 2.0, rh), 13.0, true, TEXT, 0.95, Align::Left);
+        p.text(tail, R::new(tx + hw, row.y, (row.right() - tx - hw - 8.0).max(0.0), rh), 13.0, false, TEXT, 0.75, Align::Left);
+        p.hit(row, A::AddrPick(i));
     }
 }
 
@@ -568,21 +622,48 @@ fn bottom_bar(ui: &mut Ui, p: &mut P, r: R) {
         p.button(R::new(r.right() - 100.0, r.y + 4.0, 94.0, r.h - 8.0), Some('\u{E711}'), t!("İptal", "Cancel"), A::Cancel, !j.prog.cancelled(), true);
     } else if ui.pick.is_some() {
         // Seçici kip: Aç/Kaydet kutusu için dosya ya da klasör seçilir.
+        // Kutunun türüne göre: klasör seç, dosya aç ya da kaydet.
         p.card(r);
-        let bw = [94.0, 156.0, 98.0, 140.0];
-        let right = r.right() - 6.0 - bw.iter().sum::<f32>() - 18.0;
-        p.glyph('\u{E8B7}', R::new(r.x + 10.0, r.y, 20.0, r.h), 14.0, p.accent, 1.0);
-        let hint = t!("Dosyaya çift tıklayın. Ctrl+Enter bu klasörü verir.", "Double-click a file. Ctrl+Enter uses this folder.");
+        let info = &ui.pick_info;
+        let pn = &ui.panels[ui.side];
+        let here = pn.loc.dir().is_some() && pn.unpacked.is_none();
+        let (glyph, hint, dir_label, sel_label) = match info.kind {
+            PickKind::Folder => ('\u{E8B7}', t!("Klasör seçin: çift tıklayınca içine girer, Seç seçili klasörü verir.", "Pick a folder: double-click to enter, Pick uses the selected one."), t!("Bu klasörü seç", "Select this folder"), t!("Seç", "Pick")),
+            PickKind::Save => ('\u{E74E}', t!("Kaydedilecek yeri seçin (ya da üzerine yazılacak dosyaya çift tıklayın).", "Choose where to save (or double-click a file to replace it)."), t!("Buraya kaydet", "Save here"), t!("Bunun üstüne", "Replace")),
+            PickKind::Open => ('\u{E8E5}', t!("Dosyaya çift tıklayın. Ctrl+Enter bu klasörü verir.", "Double-click a file. Ctrl+Enter uses this folder."), t!("Bu klasörü kullan", "Use this folder"), t!("Seç", "Pick")),
+        };
+        let any = match info.kind {
+            PickKind::Folder => here,
+            _ => pn.selected().any(|e| !e.dir),
+        };
+        let fw = |p: &P, s: &str| p.fonts.width(s, 13.0, false) + 46.0;
+        let mut x = r.right() - 6.0;
+        let mut put = |p: &mut P, w: f32, g: char, s: &str, a: A, en: bool, primary: bool| {
+            x -= w;
+            p.button(R::new(x, r.y + 4.0, w, r.h - 8.0), Some(g), s, a, en, primary);
+            x -= 6.0;
+        };
+        let (wc, wd, ws, wn) = (fw(p, t!("Vazgeç", "Cancel")), fw(p, dir_label), fw(p, sel_label), fw(p, t!("Windows kutusu", "Windows dialog")));
+        put(p, wc, '\u{E711}', t!("Vazgeç", "Cancel"), A::PickCancel, true, false);
+        // Klasör ve kaydetmede asıl iş "bu klasör"; açmada seçili dosya.
+        let dir_first = info.kind != PickKind::Open;
+        put(p, wd, '\u{E8B7}', dir_label, A::PickDir, here, dir_first);
+        put(p, ws, '\u{E73E}', sel_label, A::PickSel, any, !dir_first);
+        put(p, wn, '\u{E737}', t!("Windows kutusu", "Windows dialog"), A::PickNative, true, false);
+        // Dosya türü süzgeci: kutudakiyle aynı; tıklayınca tüm dosyalar.
+        if !info.exts.is_empty() {
+            let shown: Vec<String> = info.exts.iter().take(4).map(|e| format!(".{e}")).collect();
+            let more = if info.exts.len() > 4 { " …" } else { "" };
+            let label = if ui.pick_all { t!("Tüm dosyalar", "All files").to_string() } else { format!("{}{more}", shown.join(" ")) };
+            let w = fw(p, &label).min(220.0);
+            put(p, w, '\u{E71C}', &label, A::PickAll, true, false);
+            if !ui.pick_all {
+                p.outline(R::new(x + 6.0, r.y + 4.0, w, r.h - 8.0), 6.0, p.accent, 0.8);
+            }
+        }
+        let right = x;
+        p.glyph(glyph, R::new(r.x + 10.0, r.y, 20.0, r.h), 14.0, p.accent, 1.0);
         p.text(hint, R::new(r.x + 36.0, r.y, (right - r.x - 40.0).max(0.0), r.h), 12.5, false, TEXT, 0.75, Align::Left);
-        let mut x = r.right() - 6.0 - bw[2];
-        p.button(R::new(x, r.y + 4.0, bw[2], r.h - 8.0), Some('\u{E711}'), t!("Vazgeç", "Cancel"), A::PickCancel, true, false);
-        x -= bw[1] + 6.0;
-        p.button(R::new(x, r.y + 4.0, bw[1], r.h - 8.0), Some('\u{E8B7}'), t!("Bu klasörü kullan", "Use this folder"), A::PickDir, ui.panels[ui.side].loc.dir().is_some(), false);
-        x -= bw[0] + 6.0;
-        let any = ui.panels[ui.side].selected().any(|e| !e.dir);
-        p.button(R::new(x, r.y + 4.0, bw[0], r.h - 8.0), Some('\u{E73E}'), t!("Seç", "Pick"), A::PickSel, any, false);
-        x -= bw[3] + 6.0;
-        p.button(R::new(x, r.y + 4.0, bw[3], r.h - 8.0), Some('\u{E737}'), t!("Windows kutusu", "Windows dialog"), A::PickNative, true, false);
     }
 }
 

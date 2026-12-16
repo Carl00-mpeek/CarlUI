@@ -4,7 +4,7 @@
 use carlui_core::theme::Theme;
 use windows::{
     core::*,
-    Foundation::{IReference, PropertyValue, TimeSpan},
+    Foundation::{IReference, Numerics::Vector2, PropertyValue, TimeSpan},
     UI::Composition::*,
 };
 
@@ -167,6 +167,29 @@ impl Motion {
     pub fn animate(&self, v: &impl Interface, prop: &HSTRING, target: f32, damping: f32, period_ms: i64, delay_ms: i64) -> Result<()> {
         let obj: CompositionObject = v.cast()?;
         obj.StartAnimation(prop, &self.motion(target, damping, period_ms, delay_ms)?)
+    }
+
+    /// Ölçeği anahtar karelerle iki eksende birlikte sürer: `frames` (0–1 arası
+    /// an, değer). Yumuşak hızlanıp yavaşlar; süreler temadaki hızla çarpılır.
+    /// Hareket azaltılmışken (hız 0) son değere hemen geçer.
+    pub fn scale_keys(&self, v: &impl Interface, frames: &[(f32, f32)], ms: i64, delay_ms: i64) -> Result<()> {
+        let obj: CompositionObject = v.cast()?;
+        let a = self.comp.CreateScalarKeyFrameAnimation()?;
+        if self.speed <= 0.0 {
+            a.InsertKeyFrame(1.0, frames.last().map_or(1.0, |f| f.1))?;
+            a.SetDuration(ts(1))?;
+        } else {
+            let ease = self.comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.3, Y: 0.0 }, Vector2 { X: 0.2, Y: 1.0 })?;
+            for &(at, val) in frames {
+                a.InsertKeyFrameWithEasingFunction(at, val, &ease)?;
+            }
+            a.SetDuration(ts(self.scaled(ms)))?;
+            if delay_ms > 0 {
+                a.SetDelayTime(ts(self.scaled(delay_ms)))?;
+            }
+        }
+        obj.StartAnimation(h!("Scale.X"), &a)?;
+        obj.StartAnimation(h!("Scale.Y"), &a)
     }
 
     /// Doğrusal-yumuşak geçiş (opaklık gibi spring'in fazla olduğu yerler için).

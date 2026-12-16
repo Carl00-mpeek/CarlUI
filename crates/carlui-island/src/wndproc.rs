@@ -90,7 +90,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         }
                         Hit::Pill if a.island.view != View::Search => a.island.press(true),
                         // Basıldığı an tepki: yuva küçülür (komut bırakınca gider).
-                        Hit::Shuffle | Hit::Repeat | Hit::Play | Hit::Prev | Hit::Next => a.island.press_extra(h, true),
+                        Hit::Shuffle | Hit::Repeat | Hit::Like | Hit::Play | Hit::Prev | Hit::Next => a.island.press_extra(h, true),
                         _ => {}
                     }
                     // Medya kartında basılı tutup sağa/sola ya da yukarı/aşağı

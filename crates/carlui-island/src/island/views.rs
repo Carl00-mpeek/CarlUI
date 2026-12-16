@@ -5,6 +5,11 @@ use super::*;
 
 /// Spotify'ın akıllı karıştırma (mix) yeşili.
 const SPOTIFY_GREEN: Rgba = Rgba(30, 215, 96, 255);
+/// Beğenilen şarkının kalbi.
+const LIKE_RED: Rgba = Rgba(255, 56, 86, 255);
+/// Beğenince: kırmızının kalbi doldurma süresi, sonra kalbin büyüyüp dönmesi (ms).
+const LIKE_FILL_MS: i64 = 260;
+const LIKE_BEAT_MS: i64 = 320;
 /// Karıştır/döngü yuvasının genişliği ve yüksekliği (DIP).
 const EXTRA_SLOT: f32 = 40.0;
 
@@ -19,6 +24,9 @@ impl Island {
         let sw = (EXTRA_SLOT * s).round();
         let kids = slot.Children()?;
         kids.RemoveAll()?;
+        if hit == Hit::Like {
+            return self.fill_like(gfx, &kids, sw, x, prev);
+        }
         let (glyph, on, enabled, changed) = if hit == Hit::Shuffle {
             ('\u{E8B1}', x.shuffle, x.can_shuffle, prev.is_some_and(|p| (p.shuffle, p.smart) != (x.shuffle, x.smart)))
         } else {
@@ -52,6 +60,45 @@ impl Island {
                 Self::pop(&dot, d, d, 0.0)?;
                 self.motion.scale(&dot, 1.0, 0.6, 55, 40)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Beğen yuvası: beğenilmemişken soluk, içi boş kalp; beğenilince kırmızı.
+    /// Beğenince kırmızı dolgu kalbin ortasından büyüyerek içini doldurur,
+    /// dolunca kalp bir an büyüyüp eski boyutuna döner. Beğeni kalkınca dolgu
+    /// ortaya doğru küçülüp kaybolur. Hepsi compositor'de akar.
+    fn fill_like(&self, gfx: &Gfx, kids: &VisualCollection, sw: f32, x: crate::media::Extras, prev: Option<crate::media::Extras>) -> Result<()> {
+        let Some(on) = x.liked else { return Ok(()) };
+        let s = self.s;
+        let changed = prev.is_some_and(|p| p.liked.is_some() && p.liked != x.liked);
+        let size = (17.0 * s).round();
+        let outline = self.text.glyph(gfx, '\u{EB51}', size, if on { 1.0 } else { 0.6 })?;
+        let solid = self.text.glyph(gfx, '\u{EB52}', size, 1.0)?;
+        let (gw, gh) = (outline.width, outline.height);
+        let (gx, gy) = (((sw - gw) / 2.0).round(), ((sw - gh) / 2.0 - 2.0 * s).round());
+        // Kalp ve dolgusu tek katmanda: "büyüyüp dönme" ikisini birlikte ölçekler.
+        let heart = self.comp.CreateContainerVisual()?;
+        heart.SetSize(v2(sw, sw))?;
+        heart.SetCenterPoint(Vector3 { X: gx + gw / 2.0, Y: gy + gh / 2.0, Z: 0.0 })?;
+        let hk = heart.Children()?;
+        let fill = self.tinted(&solid.surface, solid.width, solid.height, gx, gy, LIKE_RED)?;
+        fill.SetCenterPoint(Vector3 { X: solid.width / 2.0, Y: solid.height / 2.0, Z: 0.0 })?;
+        hk.InsertAtTop(&fill)?;
+        let line = if on { self.tinted(&outline.surface, gw, gh, gx, gy, LIKE_RED)? } else { self.sprite(&outline.surface, gw, gh, gx, gy)? };
+        hk.InsertAtTop(&line)?;
+        kids.InsertAtTop(&heart)?;
+        let still = !changed;
+        match (on, still) {
+            (true, true) => {}
+            (false, true) => fill.SetScale(Vector3 { X: 0.0, Y: 0.0, Z: 1.0 })?,
+            (true, false) => {
+                // Dolgu ortadan dolar, sonra kalp büyüyüp geri döner.
+                fill.SetScale(Vector3 { X: 0.0, Y: 0.0, Z: 1.0 })?;
+                self.motion.scale_keys(&fill, &[(1.0, 1.0)], LIKE_FILL_MS, 0)?;
+                self.motion.scale_keys(&heart, &[(0.45, 1.3), (1.0, 1.0)], LIKE_BEAT_MS, LIKE_FILL_MS - 30)?;
+            }
+            (false, false) => self.motion.scale_keys(&fill, &[(1.0, 0.0)], 200, 0)?,
         }
         Ok(())
     }
@@ -193,14 +240,15 @@ impl Island {
                 Self::place(&a, (6.0 * s).round(), ((compact_h - apx) / 2.0).round())?;
                 kids.InsertAtTop(&a)?;
                 let lyric_mode = lyr.is_some();
+                let eq_w = self.eq_width();
                 // Rozet: sözlerde ekolayzırın soluna, yoksa saatin sağına.
                 let badge_x = match &badge {
-                    Some((_, bw)) if lyric_mode => (w - 34.0 * s - bw).round(),
+                    Some((_, bw)) if lyric_mode => (w - 21.0 * s - eq_w - bw).round(),
                     _ => ((w + tw) / 2.0 + 8.0 * s).round(),
                 };
                 if let Some(l) = lyr {
                     let x = (6.0 * s + apx + 10.0 * s).round();
-                    let right = if badge.is_some() { w - badge_x + 4.0 * s } else { 30.0 * s };
+                    let right = if badge.is_some() { w - badge_x + 4.0 * s } else { 17.0 * s + eq_w };
                     self.lyric_line(gfx, &kids, x, w - x - right, compact_h, l, snap.position())?;
                 } else {
                     Self::place(&t, (w - tw) / 2.0, self.mid_top(&time, 13.5, true, 200.0 * s, th, compact_h))?;
@@ -213,7 +261,7 @@ impl Island {
                     Self::place(&b, badge_x, 0.0)?;
                     kids.InsertAtTop(&b)?;
                 }
-                self.equalizer(&kids, w - 12.0 * s - 13.0 * s, ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
+                self.equalizer(&kids, (w - 12.0 * s - eq_w).round(), ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
                 // İndirme: ekolayzırın sağına simge; hap sağa doğru uzar.
                 match &m.dl {
                     Some(d) => {
@@ -270,7 +318,7 @@ impl Island {
                 Self::place(&a, pad, pad)?;
                 kids.InsertAtTop(&a)?;
                 let tx = pad + apx + 14.0 * s;
-                let tmax = w - tx - pad - 26.0 * s;
+                let tmax = w - tx - pad - 13.0 * s - self.eq_width();
                 let (t, _, th) = self.label(gfx, &snap.title, 14.5, true, tmax, 0.96)?;
                 Self::place(&t, tx, pad + 6.0 * s)?;
                 kids.InsertAtTop(&t)?;
@@ -296,7 +344,7 @@ impl Island {
                     self.hits.push((Hit::Volume, RECT { left: (vbx - 8.0 * s) as i32, top: (cy - half) as i32, right: (vbx + vbw + 8.0 * s) as i32, bottom: (cy + half) as i32 }));
                     self.volume = Some(b);
                 }
-                self.equalizer(&kids, w - pad - 13.0 * s, pad + 8.0 * s, snap.playing)?;
+                self.equalizer(&kids, (w - pad - self.eq_width()).round(), pad + 8.0 * s, snap.playing)?;
                 self.hits.push((Hit::Source, RECT { left: pad as i32, top: pad as i32, right: (w - pad) as i32, bottom: (pad + apx) as i32 }));
 
                 // İlerleme: geçen süre | çubuk | toplam süre
@@ -367,6 +415,20 @@ impl Island {
                         // Hep tıklanabilir: izin yoksa `toggle_extra` bir şey yapmaz.
                         let hw = 20.0 * s;
                         self.hits.push((hit, RECT { left: (bx - hw) as i32, top: by as i32, right: (bx + hw) as i32, bottom: (by + bh) as i32 }));
+                    }
+                    // Beğen (kalp): sıranın en sağında, döngünün yanında. Yalnızca
+                    // beğeni durumu biliniyorsa (Spotify şarkısı, hesap bağlı).
+                    if x.liked.is_some() {
+                        let bx = (w - pad - 10.0 * s).round();
+                        let slot = self.comp.CreateContainerVisual()?;
+                        slot.SetSize(v2(sw, bh))?;
+                        slot.SetCenterPoint(Vector3 { X: sw / 2.0, Y: bh / 2.0, Z: 0.0 })?;
+                        Self::place(&slot, (bx - sw / 2.0).round(), by)?;
+                        kids.InsertAtTop(&slot)?;
+                        self.fill_extra(gfx, &slot, Hit::Like, x, prev)?;
+                        self.extra_slots.push((Hit::Like, slot));
+                        let hw = 16.0 * s;
+                        self.hits.push((Hit::Like, RECT { left: (bx - hw) as i32, top: by as i32, right: (bx + hw) as i32, bottom: (by + bh) as i32 }));
                     }
                 }
 

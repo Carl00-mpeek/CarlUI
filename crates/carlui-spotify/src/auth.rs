@@ -20,7 +20,7 @@ pub const REDIRECT: &str = "http://127.0.0.1:43821/callback";
 const BIND: &str = "127.0.0.1:43821";
 const AUTH_URL: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
-const SCOPE: &str = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative";
+const SCOPE: &str = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read user-library-modify";
 /// Tarayıcıda onay için beklenen en uzun süre.
 const CONNECT_WAIT: Duration = Duration::from_secs(180);
 const FORM: &str = "Content-Type: application/x-www-form-urlencoded";
@@ -299,7 +299,7 @@ mod tests {
         assert!(!p.challenge.contains(['+', '/', '=']));
         let u = auth_url("0123456789abcdef0123456789abcdef", &p);
         assert!(u.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A43821%2Fcallback"));
-        assert!(u.contains("scope=user-read-playback-state%20user-modify-playback-state%20playlist-read-private%20playlist-read-collaborative"));
+        assert!(u.contains("scope=user-read-playback-state%20user-modify-playback-state%20playlist-read-private%20playlist-read-collaborative%20user-library-read%20user-library-modify"));
         assert!(u.contains("code_challenge_method=S256"));
     }
 
