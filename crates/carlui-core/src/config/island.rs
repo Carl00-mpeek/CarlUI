@@ -81,6 +81,16 @@ pub struct IslandConfig {
     pub media_tint: bool,
     /// Adanın görünümü.
     pub style: IslandStyle,
+    /// Spotify/Soloist çalarken medya panelinde şarkıyla birlikte akan sözler
+    /// (LRCLIB'den; istekte yalnızca şarkı adı, sanatçı ve süre gider).
+    pub lyrics: bool,
+    /// Sözler varken adanın küçük hâlinde de o anki satır akar.
+    pub lyric_line: bool,
+    /// Ctrl+Alt+→/←/↓/↑: sonraki, önceki, oynat/duraklat, karıştır.
+    pub media_keys: bool,
+    /// Kapağın rengi dock'taki çalan uygulama noktasına ve tepsideki ses
+    /// çubuğuna da geçsin (`media_tint` açıkken).
+    pub tint_everywhere: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -97,7 +107,7 @@ pub enum IslandStyle {
 
 impl Default for IslandConfig {
     fn default() -> Self {
-        Self { top_margin: 6.0, hide_over_maximized: false, media_tint: true, style: IslandStyle::Pill }
+        Self { top_margin: 6.0, hide_over_maximized: false, media_tint: true, style: IslandStyle::Pill, lyrics: true, lyric_line: true, media_keys: true, tint_everywhere: false }
     }
 }
 

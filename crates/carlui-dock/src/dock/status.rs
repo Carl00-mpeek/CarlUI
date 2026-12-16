@@ -40,6 +40,8 @@ struct Sig {
     battery: Option<(u8, bool)>,
     time: String,
     date: String,
+    /// Çalan şarkının kapak rengi (ayar açıksa): ses simgesi bu renkte.
+    tint: Option<(u8, u8, u8)>,
 }
 
 pub struct Status {
@@ -61,6 +63,8 @@ pub struct Status {
     pub hour: carlui_core::config::HourFormat,
     /// Bluetooth simgesi burada mı (ayar `dock.bluetooth_in_dock`); değilse tepside.
     pub bt_shown: bool,
+    /// Kapak rengi (media-tint); dock yazar.
+    pub tint: Option<(u8, u8, u8)>,
 }
 
 fn battery() -> Option<(u8, bool)> {
@@ -121,6 +125,7 @@ impl Status {
             at: 0.0,
             hour: Default::default(),
             bt_shown: false,
+            tint: None,
         })
     }
 
@@ -140,7 +145,7 @@ impl Status {
         });
         let (time, date) = now(self.hour);
         let bt = if self.bt_shown { bt_state() } else { None };
-        Sig { wired, bt, vol, battery: battery(), time, date }
+        Sig { wired, bt, vol, battery: battery(), time, date, tint: self.tint }
     }
 
     /// Değişiklik varsa yeniden çizer; genişlik değiştiyse true döner.
@@ -221,6 +226,9 @@ impl Status {
         let icon_f = self.format(carlui_core::os::icon_font_w(), (15.0 * s).round(), DWRITE_TEXT_ALIGNMENT_CENTER)?;
         let text_f = self.format(carlui_core::os::ui_font_w(), (12.0 * s).round(), DWRITE_TEXT_ALIGNMENT_TRAILING)?;
         let glyphs = self.glyphs();
+        // Ses simgesinin sırası (kapak rengi yalnızca ona).
+        let vol_i = self.index_of(Part::Volume);
+        let tint = self.sig.tint;
         let cell = (26.0 * s).round();
         let gap = (10.0 * s).round();
         let quick_w = cell * glyphs.len() as f32 + gap;
@@ -237,7 +245,14 @@ impl Status {
                 let x = k as f32 * cell;
                 let rect = D2D_RECT_F { left: x, top: 0.0, right: x + cell, bottom: h };
                 brush.SetOpacity(*alpha);
-                dc.DrawText(&t, &icon_f, &rect, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                match tint.filter(|_| k == vol_i) {
+                    Some((tr, tg, tb)) => {
+                        let c = D2D1_COLOR_F { r: tr as f32 / 255.0, g: tg as f32 / 255.0, b: tb as f32 / 255.0, a: 1.0 };
+                        let tb = dc.CreateSolidColorBrush(&c, None)?;
+                        dc.DrawText(&t, &icon_f, &rect, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                    }
+                    None => dc.DrawText(&t, &icon_f, &rect, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL),
+                }
             }
             brush.SetOpacity(1.0);
             let mid = h / 2.0;

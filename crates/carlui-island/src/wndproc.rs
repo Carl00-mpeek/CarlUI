@@ -19,6 +19,9 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     if let Some(r) = shots::window_message(hwnd, msg, wp, lp) {
         return r;
     }
+    if let Some(r) = mediakeys::window_message(msg, wp) {
+        return r;
+    }
     unsafe {
         match msg {
             WM_MOUSEACTIVATE => {
@@ -50,7 +53,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     match a.dragging {
                         Hit::Volume => {
                             if let Some(v) = a.island.drag_bar(Hit::Volume, x) {
-                                audio::set(&a.vols, v);
+                                a.set_app_volume(v, false);
                             }
                         }
                         Hit::Seek => {
@@ -79,13 +82,15 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         Hit::Seek | Hit::Volume => {
                             a.dragging = h;
                             SetCapture(hwnd);
-                            if let Some(v) = a.island.drag_bar(h, x) {
+                            if let Some(v) = a.island.press_bar(h, x) {
                                 if h == Hit::Volume {
-                                    audio::set(&a.vols, v);
+                                    a.set_app_volume(v, false);
                                 }
                             }
                         }
                         Hit::Pill if a.island.view != View::Search => a.island.press(true),
+                        // Basıldığı an tepki: yuva küçülür (komut bırakınca gider).
+                        Hit::Shuffle | Hit::Repeat | Hit::Play | Hit::Prev | Hit::Next => a.island.press_extra(h, true),
                         _ => {}
                     }
                     // Medya kartında basılı tutup sağa/sola ya da yukarı/aşağı
@@ -133,6 +138,12 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 with_app(|a| match wp.0 {
                     island::TIMER_REGION => a.island.region_done(),
                     island::TIMER_FX => a.island.fx_tick(),
+                    island::TIMER_LYRICS => {
+                        let pos = a.media.as_ref().map(|m| m.position());
+                        if !pos.is_some_and(|p| a.island.lyric_tick(&a.gfx, p)) {
+                            let _ = KillTimer(hwnd, island::TIMER_LYRICS);
+                        }
+                    }
                     TIMER_CLOCK => {
                         let (_, sec, _, _) = island::now_hm();
                         SetTimer(hwnd, TIMER_CLOCK, (60 - sec as u32) * 1000 + 50, None);
@@ -241,6 +252,15 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             WM_APP_MEDIA => {
                 with_app(|a| a.on_media());
+                LRESULT(0)
+            }
+            WM_APP_LYRICS => {
+                // Sözler geldi: medya paneli açıksa söz alanıyla yeniden kurulur.
+                with_app(|a| {
+                    if matches!(a.island.view, View::MediaFull | View::Hub | View::Media) {
+                        a.refresh(true);
+                    }
+                });
                 LRESULT(0)
             }
             WM_APP_EQ => {

@@ -150,6 +150,14 @@ impl App {
                     self.refresh(false);
                 }
             }
+            // Dock (yeniden) bağlandı: karıştır/döngü durumunu baştan alsın.
+            Event::Hello { module } if module.starts_with("dock") || module.starts_with("tray") => {
+                self.extras_sent = None;
+                self.tint_sent = None;
+                self.publish_tint();
+                let m = self.media.clone();
+                self.publish_extras(m.as_ref());
+            }
             Event::ShowDesktop | Event::ExplorerRestarted => unsafe {
                 let _ = SetWindowPos(self.island.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             },
@@ -165,6 +173,13 @@ impl App {
                         self.push_note(Note { app: g("app"), aumid: g("aumid"), title: g("title"), body, file, ..Default::default() });
                     }
                     "island-dump" => self.dump(),
+                    // Tepsideki rahatsız etme düğmesi (durum dosyada).
+                    "island-dnd" => self.dnd = carlui_core::quick::dnd(),
+                    // Dock önizlemesindeki karıştır/döngü düğmesi: {"shuffle": true|false}.
+                    "media-extra" => {
+                        let shuffle = data.get("shuffle").and_then(|v| v.as_bool()).unwrap_or(true);
+                        self.toggle_extra(shuffle);
+                    }
                     "assist" => self.assist_event(&data),
                     // {"secs": 300, "label": "çay"} · secs 0 = kronometre · {"stop": true}
                     "timer" => {
@@ -205,9 +220,104 @@ impl App {
         }
     }
 
+    /// Spotify'ın karıştır/döngü durumunu dock'a bildirir (önizleme kartındaki
+    /// düğmeler için); yalnızca değişince. Akıllı karıştırma (mix) ve doğru
+    /// durum yalnızca adada bilindiği için dock bunu buradan alır.
+    pub(super) fn publish_extras(&mut self, m: Option<&media::Snap>) {
+        let data = match m.and_then(|m| m.extras.map(|x| (m, x))) {
+            Some((m, x)) => serde_json::json!({
+                "app": m.app,
+                "shuffle": x.shuffle,
+                "smart": x.smart,
+                "repeat": match x.repeat { media::Repeat::Off => 0, media::Repeat::Context => 1, media::Repeat::Track => 2 },
+                "can_shuffle": x.can_shuffle,
+                "can_repeat": x.can_repeat,
+            }),
+            None => serde_json::Value::Null,
+        };
+        if self.extras_sent.as_ref() == Some(&data) {
+            return;
+        }
+        self.bus.send(&Event::Custom { name: "media-extras".into(), data: data.clone() });
+        self.extras_sent = Some(data);
+    }
+
+    /// Kapak rengini dock'a ve tepsiye bildirir (ayar açıksa); yalnızca değişince.
+    /// `{"app": "...", "rgb": [r, g, b]}`; renk yoksa `null`.
+    pub(super) fn publish_tint(&mut self) {
+        let rgb = self.island.mood_rgb().filter(|_| self.cfg.island.tint_everywhere && self.cfg.island.media_tint);
+        let data = match (rgb, self.media.as_ref()) {
+            (Some((r, g, b)), Some(m)) => serde_json::json!({ "app": m.app, "rgb": [r, g, b] }),
+            _ => serde_json::Value::Null,
+        };
+        if self.tint_sent.as_ref() == Some(&data) {
+            return;
+        }
+        self.bus.send(&Event::Custom { name: "media-tint".into(), data: data.clone() });
+        self.tint_sent = Some(data);
+    }
+
     pub(super) fn command(&mut self, cmd: Cmd) {
         if let Some(m) = &self.media {
             media::command(m, cmd);
+        }
+    }
+
+    /// Oynat/durdur: düğme, dalga ve çubuklar tıklama anında yeni duruma geçer
+    /// (yerinde, panel yeniden kurulmadan); komut arkada çalışır.
+    pub(super) fn play_pause(&mut self) {
+        let Some(m) = self.media.as_mut() else { return };
+        m.pos = m.position();
+        m.at = Some(std::time::Instant::now());
+        m.playing = !m.playing;
+        media::hold_playing(m.playing);
+        let snap = m.clone();
+        media::command(&snap, Cmd::PlayPause);
+        if !self.island.set_playing(&self.gfx, &snap) {
+            self.refresh(true);
+        }
+    }
+
+    /// Önceki/sonraki: simge basılan yöne kısa bir kayış yapar, komut arkada çalışır.
+    pub(super) fn skip(&mut self, h: Hit) {
+        self.island.kick(h);
+        self.command(if h == Hit::Next { Cmd::Next } else { Cmd::Prev });
+    }
+
+    /// Ses çubuğu: Spotify'da Spotify'ın kendi sesi (Web API), diğerlerinde
+    /// Windows'taki uygulama sesi. Sürüklerken Windows sesi canlı değişir;
+    /// Spotify'a ve kayda bırakınca (`done`) gönderilir.
+    pub(super) fn set_app_volume(&mut self, v: f32, done: bool) {
+        let Some(m) = self.media.as_mut() else { return };
+        let app = m.app.clone();
+        match m.extras.as_mut().filter(|x| x.volume.is_some()) {
+            Some(x) => {
+                let p = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+                x.volume = Some(p);
+                if done {
+                    media::hold(*x);
+                    media::set_spotify_volume(p);
+                }
+            }
+            None => crate::audio::set(&self.vols, v),
+        }
+        if done {
+            crate::volstore::save(&app, v);
+        }
+    }
+
+    /// Spotify karıştır (`true`) ya da döngü düğmesi: kart hemen değişir,
+    /// Spotify'ın gerçek durumu birazdan izleyiciden gelir.
+    pub(super) fn toggle_extra(&mut self, shuffle: bool) {
+        // Yalnızca iki düğme yerinde yeniden çizilir: yeni durum ve "pop"
+        // tıklama anında görünür, panelin geri kalanı (dalga, çubuklar)
+        // yeniden kurulmadığı için takılma olmaz. Komutun sonucu beklenmez.
+        if self.media.as_mut().is_some_and(|m| media::toggle_extra(m, shuffle)) {
+            if let Some(x) = self.media.as_ref().and_then(|m| m.extras) {
+                self.island.redraw_extras(&self.gfx, x);
+            }
+            let m = self.media.clone();
+            self.publish_extras(m.as_ref());
         }
     }
 }

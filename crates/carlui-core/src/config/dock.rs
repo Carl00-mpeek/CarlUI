@@ -109,6 +109,56 @@ pub struct DockConfig {
     /// Canlı dock: evcil hayvan ve sahneler (varsayılan kapalı).
     pub live: crate::live::LiveConfig,
     pub pinned: Vec<Pinned>,
+    /// Çalışma alanları (varsayılan kapalı): "İş", "Oyun" gibi gruplar; dock
+    /// yalnızca etkin grubun sabitlenmişlerini gösterir (açık uygulamalar her zaman görünür).
+    pub workspaces: bool,
+    pub groups: Vec<AppGroup>,
+    /// Etkin grubun adı; boşsa hepsi.
+    pub active_group: String,
+}
+
+/// Çalışma alanı: adı ve içindeki sabitlenmişler (`Pinned::group_key`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct AppGroup {
+    pub name: String,
+    pub apps: Vec<String>,
+}
+
+impl DockConfig {
+    /// Etkin çalışma alanı (kapalıysa ya da "Tümü"yse `None`).
+    pub fn active(&self) -> Option<&AppGroup> {
+        if !self.workspaces || self.active_group.is_empty() {
+            return None;
+        }
+        self.groups.iter().find(|g| g.name == self.active_group)
+    }
+
+    /// Dock'ta görünen sabitlenmişler: etkin grup varsa yalnızca onunkiler.
+    pub fn visible_pins(&self) -> Vec<Pinned> {
+        match self.active() {
+            Some(g) => self.pinned.iter().filter(|p| g.apps.contains(&p.group_key())).cloned().collect(),
+            None => self.pinned.clone(),
+        }
+    }
+
+    /// Görünenler arasındaki `k`. sıranın `pins` içindeki gerçek yeri
+    /// (etkin grup yoksa `k`'nin kendisi).
+    pub fn abs_pin_index(&self, pins: &[Pinned], k: usize) -> usize {
+        let Some(g) = self.active() else { return k.min(pins.len()) };
+        let vis: Vec<usize> = pins.iter().enumerate().filter(|(_, p)| g.apps.contains(&p.group_key())).map(|(i, _)| i).collect();
+        match vis.get(k) {
+            Some(&i) => i,
+            None => vis.last().map(|&i| i + 1).unwrap_or(pins.len()),
+        }
+    }
+}
+
+impl Pinned {
+    /// Gruplarda saklanan kimlik: AUMID, yoksa küçük harfli yol.
+    pub fn group_key(&self) -> String {
+        if self.aumid.is_empty() { self.path.to_lowercase() } else { self.aumid.to_lowercase() }
+    }
 }
 
 impl DockConfig {
@@ -153,6 +203,9 @@ impl Default for DockConfig {
             imported_taskbar_pins: false,
             live: crate::live::LiveConfig::default(),
             pinned: Vec::new(),
+            workspaces: false,
+            groups: vec![AppGroup { name: crate::t!("İş", "Work").into(), apps: Vec::new() }, AppGroup { name: crate::t!("Oyun", "Games").into(), apps: Vec::new() }],
+            active_group: String::new(),
         }
     }
 }
@@ -173,4 +226,31 @@ pub struct Pinned {
     /// Açık pencerelerle eşleştirme için hedef exe yolu (kısayolun gösterdiği).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exe: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(path: &str) -> Pinned {
+        Pinned { name: path.into(), path: path.into(), args: String::new(), icon: String::new(), aumid: String::new(), exe: String::new() }
+    }
+
+    #[test]
+    fn calisma_alani_suzer_ve_sirayi_cevirir() {
+        let mut c = DockConfig { pinned: vec![pin("A"), pin("B"), pin("C"), pin("D")], ..Default::default() };
+        c.groups = vec![AppGroup { name: "Oyun".into(), apps: vec!["b".into(), "d".into()] }];
+        c.active_group = "Oyun".into();
+        // Kapalıyken hepsi.
+        assert_eq!(c.visible_pins().len(), 4);
+        assert_eq!(c.abs_pin_index(&c.pinned, 1), 1);
+        c.workspaces = true;
+        let v: Vec<String> = c.visible_pins().into_iter().map(|p| p.path).collect();
+        assert_eq!(v, ["B", "D"]);
+        // Görünen 1. sıra (D) gerçekte 3.; sona bırakmak D'nin arkası.
+        assert_eq!(c.abs_pin_index(&c.pinned, 1), 3);
+        assert_eq!(c.abs_pin_index(&c.pinned, 2), 4);
+        c.active_group = String::new();
+        assert_eq!(c.visible_pins().len(), 4);
+    }
 }

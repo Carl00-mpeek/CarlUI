@@ -75,6 +75,31 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         110.0,
     );
 
+    f.section_info(
+        p,
+        t!("Çalışma alanları", "Workspaces"),
+        t!("\"İş\", \"Oyun\" gibi gruplar: dock yalnızca seçili grubun uygulamalarını gösterir.", "Groups like \"Work\" and \"Games\": the dock shows only the chosen group's apps."),
+    );
+    f.toggle(
+        p,
+        t!("Çalışma alanlarını kullan", "Use workspaces"),
+        t!(
+            "Dock'un boş yerine sağ tıkla grup seç; bir uygulamaya sağ tıklayıp \"İş grubuna ekle\" de. Açık uygulamalar her grupta görünür.",
+            "Right-click an empty spot on the dock to pick a group; right-click an app and choose \"Add to Work\". Running apps show in every group."
+        ),
+        c.workspaces,
+        |c| c.dock.workspaces ^= true,
+    );
+    if c.workspaces && !c.groups.is_empty() {
+        let mut items: Vec<(&str, crate::Act)> = vec![(t!("Tümü", "All"), edit(|c| c.dock.active_group.clear()))];
+        for g in &c.groups {
+            let name = g.name.clone();
+            items.push((g.name.as_str(), edit(move |c| c.dock.active_group = name.clone())));
+        }
+        let sel = c.groups.iter().position(|g| g.name == c.active_group).map(|i| i + 1).unwrap_or(0);
+        f.choice(p, t!("Etkin grup", "Active group"), "", &items, sel, 80.0);
+    }
+
     f.section(p, t!("Gösterilecekler", "Show on dock"));
     f.toggle(p, t!("Arama düğmesi", "Search button"), t!("Kapalıyken arama kısayolu ve Win tuşu yine çalışır.", "When off, the search shortcut and the Win key still work."), c.show_search, |c| c.dock.show_search ^= true);
     f.toggle(p, t!("Açık uygulamalar", "Running apps"), t!("Sabitlenmemiş açık uygulamalar da dock'ta görünür.", "Running apps that aren't pinned also appear on the dock."), c.show_running_apps, |c| c.dock.show_running_apps ^= true);

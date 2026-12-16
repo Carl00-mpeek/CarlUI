@@ -22,7 +22,7 @@ const REGISTERED: &str = r"Software\RegisteredApplications";
 const APP_NAME: &str = "Carl Office";
 
 /// (uzantı, ProgID, Türkçe ad, İngilizce ad)
-const TYPES: [(&str, &str, &str, &str); 6] = [
+pub const TYPES: [(&str, &str, &str, &str); 6] = [
     (".xlsx", "CarlUI.Office.Sheet", "Excel çalışma kitabı", "Excel workbook"),
     (".xls", "CarlUI.Office.Sheet", "Excel çalışma kitabı", "Excel workbook"),
     (".csv", "CarlUI.Office.Csv", "CSV dosyası", "CSV file"),
@@ -56,13 +56,13 @@ pub fn register(dir: &Path) -> bool {
         ok &= shell::reg_set(&classes(prog), &[("", Val::Str(name)), ("FriendlyTypeName", Val::Str(name))]);
         ok &= shell::reg_set(&classes(&format!(r"{prog}\DefaultIcon")), &[("", Val::Str(&icon))]);
         ok &= shell::reg_set(&classes(&format!(r"{prog}\shell\open\command")), &[("", Val::Str(&open))]);
-        ok &= shell::reg_set(&classes(&format!(r"{ext}\OpenWithProgids")), &[(prog, Val::Str(""))]);
+        // Sağ tıktaki "Birlikte aç" listesine yazılmaz (OpenWithProgids,
+        // SupportedTypes): Carl Office yalnızca Varsayılan uygulamalar'dan seçilir.
         // Uzantının hiç açanı yoksa Carl Office varsayılan olur; varsa dokunulmaz.
         if shell::reg_get(HKEY_CLASSES_ROOT, ext, "").is_none_or(|v| v.is_empty()) {
             ok &= shell::reg_set(&classes(ext), &[("", Val::Str(prog))]);
         }
         ok &= shell::reg_set(&format!(r"{CAPS}\FileAssociations"), &[(ext, Val::Str(prog))]);
-        ok &= shell::reg_set(&classes(&format!(r"Applications\{EXE}\SupportedTypes")), &[(ext, Val::Str(""))]);
     }
     let desc = carlui_core::t!("Hafif ofis: Excel, Word, PowerPoint ve PDF dosyalarını açar ve düzenler", "Lightweight office: opens and edits Excel, Word, PowerPoint and PDF files");
     ok &= shell::reg_set(CAPS, &[("ApplicationName", Val::Str(APP_NAME)), ("ApplicationDescription", Val::Str(desc)), ("ApplicationIcon", Val::Str(&icon))]);

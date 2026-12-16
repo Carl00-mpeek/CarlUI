@@ -155,9 +155,9 @@ impl App {
         self.input = if sandbox::on() {
             None
         } else if screens::child().is_some() {
-            Input::start(self.hwnd, edge, false, None, 0, None, None)
+            Input::start(self.hwnd, edge, false, None, 0, None, None, false)
         } else {
-            Input::start(self.hwnd, edge, !cfg.dock.live.is_off(), k.app_number_mods(), start, cfg.clipboard.enabled.then(|| k.clipboard_combo()).flatten(), k.converter_mods())
+            Input::start(self.hwnd, edge, !cfg.dock.live.is_off(), k.app_number_mods(), start, cfg.clipboard.enabled.then(|| k.clipboard_combo()).flatten(), k.converter_mods(), cfg.shots.text_select)
         };
         input::set_fullscreen(self.fullscreen);
         self.watch_locations();

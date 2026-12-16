@@ -197,6 +197,26 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         s.select_in_fullscreen,
         |c| c.shots.select_in_fullscreen ^= true,
     );
+    f.toggle(
+        p,
+        t!("Seçince hemen kopyala", "Copy as soon as you select"),
+        t!(
+            "Alanı seçip bıraktığın an görüntü panoya gider; çizim araçları açılmaz. Win+X'i etkilemez.",
+            "The image goes to the clipboard as soon as you release the selection; the drawing tools don't open. Doesn't affect Win+X."
+        ),
+        s.copy_on_select,
+        |c| c.shots.copy_on_select ^= true,
+    );
+    f.toggle(
+        p,
+        t!("Win+X: ekrandaki yazıyı seç", "Win+X: select text on screen"),
+        t!(
+            "Ekrandaki yazılar okunur; sürükleyerek seçip Ctrl+C ile kopyala. Windows'un Win+X menüsünün yerine geçer.",
+            "Text on screen is recognized; drag to select it and press Ctrl+C to copy. Replaces Windows' Win+X menu."
+        ),
+        s.text_select,
+        |c| c.shots.text_select ^= true,
+    );
     let ext = if s.format == ShotFormat::Jpg { "jpg" } else { "png" };
     let sample = format!("{}.{ext}", s.file_name("2026-11-05", "14.30.00"));
     // Örnek dosya adı ve kayıt klasörü canlı değer: kartta görünür.

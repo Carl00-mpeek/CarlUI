@@ -68,9 +68,120 @@ pub fn recognize(px: &[u8], w: u32, h: u32, area: (u32, u32, u32, u32)) -> Resul
     run().map(|s| s.trim().to_string()).map_err(|e| e.message())
 }
 
+/// Ekrandaki bir kelime: metni, kare içindeki kutusu (x0, y0, x1, y1) ve satır numarası.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub r: (f32, f32, f32, f32),
+    pub line: u32,
+}
+
+/// Alandaki kelimeler, okuma sırasıyla. Alan motorun sınırını aşarsa (4K
+/// ekran) üst üste binen parçalara bölünür; bir kelime merkezinin düştüğü
+/// parçadan alınır, iki kez gelmez. Küçük yazı için sığıyorsa 2 kat büyütülür.
+pub fn words(px: &[u8], w: u32, h: u32, (ax0, ay0, ax1, ay1): (u32, u32, u32, u32)) -> Result<Vec<Word>, String> {
+    let engine = engine().ok_or(carlui_core::t!("Windows'ta OCR dili yüklü değil", "No OCR language installed in Windows"))?;
+    let max = OcrEngine::MaxImageDimension().unwrap_or(2600).max(400);
+    let (ax1, ay1) = (ax1.min(w), ay1.min(h));
+    let (aw, ah) = (ax1.saturating_sub(ax0), ay1.saturating_sub(ay0));
+    if aw < 4 || ah < 4 {
+        return Ok(Vec::new());
+    }
+    let k = if aw.max(ah) * 2 <= max { 2 } else { 1 };
+    let tile = max / k;
+    let overlap = 80u32;
+    let spans = |a: u32, len: u32| -> Vec<(u32, u32, u32, u32)> {
+        // (başlangıç, bitiş, çekirdek başı, çekirdek sonu)
+        if len <= tile {
+            return vec![(a, a + len, a, a + len)];
+        }
+        let mut v = Vec::new();
+        let mut s = a;
+        loop {
+            let e = (s + tile).min(a + len);
+            let first = s == a;
+            let last = e == a + len;
+            v.push((s, e, if first { s } else { s + overlap / 2 }, if last { e } else { e - overlap / 2 }));
+            if last {
+                break;
+            }
+            s = e - overlap;
+        }
+        v
+    };
+    let mut out = Vec::new();
+    let mut line = 0u32;
+    for (y0, y1, cy0, cy1) in spans(ay0, ah) {
+        for (x0, x1, cx0, cx1) in spans(ax0, aw) {
+            let (cw, ch) = (x1 - x0, y1 - y0);
+            let (ow, oh) = (cw * k, ch * k);
+            let mut buf = vec![0u8; (ow * oh * 4) as usize];
+            for y in 0..oh {
+                let sy = (y0 + y / k).min(h - 1);
+                for x in 0..ow {
+                    let s = ((sy * w + (x0 + x / k).min(w - 1)) * 4) as usize;
+                    let d = ((y * ow + x) * 4) as usize;
+                    buf[d..d + 3].copy_from_slice(&px[s..s + 3]);
+                    buf[d + 3] = 255;
+                }
+            }
+            let mut run = || -> windows::core::Result<()> {
+                let dw = DataWriter::new()?;
+                dw.WriteBytes(&buf)?;
+                let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&dw.DetachBuffer()?, BitmapPixelFormat::Bgra8, ow as i32, oh as i32, BitmapAlphaMode::Premultiplied)?;
+                let res = engine.RecognizeAsync(&bmp)?.get()?;
+                for l in res.Lines()? {
+                    let mut any = false;
+                    for wd in l.Words()? {
+                        let b = wd.BoundingRect()?;
+                        let (kx, ky) = (k as f32, k as f32);
+                        let r = (x0 as f32 + b.X / kx, y0 as f32 + b.Y / ky, x0 as f32 + (b.X + b.Width) / kx, y0 as f32 + (b.Y + b.Height) / ky);
+                        let (mx, my) = ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+                        if mx < cx0 as f32 || mx >= cx1 as f32 || my < cy0 as f32 || my >= cy1 as f32 {
+                            continue;
+                        }
+                        out.push(Word { text: wd.Text()?.to_string_lossy(), r, line });
+                        any = true;
+                    }
+                    if any {
+                        line += 1;
+                    }
+                }
+                Ok(())
+            };
+            run().map_err(|e| e.message())?;
+        }
+    }
+    Ok(out)
+}
+
+/// Seçili kelimelerin metni: aynı satırdakiler boşlukla, satırlar `\n` ile.
+pub fn join(words: &[&Word]) -> String {
+    let mut s = String::new();
+    let mut last: Option<u32> = None;
+    for w in words {
+        match last {
+            Some(l) if l == w.line => s.push(' '),
+            Some(_) => s.push('\n'),
+            None => {}
+        }
+        s.push_str(&w.text);
+        last = Some(w.line);
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_keeps_lines() {
+        let w = |t: &str, line| Word { text: t.into(), r: (0.0, 0.0, 1.0, 1.0), line };
+        let (a, b, c) = (w("Merhaba", 0), w("dünya", 0), w("ikinci", 1));
+        assert_eq!(join(&[&a, &b, &c]), "Merhaba dünya\nikinci");
+        assert_eq!(join(&[]), "");
+    }
 
     #[test]
     fn crop_scales_small_areas() {
@@ -107,6 +218,13 @@ mod tests {
             let _ = DeleteDC(dc);
             v
         };
+        if let Ok(ws) = words(&px, w, h, (0, 0, w, h)) {
+            let carl = ws.iter().find(|x| x.text.contains("Carl"));
+            assert!(carl.is_some(), "kelimeler: {ws:?}");
+            // Kutu, yazının çizildiği yerde (x ≈ 10…410, y ≈ 10…50).
+            let r = carl.unwrap().r;
+            assert!(r.0 > 40.0 && r.2 < 400.0 && r.1 >= 5.0 && r.3 <= 55.0, "kutu: {r:?}");
+        }
         match recognize(&px, w, h, (0, 0, w, h)) {
             // OCR motoru makineye göre "UI"yı "I-JI", "ll"yi "ıı" okuyabiliyor; ayırt
             // edici kelimeler yeterli.

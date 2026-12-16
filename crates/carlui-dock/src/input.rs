@@ -71,6 +71,8 @@ static WANT_START: AtomicU8 = AtomicU8::new(0);
 /// Pano kısayolu Win içeriyorsa (Win+V gibi): değiştirici maskesi << 16 | tuş; 0 = yok.
 /// Windows bu kısayolları kendine ayırdığı için ada RegisterHotKey ile alamaz, kanca yakalar.
 static CLIP_COMBO: AtomicU32 = AtomicU32::new(0);
+/// Win+X: ekrandaki yazıyı seç (ada); Windows'un Win+X menüsünün yerine.
+static TEXT_SELECT: AtomicBool = AtomicBool::new(false);
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 /// Özel (D3D exclusive) tam ekran oyun: Win tuşu Windows'a bırakılır; menümüz
 /// oyunun üstünde görünemez. Video/çerçevesiz tam ekranda menü yine açılır.
@@ -383,6 +385,16 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
                     return LRESULT(1);
                 }
             }
+            if !is_win && vk == 0x58 && now == 1 && TEXT_SELECT.load(Ordering::Relaxed) {
+                if down {
+                    SWALLOWED.store(true, Ordering::Relaxed);
+                    send_mask_key();
+                    carlui_core::win::text_select();
+                }
+                if down || up {
+                    return LRESULT(1);
+                }
+            }
             let want = DIGIT_MODS.load(Ordering::Relaxed);
             if !is_win && want != 0 && (0x31..=0x39).contains(&vk)
                 && now == want {
@@ -428,7 +440,7 @@ impl Input {
     /// ne açar (0 Windows'unki, 1 arama, 2 Win menüsü).
     /// `clip`: pano kısayolu; yalnızca Win içerenler burada yakalanır.
     /// `convert`: dönüştürücü akoru (yalnızca değiştiriciler, ör. Win+Alt).
-    pub fn start(dock: HWND, edge: bool, snow: bool, digits: Option<Mods>, start: u8, clip: Option<Combo>, convert: Option<Mods>) -> Option<Self> {
+    pub fn start(dock: HWND, edge: bool, snow: bool, digits: Option<Mods>, start: u8, clip: Option<Combo>, convert: Option<Mods>, text: bool) -> Option<Self> {
         let bits = |m: Mods| m.win as u8 | (m.ctrl as u8) << 1 | (m.alt as u8) << 2 | (m.shift as u8) << 3;
         let mask = digits.map(bits).unwrap_or(0);
         let clip = clip.filter(|c| c.mods.win).map(|c| (bits(c.mods) as u32) << 16 | c.vk).unwrap_or(0);
@@ -436,7 +448,8 @@ impl Input {
         let conv = convert.map(bits).unwrap_or(0);
         CONV_MODS.store(conv, Ordering::SeqCst);
         CONV_ARMED.store(false, Ordering::SeqCst);
-        let keys = mask != 0 || start != 0 || clip != 0 || conv != 0;
+        TEXT_SELECT.store(text, Ordering::SeqCst);
+        let keys = mask != 0 || start != 0 || clip != 0 || conv != 0 || text;
         if !edge && !keys && !snow {
             return None;
         }

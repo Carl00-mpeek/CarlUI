@@ -25,6 +25,12 @@ use windows::{
 };
 
 const JUMP_BASE: usize = 100;
+/// Çalışma alanı satırları (jump list'ten önce biter).
+const GROUP_BASE: usize = 40;
+const IN_GROUP_BASE: usize = 60;
+const G_CHECK: char = '\u{E73E}';
+const G_GROUP: char = '\u{E71D}';
+const G_OPEN_ALL: char = '\u{E8A7}';
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cmd {
@@ -46,9 +52,15 @@ pub enum Cmd {
     AddQuick,
     /// Kar küreme aracını çağır (yalnızca kar efekti açıkken).
     Plow,
+    /// Çalışma alanına geç: 0 = Tümü, n = groups[n - 1].
+    Group(usize),
+    /// Uygulamayı gruba ekle / gruptan çıkar (groups[n]).
+    InGroup(usize),
+    /// Etkin gruptaki kapalı uygulamaları aç.
+    OpenGroup,
 }
 
-const IDS: [(usize, Cmd); 13] = [
+const IDS: [(usize, Cmd); 14] = [
     (1, Cmd::NewWindow),
     (2, Cmd::TogglePin),
     (3, Cmd::CloseWindow),
@@ -62,6 +74,7 @@ const IDS: [(usize, Cmd); 13] = [
     (12, Cmd::Quit),
     (13, Cmd::AddQuick),
     (14, Cmd::Plow),
+    (15, Cmd::OpenGroup),
 ];
 
 // Segoe Fluent Icons glifleri.
@@ -154,6 +167,17 @@ pub fn show(hwnd: HWND, cfg: &DockConfig, entry: Option<&Entry>, suspended: Opti
         rows.push(Row::Sep);
         rows.push(item(5, t!("Görev yöneticisi", "Task manager"), glyph(G_TASKMGR)));
         rows.push(item(10, t!("Ayarlar", "Settings"), glyph(G_SETTINGS)));
+        if cfg.workspaces && !cfg.groups.is_empty() {
+            rows.push(Row::Header(t!("Çalışma alanı", "Workspace").into()));
+            let mark = |on: bool| if on { glyph(G_CHECK) } else { Icon::None };
+            rows.push(item(GROUP_BASE, t!("Tümü", "All"), mark(cfg.active().is_none())));
+            for (i, g) in cfg.groups.iter().take(IN_GROUP_BASE - GROUP_BASE - 1).enumerate() {
+                rows.push(item(GROUP_BASE + 1 + i, &g.name, mark(cfg.active().is_some_and(|a| a.name == g.name))));
+            }
+            if cfg.active().is_some() {
+                rows.push(item(15, t!("Gruptaki uygulamaları aç", "Open the group's apps"), glyph(G_OPEN_ALL)));
+            }
+        }
     }
     if let Some(e) = app {
         if plow {
@@ -186,6 +210,15 @@ pub fn show(hwnd: HWND, cfg: &DockConfig, entry: Option<&Entry>, suspended: Opti
         } else if !e.is_explorer() {
             rows.push(item(2, t!("Görev çubuğuna sabitle", "Pin to dock"), glyph(G_PIN)));
         }
+        // Çalışma alanları: sabitlenmiş uygulama hangi gruplarda.
+        if let (true, Some(p)) = (cfg.workspaces, e.pin.as_ref()) {
+            let key = p.group_key();
+            for (i, g) in cfg.groups.iter().take(JUMP_BASE - IN_GROUP_BASE).enumerate() {
+                let on = g.apps.contains(&key);
+                let text = if on { t!(format!("{} grubunda", g.name), format!("In {}", g.name)) } else { t!(format!("{} grubuna ekle", g.name), format!("Add to {}", g.name)) };
+                rows.push(item(IN_GROUP_BASE + i, &text, if on { glyph(G_CHECK) } else { glyph(G_GROUP) }));
+            }
+        }
         if !e.is_explorer() && cfg.stacks.iter().any(|s| s.eq_ignore_ascii_case(crate::dock::quick::KEY)) {
             rows.push(item(13, t!("Hızlı Erişim'e ekle", "Add to Quick Access"), glyph(G_QUICK)));
         }
@@ -211,6 +244,12 @@ pub fn show(hwnd: HWND, cfg: &DockConfig, entry: Option<&Entry>, suspended: Opti
     }
     if id >= JUMP_BASE {
         return Cmd::Jump(id - JUMP_BASE);
+    }
+    if id >= IN_GROUP_BASE {
+        return Cmd::InGroup(id - IN_GROUP_BASE);
+    }
+    if id >= GROUP_BASE {
+        return Cmd::Group(id - GROUP_BASE);
     }
     IDS.iter().find(|(i, _)| *i == id).map(|(_, c)| *c).unwrap_or(Cmd::None)
 }

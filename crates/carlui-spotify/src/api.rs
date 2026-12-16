@@ -252,6 +252,52 @@ pub struct NowPlaying {
     pub can_prev: bool,
     pub can_next: bool,
     pub can_seek: bool,
+    /// Karıştırma açık mı; `smart_shuffle` Spotify'ın akıllı karıştırması
+    /// (öneri ekleyen). Akıllı karıştırma Web API'den yalnızca okunabilir.
+    pub shuffle: bool,
+    pub smart_shuffle: bool,
+    pub repeat: Repeat,
+    pub can_shuffle: bool,
+    pub can_repeat: bool,
+    /// Çalan cihazın Spotify içindeki ses düzeyi (0–100); cihaz ses
+    /// ayarlatmıyorsa `None`.
+    pub volume: Option<u8>,
+}
+
+/// Döngü kipi: kapalı, liste/albüm, tek şarkı.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Repeat {
+    #[default]
+    Off,
+    Context,
+    Track,
+}
+
+impl Repeat {
+    /// Spotify'daki sıra: kapalı → liste → şarkı → kapalı.
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::Context,
+            Repeat::Context => Repeat::Track,
+            Repeat::Track => Repeat::Off,
+        }
+    }
+
+    fn api(self) -> &'static str {
+        match self {
+            Repeat::Off => "off",
+            Repeat::Context => "context",
+            Repeat::Track => "track",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "context" => Repeat::Context,
+            "track" => Repeat::Track,
+            _ => Repeat::Off,
+        }
+    }
 }
 
 fn parse_player(v: &serde_json::Value) -> Option<NowPlaying> {
@@ -285,6 +331,17 @@ fn parse_player(v: &serde_json::Value) -> Option<NowPlaying> {
         can_prev: !dis("skipping_prev"),
         can_next: !dis("skipping_next"),
         can_seek: !dis("seeking") && dur_ms > 0,
+        shuffle: v.get("shuffle_state").and_then(|x| x.as_bool()).unwrap_or(false),
+        smart_shuffle: v.get("smart_shuffle").and_then(|x| x.as_bool()).unwrap_or(false),
+        repeat: Repeat::parse(v.get("repeat_state").and_then(|x| x.as_str()).unwrap_or("off")),
+        can_shuffle: !dis("toggling_shuffle"),
+        can_repeat: !(dis("toggling_repeat_context") && dis("toggling_repeat_track")),
+        volume: v
+            .get("device")
+            .filter(|d| d.get("supports_volume").and_then(|x| x.as_bool()) != Some(false))
+            .and_then(|d| d.get("volume_percent")?.as_u64())
+            .and_then(|p| u8::try_from(p).ok())
+            .filter(|p| *p <= 100),
     })
 }
 
@@ -302,6 +359,11 @@ pub fn now_playing() -> Result<Option<NowPlaying>, Error> {
     Ok(parse_player(&v))
 }
 
+/// `/me/player` yanıtının ham hali (tanılama için; boşsa çalan yok).
+pub fn player_json() -> Result<String, Error> {
+    Ok(String::from_utf8_lossy(&call("GET", &format!("{API}/me/player?additional_types=episode"), None)?).into_owned())
+}
+
 /// Çalan cihaz Soloist ise ses düzeyi.
 fn soloist_volume(v: &serde_json::Value) -> Option<u8> {
     let d = v.get("device").filter(|d| str_of(d, "name").eq_ignore_ascii_case(soloist::NAME))?;
@@ -315,6 +377,9 @@ pub enum Control {
     Prev,
     /// Bu konuma (ms) sar.
     Seek(u64),
+    /// Karıştırmayı aç/kapat (kapatmak akıllı karıştırmayı da kapatır).
+    Shuffle(bool),
+    Repeat(Repeat),
 }
 
 pub fn control(c: Control) -> Result<(), Error> {
@@ -322,6 +387,8 @@ pub fn control(c: Control) -> Result<(), Error> {
         Control::Next => call("POST", &format!("{API}/me/player/next"), None),
         Control::Prev => call("POST", &format!("{API}/me/player/previous"), None),
         Control::Seek(ms) => call("PUT", &format!("{API}/me/player/seek?position_ms={ms}"), None),
+        Control::Shuffle(on) => call("PUT", &format!("{API}/me/player/shuffle?state={on}"), None),
+        Control::Repeat(r) => call("PUT", &format!("{API}/me/player/repeat?state={}", r.api()), None),
     }?;
     Ok(())
 }
@@ -439,6 +506,21 @@ mod tests {
         assert!(n.playing && !n.can_prev && n.can_next && n.can_seek);
         assert_eq!((n.pos_ms, n.dur_ms), (61000, 200000));
         assert_eq!(parse_player(&serde_json::json!({"is_playing":false,"item":null})), None);
+        assert!(!n.shuffle && !n.smart_shuffle && n.repeat == Repeat::Off && n.can_shuffle && n.can_repeat);
+        assert_eq!(n.volume, None);
+        let vol = |d: serde_json::Value| parse_player(&serde_json::json!({"device":d,"item":{"name":"x"}})).unwrap().volume;
+        assert_eq!(vol(serde_json::json!({"volume_percent":40})), Some(40));
+        assert_eq!(vol(serde_json::json!({"volume_percent":40,"supports_volume":false})), None);
+    }
+
+    #[test]
+    fn karistirma_ve_dongu() {
+        let v = serde_json::json!({"shuffle_state":true,"smart_shuffle":true,"repeat_state":"track",
+            "actions":{"disallows":{"toggling_shuffle":true,"toggling_repeat_context":true}},
+            "item":{"id":"t","name":"x","duration_ms":1}});
+        let n = parse_player(&v).unwrap();
+        assert!(n.shuffle && n.smart_shuffle && n.repeat == Repeat::Track && !n.can_shuffle && n.can_repeat);
+        assert_eq!((Repeat::Off.next(), Repeat::Context.next(), Repeat::Track.next()), (Repeat::Context, Repeat::Track, Repeat::Off));
     }
 
     #[test]

@@ -66,6 +66,63 @@ impl Island {
         Ok(v)
     }
 
+    /// `sprite` gibi, ama beyaz çizilmiş yüzeyi (glif) `c` rengine boyar:
+    /// yüzey maske olur, renk compositor'de verilir.
+    pub(super) fn tinted(&self, surface: &CompositionDrawingSurface, w: f32, h: f32, x: f32, y: f32, c: Rgba) -> Result<SpriteVisual> {
+        let v = self.comp.CreateSpriteVisual()?;
+        v.SetSize(v2(w, h))?;
+        let shape = self.comp.CreateSurfaceBrushWithSurface(surface)?;
+        shape.SetStretch(CompositionStretch::Fill)?;
+        let mask = self.comp.CreateMaskBrush()?;
+        mask.SetMask(&shape)?;
+        mask.SetSource(&self.comp.CreateColorBrushWithColor(carlui_ui::glass::exact(c))?)?;
+        v.SetBrush(&mask)?;
+        v.SetOffset(v3(x.round(), y.round()))?;
+        Ok(v)
+    }
+
+    /// Görseli merkezinden `from` ölçeğine küçültür; ardından spring ile 1'e
+    /// büyütülünce "pop" etkisi verir.
+    pub(super) fn pop(v: &impl Interface, w: f32, h: f32, from: f32) -> Result<()> {
+        let v: Visual = v.cast()?;
+        v.SetCenterPoint(Vector3 { X: w / 2.0, Y: h / 2.0, Z: 0.0 })?;
+        v.SetScale(Vector3 { X: from, Y: from, Z: 1.0 })
+    }
+
+    /// Akıllı mix: simgenin arkasında yavaşça nefes alan yumuşak yeşil ışık.
+    /// `fresh`: mix az önce açıldı, ışık küçükten büyüyerek gelir.
+    pub(super) fn mix_glow(&self, kids: &VisualCollection, cx: f32, cy: f32, fresh: bool) -> Result<()> {
+        let d = (34.0 * self.s).round();
+        let brush = self.comp.CreateRadialGradientBrush()?;
+        let stops = brush.ColorStops()?;
+        let green = |a: u8| carlui_ui::glass::exact(Rgba(30, 215, 96, a));
+        stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(0.0, green(0x55))?)?;
+        stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(0.55, green(0x1E))?)?;
+        stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(1.0, green(0))?)?;
+        let v = self.comp.CreateSpriteVisual()?;
+        v.SetSize(v2(d, d))?;
+        v.SetBrush(&brush)?;
+        v.SetOffset(v3((cx - d / 2.0).round(), (cy - d / 2.0).round()))?;
+        kids.InsertAtTop(&v)?;
+        // Hareket azaltılmışsa ışık durağan kalır.
+        if self.motion.speed <= 0.0 {
+            v.SetOpacity(0.8)?;
+            return Ok(());
+        }
+        let breathe = self.comp.CreateScalarKeyFrameAnimation()?;
+        breathe.InsertKeyFrame(0.0, 0.55)?;
+        breathe.InsertKeyFrame(0.5, 1.0)?;
+        breathe.InsertKeyFrame(1.0, 0.55)?;
+        breathe.SetDuration(ts(2600))?;
+        breathe.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        v.StartAnimation(h!("Opacity"), &breathe)?;
+        if fresh {
+            Self::pop(&v, d, d, 0.4)?;
+            self.motion.scale(&v, 1.0, 0.7, 90, 0)?;
+        }
+        Ok(())
+    }
+
     /// Metni çizip (görsel, genişlik, yükseklik) döndürür; konum sonradan verilir.
     pub(super) fn label(&self, gfx: &Gfx, s: &str, size: f32, bold: bool, max_w: f32, alpha: f32) -> Result<(SpriteVisual, f32, f32)> {
         let t = self.text.render(gfx, s, size * self.s, bold, max_w, alpha)?;
@@ -142,16 +199,33 @@ impl Island {
             bar.SetOffset(v3(x + i as f32 * (bw + gap), y))?;
             bar.SetCenterPoint(Vector3 { X: bw / 2.0, Y: mh, Z: 0.0 })?;
             if playing {
-                let e = format!("Vector3(1, {}, 1)", beat::bar_expr(i, 0.25));
-                let a = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
-                a.SetReferenceParameter(h!("c"), &self.eq_fx)?;
-                bar.StartAnimation(h!("Scale"), &a)?;
+                self.eq_bounce(i, &bar)?;
             } else {
                 bar.SetScale(Vector3 { X: 1.0, Y: 0.3, Z: 1.0 })?;
             }
             kids.InsertAtTop(&bar)?;
+            self.eq_bars.borrow_mut().push((i, bar));
         }
         Ok(())
+    }
+
+    /// Ekolayzır çubuğunu sese bağlar (bkz. `beat.rs`).
+    fn eq_bounce(&self, i: usize, bar: &ShapeVisual) -> Result<()> {
+        let e = format!("Vector3(1, {}, 1)", beat::bar_expr(i, 0.25));
+        let a = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+        a.SetReferenceParameter(h!("c"), &self.eq_fx)?;
+        bar.StartAnimation(h!("Scale"), &a)
+    }
+
+    /// Çalıyor/durdu değişince ekolayzır yerinde: durunca çubuklar yaylanarak yatışır.
+    pub(super) fn eq_playing(&self, playing: bool) {
+        for (i, bar) in self.eq_bars.borrow().iter() {
+            let _ = if playing {
+                self.eq_bounce(*i, bar)
+            } else {
+                bar.StopAnimation(h!("Scale")).and_then(|_| self.motion.animate(bar, h!("Scale.Y"), 0.3, 0.8, 60, 0))
+            };
+        }
     }
 
     pub(super) fn bar(&self, kids: &VisualCollection, x0: f32, y: f32, w: f32, value: f32, knob: bool) -> Result<Bar> {
@@ -171,16 +245,18 @@ impl Island {
         } else {
             None
         };
-        let b = Bar { x0, w, th, geom, knob };
+        let b = Bar { x0, w, th, geom, knob, tw: std::cell::Cell::new(carlui_ui::motion::Tween::still(value)) };
         Self::set_bar(&b, value);
         Ok(b)
     }
 
     pub(super) fn set_bar(b: &Bar, v: f32) {
         let fw = (b.w * v.clamp(0.0, 1.0)).max(0.01);
+        b.tw.set(carlui_ui::motion::Tween::still(v.clamp(0.0, 1.0)));
         let _ = b.geom.StopAnimation(h!("Size"));
         let _ = b.geom.SetSize(v2(fw, b.th));
         if let Some((k, r, cy)) = &b.knob {
+            let _ = k.StopAnimation(h!("Offset.X"));
             let _ = k.SetOffset(v3(b.x0 + fw - r, cy - r));
         }
     }

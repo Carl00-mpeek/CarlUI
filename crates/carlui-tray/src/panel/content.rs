@@ -2,6 +2,7 @@
 //! tepsi ikonlarının ızgarası.
 
 use super::*;
+use carlui_ui::motion::Tween;
 
 impl Panel {
     /// Panelin içeriğini kipine göre kurar; yüksekliği döndürür.
@@ -21,6 +22,7 @@ impl Panel {
         self.app_sliders.clear();
         self.app_icons.clear();
         self.net_rows.clear();
+        self.toggles.clear();
         let mut y = pad;
         match self.mode {
             Mode::Net => return Ok(self.build_net(gfx, content)?.round()),
@@ -53,6 +55,7 @@ impl Panel {
             }
             Mode::Full => {
                 y = self.tiles(gfx, content, y)?;
+                y = self.toggles(gfx, content, y)?;
                 y = self.volume_row(gfx, content, y, true)?;
                 y = self.bright_row(gfx, content, y)?;
                 if self.audio_open {
@@ -211,14 +214,16 @@ impl Panel {
         let x0 = pad + 36.0 * s;
         let tw = w - x0 - pad - 8.0 * s - if button { 34.0 * s } else { 0.0 };
         let th = (4.0 * s).round();
-        let sl = self.track(&row, x0, tw, ((row_h - th) / 2.0).round(), y, row_h, value)?;
+        // Ses çubuğu kapağın rengini alabilir (ayar açıksa); parlaklık hep vurgu renginde.
+        let sl = self.track(&row, x0, tw, ((row_h - th) / 2.0).round(), y, row_h, value, glyph != '\u{E706}')?;
         content.Children()?.InsertAtTop(&row)?;
         Ok(sl)
     }
 
     /// Kaydırıcı rayı, dolgusu ve topuzu (`row` içinde, rayın üst kenarı `ty`).
     /// `y`/`row_h`: satırın panel içindeki yeri (isabet alanı için).
-    pub(super) fn track(&self, row: &ContainerVisual, x0: f32, tw: f32, ty: f32, y: f32, row_h: f32, value: f32) -> Result<Slider> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn track(&self, row: &ContainerVisual, x0: f32, tw: f32, ty: f32, y: f32, row_h: f32, value: f32, tinted: bool) -> Result<Slider> {
         let s = self.s;
         let rk = row.Children()?;
         let th = (4.0 * s).round();
@@ -226,28 +231,71 @@ impl Panel {
         let (track, _) = self.rrect(tw, th, th / 2.0, &track_brush)?;
         track.SetOffset(v3(x0, ty))?;
         rk.InsertAtTop(&track)?;
-        let (fill, fill_geom) = self.rrect(tw, th, th / 2.0, &self.accent_brush(true)?)?;
+        let fill_brush = match self.tint.filter(|_| tinted) {
+            Some(c) => self.tint_brush(c)?,
+            None => self.accent_brush(true)?,
+        };
+        let (fill, fill_geom) = self.rrect(tw, th, th / 2.0, &fill_brush)?;
         fill.SetOffset(v3(x0, ty))?;
         rk.InsertAtTop(&fill)?;
         let knob_r = (8.0 * s).round();
         let knob_brush: CompositionBrush = self.comp.CreateColorBrushWithColor(color(carlui_core::theme::Rgba(255, 255, 255, 0xF2)))?.cast()?;
         let (knob, _) = self.rrect(knob_r * 2.0, knob_r * 2.0, knob_r, &knob_brush)?;
         rk.InsertAtTop(&knob)?;
-        let mut sl = Slider { cy: ty + th / 2.0, hit: rect(x0 - knob_r, y, tw + knob_r * 2.0, row_h), x0, w: tw, fill, fill_geom, knob, knob_r, value };
+        let mut sl = Slider { cy: ty + th / 2.0, hit: rect(x0 - knob_r, y, tw + knob_r * 2.0, row_h), x0, w: tw, fill, fill_geom, knob, knob_r, value, tw: Tween::still(value) };
         Self::apply_slider(&mut sl, value);
         Ok(sl)
     }
 
     pub(super) fn apply_slider(sl: &mut Slider, v: f32) {
         sl.value = v.clamp(0.0, 1.0);
+        sl.tw = Tween::still(sl.value);
         let fw = (sl.w * sl.value).max(0.01);
+        let _ = sl.fill_geom.StopAnimation(h!("Size"));
+        let _ = sl.knob.StopAnimation(h!("Offset.X"));
         let _ = sl.fill_geom.SetSize(v2(fw, sl.fill_geom.Size().map(|s| s.Y).unwrap_or(4.0)));
         let _ = sl.fill.SetSize(v2(fw, sl.fill_geom.Size().map(|s| s.Y).unwrap_or(4.0)));
         let _ = sl.knob.SetOffset(v3(sl.x0 + fw - sl.knob_r, sl.cy - sl.knob_r));
     }
 
-    pub(super) fn set_slider_from_x(&mut self, which: Hit, x: i32) {
+    /// Kaydırıcıyı `v`'ye `ms` içinde, hızlı başlayıp yumuşakça durarak kaydırır.
+    pub(super) fn glide_slider(comp: &Compositor, sl: &mut Slider, v: f32, ms: i64) -> Result<()> {
+        Self::move_slider(comp, sl, v, ms, true)
+    }
+
+    /// `ease`: tıklama kayması (hızlı başlar, yumuşakça durur). Kapalıyken
+    /// doğrusal: sürüklerken her harekette yeniden başlatıldığı için hız hiç
+    /// sıfırlanmaz, kaydırıcı imlece takılmadan, akarak yetişir.
+    fn move_slider(comp: &Compositor, sl: &mut Slider, v: f32, ms: i64, ease: bool) -> Result<()> {
+        sl.value = v.clamp(0.0, 1.0);
+        // Ekranda şu an görünen değerden başlar (bkz. `Tween`): geri sıçrama yok.
+        let from = sl.tw.retarget(sl.value, ms as f32, ease);
+        let width = |f: f32| (sl.w * f).max(0.01);
+        let th = sl.fill_geom.Size()?.Y;
+        // Görsel tam genişlikte: geometri büyürken kırpılmasın.
+        sl.fill.SetSize(v2(sl.w, th))?;
+        let ((x1, y1), (x2, y2)) = carlui_ui::motion::GLIDE_CURVE;
+        let ease: CompositionEasingFunction = if ease { comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2))?.cast()? } else { comp.CreateLinearEasingFunction()?.cast()? };
+        let lin = comp.CreateLinearEasingFunction()?;
+        let a = comp.CreateVector2KeyFrameAnimation()?;
+        a.InsertKeyFrameWithEasingFunction(0.0, v2(width(from), th), &lin)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, v2(width(sl.value), th), &ease)?;
+        a.SetDuration(carlui_ui::motion::ts(ms))?;
+        sl.fill_geom.StartAnimation(h!("Size"), &a)?;
+        let k = comp.CreateScalarKeyFrameAnimation()?;
+        k.InsertKeyFrameWithEasingFunction(0.0, sl.x0 + width(from) - sl.knob_r, &lin)?;
+        k.InsertKeyFrameWithEasingFunction(1.0, sl.x0 + width(sl.value) - sl.knob_r, &ease)?;
+        k.SetDuration(carlui_ui::motion::ts(ms))?;
+        sl.knob.StartAnimation(h!("Offset.X"), &k)?;
+        Ok(())
+    }
+
+    /// `press`: tıklama anı; kaydırıcı tıklanan yere kayarak gider. Kayma
+    /// sürerken sürükleme imleci yumuşakça izler, sonra doğrudan izler.
+    pub(super) fn set_slider_from_x(&mut self, which: Hit, x: i32, press: bool) {
         let lx = (x - self.panel.left) as f32;
+        let animate = self.motion.speed > 0.0;
+        let comp = self.comp.clone();
         let sl = match which {
             Hit::Volume => self.vol.as_mut(),
             Hit::Bright => self.bright.as_mut(),
@@ -256,7 +304,19 @@ impl Panel {
         };
         let Some(sl) = sl else { return };
         let v = ((lx - sl.x0) / sl.w).clamp(0.0, 1.0);
-        Self::apply_slider(sl, v);
+        let clicking = sl.tw.eased() && sl.tw.left_ms() > 0.0;
+        let glided = match press {
+            true if animate => Self::glide_slider(&comp, sl, v, SLIDER_GLIDE_MS).is_ok(),
+            // Tıklama kayması sürerken farenin bir iki piksel oynaması onu kesmez.
+            false if clicking && (v - sl.tw.target()).abs() < 0.015 => true,
+            // Sürükleme: doğrusal, kısa takip; her harekette ekranda görünen
+            // yerden yeniden hedeflenir, imlece akarak yetişir.
+            false if animate => Self::move_slider(&comp, sl, v, SLIDER_FOLLOW_MS, false).is_ok(),
+            _ => false,
+        };
+        if !glided {
+            Self::apply_slider(sl, v);
+        }
         match which {
             Hit::Volume => {
                 if let Some(vol) = &self.volume {

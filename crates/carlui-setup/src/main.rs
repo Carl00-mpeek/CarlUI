@@ -33,6 +33,7 @@ mod office;
 mod payload;
 mod photos;
 mod planner;
+mod quietmenu;
 mod shell;
 mod space;
 mod uninstall;

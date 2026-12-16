@@ -30,6 +30,9 @@ use windows::{
     },
 };
 
+/// Spotify'ın akıllı karıştırma (mix) yeşili.
+const SPOTIFY_GREEN: carlui_core::theme::Rgba = carlui_core::theme::Rgba(30, 215, 96, 255);
+
 pub const TIMER_THUMBS: usize = 21;
 pub const TIMER_HIDE: usize = 22;
 
@@ -48,7 +51,7 @@ pub enum Action {
 
 /// Medya simgesi: fırça hazır tutulur, oynat / duraklat değişiminde yeniden çizilmez.
 struct Glyph {
-    brush: CompositionSurfaceBrush,
+    brush: CompositionBrush,
     w: f32,
     h: f32,
 }
@@ -68,6 +71,8 @@ struct Button {
     on: bool,
     hl: ShapeVisual,
     icon: SpriteVisual,
+    /// Karıştır / döngü: açıkken simgenin altındaki nokta ve rengi.
+    dot: Option<(ShapeVisual, CompositionColorBrush)>,
 }
 
 struct Card {
@@ -107,6 +112,8 @@ pub struct Popup {
     media_card: Option<usize>,
     /// [oynat, duraklat]
     play_glyphs: Vec<Glyph>,
+    /// [karıştır, karıştır (mix, yeşil), döngü, tek şarkı döngüsü]
+    extra_glyphs: Vec<Glyph>,
     /// Dock'un kenarı: yüzey ikonun üstüne mi yanına mı açılır.
     pub side: DockPosition,
 }
@@ -143,6 +150,7 @@ impl Popup {
             media: None,
             media_card: None,
             play_glyphs: Vec::new(),
+            extra_glyphs: Vec::new(),
             side: DockPosition::Bottom,
         })
     }
@@ -234,7 +242,16 @@ impl Popup {
 
     fn glyph(&self, gfx: &Gfx, code: char, size: f32) -> Result<Glyph> {
         let g = self.text.glyph(gfx, code, (size * self.s).round(), 0.95)?;
-        Ok(Glyph { brush: self.comp.CreateSurfaceBrushWithSurface(&g.surface)?, w: g.width, h: g.height })
+        Ok(Glyph { brush: self.comp.CreateSurfaceBrushWithSurface(&g.surface)?.cast()?, w: g.width, h: g.height })
+    }
+
+    /// Simgeyi verilen renge boyar (simge maske, renk kaynak).
+    fn tinted(&self, gfx: &Gfx, code: char, size: f32, c: carlui_core::theme::Rgba) -> Result<Glyph> {
+        let g = self.text.glyph(gfx, code, (size * self.s).round(), 1.0)?;
+        let mask = self.comp.CreateMaskBrush()?;
+        mask.SetMask(&self.comp.CreateSurfaceBrushWithSurface(&g.surface)?)?;
+        mask.SetSource(&self.comp.CreateColorBrushWithColor(carlui_ui::glass::exact(c))?)?;
+        Ok(Glyph { brush: mask.cast()?, w: g.width, h: g.height })
     }
 
     /// Fare üstündeyken beliren yuvarlak köşeli zemin.
@@ -266,7 +283,9 @@ impl Popup {
         let (card_w, thumb_h, title_h) = ((220.0 * s).round(), (124.0 * s).round(), (22.0 * s).round());
         let (pad, gap, inner, margin) = ((8.0 * s).round(), (6.0 * s).round(), (8.0 * s).round(), (8.0 * s).round());
         let close_px = (18.0 * s).round();
-        let (btn_w, btn_h, btn_gap) = ((48.0 * s).round(), (30.0 * s).round(), (4.0 * s).round());
+        // Karıştır / döngü de varsa beş düğme karta sığsın diye daralır.
+        let extras = media.as_ref().is_some_and(|m| m.extras.is_some());
+        let (btn_w, btn_h, btn_gap) = if extras { ((38.0 * s).round(), (30.0 * s).round(), (2.0 * s).round()) } else { ((48.0 * s).round(), (30.0 * s).round(), (4.0 * s).round()) };
         let w = n as f32 * card_w + (n - 1) as f32 * gap + pad * 2.0;
         let row = if media.is_some() { 4.0 * s + btn_h } else { 0.0 };
         let card_h = inner + title_h + 4.0 * s + thumb_h + row + inner;
@@ -278,6 +297,11 @@ impl Popup {
         let close_brush = self.comp.CreateSurfaceBrushWithSurface(&self.close_surface)?;
         let skips = if media.is_some() {
             self.play_glyphs = vec![self.glyph(gfx, '\u{E768}', 15.0)?, self.glyph(gfx, '\u{E769}', 15.0)?];
+            self.extra_glyphs = if extras {
+                vec![self.glyph(gfx, '\u{E8B1}', 13.0)?, self.tinted(gfx, '\u{E8B1}', 13.0, SPOTIFY_GREEN)?, self.glyph(gfx, '\u{E8EE}', 13.0)?, self.glyph(gfx, '\u{E8ED}', 13.0)?]
+            } else {
+                Vec::new()
+            };
             Some((self.glyph(gfx, '\u{E892}', 13.0)?, self.glyph(gfx, '\u{E893}', 13.0)?))
         } else {
             None
@@ -325,8 +349,14 @@ impl Popup {
             let mut buttons = Vec::new();
             if let Some((prev, next)) = skips.as_ref().filter(|_| media_card == Some(i)) {
                 let y = pad + inner + title_h + 4.0 * s + thumb_h + 4.0 * s;
-                let left = x0 + ((card_w - btn_w * 3.0 - btn_gap * 2.0) / 2.0).round();
-                for (k, (cmd, glyph)) in [(Cmd::Prev, Some(prev)), (Cmd::PlayPause, None), (Cmd::Next, Some(next))].into_iter().enumerate() {
+                let mut row = vec![(Cmd::Prev, Some(prev)), (Cmd::PlayPause, None), (Cmd::Next, Some(next))];
+                if extras {
+                    row.insert(0, (Cmd::Shuffle, None));
+                    row.push((Cmd::Repeat, None));
+                }
+                let k_n = row.len() as f32;
+                let left = x0 + ((card_w - btn_w * k_n - btn_gap * (k_n - 1.0)) / 2.0).round();
+                for (k, (cmd, glyph)) in row.into_iter().enumerate() {
                     let x = left + k as f32 * (btn_w + btn_gap);
                     let hl = self.highlight(&hl_brush, btn_w, btn_h, 8.0 * s * self.theme.radius_scale, x, y)?;
                     content.InsertAtTop(&hl)?;
@@ -335,8 +365,19 @@ impl Popup {
                     if let Some(g) = glyph {
                         g.put(&icon, center)?;
                     }
+                    // Simge merkezden "pop" yapabilsin (bkz. `pop`).
+                    icon.SetCenterPoint(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
                     content.InsertAtTop(&icon)?;
-                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon });
+                    let dot = if matches!(cmd, Cmd::Shuffle | Cmd::Repeat) {
+                        let d = (4.0 * s).round();
+                        let brush = self.comp.CreateColorBrushWithColor(carlui_ui::glass::exact(carlui_core::theme::Rgba(255, 255, 255, 0xF0)))?;
+                        let v = self.highlight(&brush, d, d, d / 2.0, (center.0 - d / 2.0).round(), (center.1 + 7.0 * s).round())?;
+                        content.InsertAtTop(&v)?;
+                        Some((v, brush))
+                    } else {
+                        None
+                    };
+                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon, dot });
                 }
             }
             self.cards.push(Card {
@@ -366,22 +407,72 @@ impl Popup {
         Ok(())
     }
 
-    /// Düğmeleri `media` durumuna getirir.
+    /// Düğmeleri `media` durumuna getirir. Karıştır / döngü kapalıyken soluk;
+    /// açıkken simge parlak ve altında beyaz nokta; Spotify'ın akıllı
+    /// karıştırmasında (mix) simge ve nokta Spotify yeşili.
     fn paint_media(&mut self) {
         let Some(m) = &self.media else { return };
+        let x = m.extras.unwrap_or_default();
         for b in self.cards.iter_mut().flat_map(|c| &mut c.buttons) {
             b.on = match b.cmd {
                 Cmd::Prev => m.can_prev,
                 Cmd::Next => m.can_next,
                 Cmd::PlayPause => true,
+                Cmd::Shuffle => x.can_shuffle,
+                Cmd::Repeat => x.can_repeat,
             };
-            let _ = b.icon.SetOpacity(if b.on { 1.0 } else { 0.3 });
-            if b.cmd == Cmd::PlayPause {
-                if let Some(g) = self.play_glyphs.get(m.playing as usize) {
-                    let _ = g.put(&b.icon, b.center);
-                }
+            let active = match b.cmd {
+                Cmd::Shuffle => x.shuffle || x.smart,
+                Cmd::Repeat => x.repeat != 0,
+                _ => true,
+            };
+            let smart = b.cmd == Cmd::Shuffle && x.smart && b.on;
+            let opacity = match (b.on, active) {
+                (false, _) => 0.3,
+                (true, true) => 1.0,
+                (true, false) => 0.5,
+            };
+            let _ = b.icon.SetOpacity(opacity);
+            let glyph = match b.cmd {
+                Cmd::PlayPause => self.play_glyphs.get(m.playing as usize),
+                Cmd::Shuffle => self.extra_glyphs.get(smart as usize),
+                Cmd::Repeat => self.extra_glyphs.get(if x.repeat == 2 { 3 } else { 2 }),
+                _ => None,
+            };
+            if let Some(g) = glyph {
+                let _ = g.put(&b.icon, b.center);
+            }
+            if let Some((dot, brush)) = &b.dot {
+                let c = if smart { SPOTIFY_GREEN } else { carlui_core::theme::Rgba(255, 255, 255, 0xF0) };
+                let _ = brush.SetColor(carlui_ui::glass::exact(c));
+                let _ = dot.SetOpacity(if b.on && active { 1.0 } else { 0.0 });
             }
         }
+    }
+
+    /// Karıştır / döngü durumunu komutun sonucunu beklemeden ilerletir; simge
+    /// hafifçe "pop" yapar. Gerçek durum sonra gelir (adadan ya da SMTC'den).
+    pub fn toggle_extra(&mut self, cmd: Cmd) {
+        let Some(m) = &mut self.media else { return };
+        let Some(x) = m.extras.as_mut() else { return };
+        *x = x.next(cmd == Cmd::Shuffle);
+        self.paint_media();
+        if let Some(b) = self.cards.iter().flat_map(|c| &c.buttons).find(|b| b.cmd == cmd) {
+            let _ = self.pop(&b.icon, b.center);
+        }
+    }
+
+    /// Açık önizlemenin karıştır/döngü durumu adadan mı geldi (Spotify).
+    pub fn extras_from_island(&self) -> bool {
+        self.media.as_ref().and_then(|m| m.extras).is_some_and(|x| x.island)
+    }
+
+    /// Simgeyi merkezinden küçültüp yaylanarak geri büyütür.
+    fn pop(&self, icon: &SpriteVisual, center: (f32, f32)) -> Result<()> {
+        let off = icon.Offset()?;
+        icon.SetCenterPoint(Vector3 { X: center.0 - off.X, Y: center.1 - off.Y, Z: 0.0 })?;
+        icon.SetScale(Vector3 { X: 0.7, Y: 0.7, Z: 1.0 })?;
+        self.motion.scale(icon, 1.0, 0.45, 60, 0)
     }
 
     /// Yeni medya durumunu açık önizlemeye işler. Düğme sırası eklenip kalkacaksa
@@ -389,7 +480,9 @@ impl Popup {
     pub fn update_media(&mut self, media: Option<Session>) -> bool {
         let titles: Vec<&str> = self.cards.iter().map(|c| c.title.as_str()).collect();
         let card = media.as_ref().and_then(|m| media::pick(&titles, m));
-        if card != self.media_card {
+        // Karıştır / döngü düğmeleri gelip gidiyorsa sıra yeniden dizilmeli.
+        let extras = |m: &Option<Session>| m.as_ref().is_some_and(|m| m.extras.is_some());
+        if card != self.media_card || (card.is_some() && extras(&media) != extras(&self.media)) {
             return false;
         }
         let media = media.filter(|_| card.is_some());

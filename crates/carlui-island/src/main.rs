@@ -39,6 +39,7 @@ mod hubbing;
 mod island;
 mod launcher;
 mod media;
+mod mediakeys;
 mod meter;
 mod netwatch;
 mod notify;
@@ -46,6 +47,9 @@ mod pet_signal;
 mod searching;
 mod sensorwatch;
 mod shots;
+mod lyrics;
+mod spotify_ui;
+mod volstore;
 mod steam;
 mod timing;
 mod update;
@@ -102,6 +106,8 @@ pub(crate) const WM_APP_NOTE: u32 = WM_APP + 3;
 const WM_APP_VOLUME: u32 = WM_APP + 13;
 /// Ses ölçerin bas/orta/tiz seviyeleri (bkz. `meter`).
 const WM_APP_EQ: u32 = WM_APP + 14;
+/// Şarkı sözleri geldi (bkz. `lyrics`).
+const WM_APP_LYRICS: u32 = WM_APP + 15;
 /// Şarkı ve ses göstergesinin ekranda kaldığı süre.
 const OSD_MS: u32 = 2500;
 const TIMER_OSD: usize = 19;
@@ -158,6 +164,14 @@ struct App {
     recent: VecDeque<(String, Instant)>,
     /// Dock'taki hayvana son bildirilen çalma durumu (bkz. `pet_signal`).
     pet_music: Option<bool>,
+    /// Dock'a son bildirilen karıştır/döngü durumu (bkz. `publish_extras`).
+    extras_sent: Option<serde_json::Value>,
+    /// Rahatsız etme (tepsiden): bildirim kartı çıkmaz, merkeze düşer.
+    dnd: bool,
+    /// Dock'a ve tepsiye son bildirilen kapak rengi (bkz. `publish_tint`).
+    tint_sent: Option<serde_json::Value>,
+    /// Soloist için sistem medya oturumu (kulaklık tuşları).
+    smtc: Option<mediakeys::Smtc>,
     expanded: bool,
     /// Haptaki indirme simgesine basıldı: indirme paneli açık.
     dl_open: bool,
@@ -170,6 +184,8 @@ struct App {
     peek: bool,
     vols: Vec<ISimpleAudioVolume>,
     vols_app: String,
+    /// Sesi bu oturumda geri yüklenen uygulamalar (her biri bir kez).
+    vol_restored: std::collections::HashSet<String>,
     dragging: Hit,
     pressed: Hit,
     /// Medya kartında basılı tutup kaydırma: basılan nokta (kaynak değiştirir).
@@ -334,6 +350,55 @@ impl App {
         }
     }
 
+    /// Paneldeki ses çubuğunun değeri: Spotify'da Spotify'ın kendi sesi,
+    /// diğerlerinde Windows'taki uygulama sesi. Ses karıştırıcısından yapılan
+    /// değişiklikler de burada görülüp kaydedilir.
+    fn panel_volume(&self) -> Option<f32> {
+        let m = self.media.as_ref()?;
+        if let Some(p) = m.extras.and_then(|x| x.volume) {
+            return Some(p as f32 / 100.0);
+        }
+        let v = audio::get(&self.vols)?;
+        if self.dragging != Hit::Volume {
+            volstore::save(&m.app, v);
+        }
+        Some(v)
+    }
+
+    /// Bir uygulama bu oturumda ilk kez kartta görününce sesi kaydedilenden
+    /// farklıysa geri yüklenir (Spotify hariç: kendi sesini kendisi hatırlar).
+    fn restore_volume(&mut self, app: &str) {
+        let k = volstore::key(app);
+        if k == "spotify" || app.is_empty() || self.vol_restored.contains(&k) {
+            return;
+        }
+        let Some(v) = volstore::get(app) else {
+            self.vol_restored.insert(k);
+            return;
+        };
+        let vols = audio::app_volumes(app);
+        // Ses oturumu henüz açılmadıysa sonraki güncellemede yeniden denenir.
+        if vols.is_empty() {
+            return;
+        }
+        self.vol_restored.insert(k);
+        if audio::get(&vols).is_some_and(|cur| (cur - v).abs() > 0.005) {
+            audio::set(&vols, v);
+            carlui_core::info!("{app} sesi kaydedilen değere getirildi: %{}", (v * 100.0).round());
+        }
+    }
+
+    /// Medya panelindeki şarkı sözleri: ayar açıksa ve Spotify/Soloist çalıyorsa.
+    /// Henüz alınmadıysa arka planda istenir; gelince `WM_APP_LYRICS` ile panel yenilenir.
+    fn panel_lyrics(&self) -> Option<std::sync::Arc<lyrics::Lyrics>> {
+        if !self.cfg.island.lyrics {
+            return None;
+        }
+        let m = self.media.as_ref().filter(|m| media::is_spotify(&m.app) || m.app == media::SOLOIST_APP)?;
+        lyrics::ensure(&m.title, &m.artist, m.end, self.island.hwnd, WM_APP_LYRICS);
+        lyrics::get(&m.title, &m.artist)
+    }
+
     /// Görünümü duruma göre ayarlar. `rebuild`: görünüm aynı kalsa da içeriği yenile.
     fn refresh(&mut self, rebuild: bool) {
         let view = self.desired();
@@ -347,12 +412,15 @@ impl App {
             .then(|| self.media.as_ref().and_then(|m| m.art.as_ref()))
             .flatten();
         let rebuild = self.island.set_mood(&self.gfx, art) || rebuild;
+        self.publish_tint();
         let model = Model {
             media: self.media.as_ref(),
             note: self.note.as_ref(),
             note_open: self.note_open,
             osd: self.osd,
-            app_volume: if media_panel { audio::get(&self.vols) } else { None },
+            app_volume: if media_panel { self.panel_volume() } else { None },
+            // Küçük adada da tek satır (ayar açıksa).
+            lyrics: if media_panel || (view == View::Media && self.cfg.island.lyric_line) { self.panel_lyrics() } else { None },
             spot: (view == View::Search).then(|| self.spot.view()),
             clip: None,
             hub: if view == View::Hub { Some(self.hub.view(media_on)) } else { None },
@@ -490,6 +558,12 @@ impl App {
             }
             return;
         }
+        if self.dnd && !own {
+            info!("bildirim sessizce saklandı (rahatsız etme): {}", n.app);
+            self.archive(n);
+            self.refresh(true);
+            return;
+        }
         info!("bildirim: {} — {}", n.app, n.title);
         // Dock'taki hayvan adaya baksın: yalnızca olay adı, içerik yok.
         self.bus.send(&pet_signal::note());
@@ -504,7 +578,45 @@ impl App {
     }
 
     fn on_media(&mut self) {
-        let new = self.media_slot.lock().ok().and_then(|g| g.clone());
+        let mut new = self.media_slot.lock().ok().and_then(|g| g.clone());
+        // Spotify sesi sürüklenirken izleyiciden gelen eski değer çubuğu geri atmasın.
+        if self.dragging == Hit::Volume {
+            if let (Some(nx), Some(ox)) = (new.as_mut().and_then(|n| n.extras.as_mut()), self.media.as_ref().and_then(|o| o.extras)) {
+                nx.volume = ox.volume;
+            }
+        }
+        if let Some(app) = new.as_ref().map(|m| m.app.clone()) {
+            self.restore_volume(&app);
+        }
+        // Yalnızca karıştır/döngü değiştiyse (ses aynı) panel yeniden kurulmaz:
+        // iki düğme yerinde çizilir, dalga ve çubuklar takılmaz.
+        self.publish_extras(new.as_ref());
+        if let Some(s) = self.smtc.as_mut() {
+            s.sync(new.as_ref());
+        }
+        // Yalnızca çalıyor/durdu değiştiyse de öyle: oynat simgesi, dalga ve
+        // ekolayzır yerinde geçer.
+        if let (Some(cur), Some(n)) = (&self.media, &new) {
+            let vol = |m: &media::Snap| m.extras.and_then(|x| x.volume);
+            let play = cur.playing != n.playing;
+            let same = {
+                let mut t = n.clone();
+                t.playing = cur.playing;
+                t.pos = n.position();
+                t.at = Some(std::time::Instant::now());
+                !cur.differs_besides_extras(&t)
+            };
+            if same && vol(cur) == vol(n) {
+                let n = n.clone();
+                if !play || self.island.set_playing(&self.gfx, &n) {
+                    self.media = new;
+                    if let Some(x) = n.extras {
+                        self.island.redraw_extras(&self.gfx, x);
+                    }
+                    return;
+                }
+            }
+        }
         let was_playing = self.media.as_ref().is_some_and(|m| m.playing);
         match &new {
             Some(m) if m.playing => self.paused_since = None,
@@ -767,6 +879,10 @@ fn main() -> Result<()> {
                 note_open: false,
                 recent: VecDeque::new(),
                 pet_music: None,
+                extras_sent: None,
+                dnd: carlui_core::quick::dnd(),
+                tint_sent: None,
+                smtc: None,
                 expanded: false,
                 dl_open: false,
                 offer_folded: false,
@@ -777,6 +893,7 @@ fn main() -> Result<()> {
                 peek: false,
                 vols: Vec::new(),
                 vols_app: String::new(),
+                vol_restored: Default::default(),
                 dragging: Hit::None,
                 pressed: Hit::None,
                 swipe: None,
@@ -816,6 +933,7 @@ fn main() -> Result<()> {
             bridge::VAULT_FILL.store(a.cfg.vault.browser_fill, Ordering::Relaxed);
             appfill::ENABLED.store(a.cfg.vault.app_fill, Ordering::Relaxed);
             a.shots.set_combo(&a.cfg);
+            a.smtc = mediakeys::Smtc::new(a.island.hwnd);
             a.set_hotkey();
             a.place_window();
             a.check_foreground();

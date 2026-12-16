@@ -220,3 +220,37 @@ pub fn set_dark_mode(on: bool) {
     }
     crate::info!("karanlık mod: {on}");
 }
+
+/// Varsayılan mikrofon kapalı mı (sessiz)? Mikrofon yoksa `None`. COM başlatılmış olmalı.
+pub fn mic_muted() -> Option<bool> {
+    unsafe { mic()?.GetMute().ok().map(|b| b.as_bool()) }
+}
+
+/// Varsayılan mikrofonu susturur / açar; mikrofon yoksa `false`.
+pub fn set_mic_muted(on: bool) -> bool {
+    unsafe { mic().is_some_and(|m| m.SetMute(on, std::ptr::null()).is_ok()) }
+}
+
+fn mic() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(eCapture, eCommunications).ok()?;
+        dev.Activate(CLSCTX_ALL, None).ok()
+    }
+}
+
+/// Rahatsız etme: açıkken adanın bildirim kartları çıkmaz, bildirimler sessizce
+/// bildirim merkezine düşer. Durum bir dosyayla saklanır (ada ve tepsi ayrı
+/// süreçler); değişince tepsi adaya `island-dnd` olayını yollar.
+pub fn dnd() -> bool {
+    dnd_file().is_file()
+}
+
+pub fn set_dnd(on: bool) {
+    let f = dnd_file();
+    let _ = if on { std::fs::write(f, b"") } else { std::fs::remove_file(f) };
+}
+
+fn dnd_file() -> std::path::PathBuf {
+    crate::paths::data_dir().join("dnd")
+}

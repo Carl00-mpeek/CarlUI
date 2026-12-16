@@ -20,6 +20,7 @@ mod content;
 mod mixer;
 mod mouse;
 mod net;
+mod toggles;
 
 use crate::{
     audio,
@@ -117,7 +118,14 @@ enum Hit {
     Device(usize),
     AppIcon(usize),
     AppVol(usize),
+    /// Küçük hızlı ayar düğmesi (rahatsız etme, mikrofon …).
+    Toggle(usize),
 }
+
+/// Kaydırıcıya tıklayınca tıklanan yere kayma süresi (ms).
+const SLIDER_GLIDE_MS: i64 = 320;
+/// Sürüklerken imleci izleme yumuşatması (ms): kısa, gecikme hissettirmez.
+const SLIDER_FOLLOW_MS: i64 = 70;
 
 struct Slider {
     /// Düğmenin satır içindeki dikey merkezi.
@@ -130,6 +138,8 @@ struct Slider {
     knob: ShapeVisual,
     knob_r: f32,
     value: f32,
+    /// Ekrandaki geçişin UI'daki kopyası: yeni animasyon buradan başlar.
+    tw: carlui_ui::motion::Tween,
 }
 
 struct Tile {
@@ -302,6 +312,11 @@ pub struct Panel {
     nets: Vec<crate::wifi::Network>,
     net_rows: Vec<(RECT, net::NetRow)>,
     bt_devs: Vec<crate::bt::Device>,
+    /// Adadan gelen kapak rengi (ayar açıksa); ses çubukları bununla dolar.
+    pub tint: Option<(u8, u8, u8)>,
+    toggles: Vec<toggles::ToggleBtn>,
+    /// Rahatsız etme değişti: ana döngü adaya `island-dnd` yollar.
+    pub dnd_changed: bool,
 }
 
 impl Panel {
@@ -370,6 +385,9 @@ impl Panel {
             nets: Vec::new(),
             net_rows: Vec::new(),
             bt_devs: Vec::new(),
+            tint: None,
+            toggles: Vec::new(),
+            dnd_changed: false,
         })
     }
 
@@ -393,6 +411,18 @@ impl Panel {
         stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(0.0, carlui_ui::glass::exact(self.theme.accent.0))?)?;
         stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(1.0, carlui_ui::glass::exact(self.theme.accent.1))?)?;
         b.cast()
+    }
+
+    /// Kapak renginden hafif bir geçiş (soldan sağa biraz açılır).
+    fn tint_brush(&self, (r, g, b): (u8, u8, u8)) -> Result<CompositionBrush> {
+        let lift = |c: u8| c.saturating_add(((255 - c as u16) / 3) as u8);
+        let br = self.comp.CreateLinearGradientBrush()?;
+        br.SetStartPoint(v2(0.0, 0.0))?;
+        br.SetEndPoint(v2(1.0, 0.0))?;
+        let stops = br.ColorStops()?;
+        stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(0.0, carlui_ui::glass::exact(carlui_core::theme::Rgba(r, g, b, 255)))?)?;
+        stops.Append(&self.comp.CreateColorGradientStopWithOffsetAndColor(1.0, carlui_ui::glass::exact(carlui_core::theme::Rgba(lift(r), lift(g), lift(b), 255)))?)?;
+        br.cast()
     }
 
     fn sprite(&self, surface: &CompositionDrawingSurface, w: f32, h: f32, x: f32, y: f32) -> Result<SpriteVisual> {

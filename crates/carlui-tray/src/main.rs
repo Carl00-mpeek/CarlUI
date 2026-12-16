@@ -173,6 +173,17 @@ impl App {
                 "tray-toggle" => self.toggle(&data),
                 "tray-close" => self.close(true),
                 "tray-dump" => self.dump(),
+                // Adadan kapak rengi: ses çubukları bir sonraki çizimde o renkle dolar.
+                "media-tint" => {
+                    let rgb = data.get("rgb").and_then(|v| v.as_array()).filter(|a| a.len() == 3).map(|a| {
+                        let c = |i: usize| a[i].as_u64().unwrap_or(255).min(255) as u8;
+                        (c(0), c(1), c(2))
+                    });
+                    if self.panel.tint != rgb {
+                        self.panel.tint = rgb;
+                        self.panel.rebuild = true;
+                    }
+                }
                 _ => {}
             },
             _ => {}
@@ -294,6 +305,9 @@ extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                     if let Some(i) = a.panel.mouse_up(x, y) {
                         a.host.click(i, false, cursor());
                         a.close(true);
+                    }
+                    if std::mem::take(&mut a.panel.dnd_changed) {
+                        a.bus.send(&Event::Custom { name: "island-dnd".into(), data: serde_json::Value::Null });
                     }
                     // Ses bölümü açıldı/kapandı ya da çıkış aygıtı değişti.
                     if std::mem::take(&mut a.panel.rebuild) {

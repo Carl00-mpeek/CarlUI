@@ -86,6 +86,33 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     f.slider(p, t!("Üst kenardan uzaklık", "Distance from top edge"), "", cfg.island.top_margin, 0.0, 40.0, 1.0, |v| format!("{v:.0} px"), |c, v| c.island.top_margin = v);
     f.toggle(p, t!("Tam ekran pencerede yukarı saklan", "Hide over maximized windows"), t!("Fare üst kenara gelince geri çıkar.", "Comes back when the mouse reaches the top edge."), cfg.island.hide_over_maximized, |c| c.island.hide_over_maximized ^= true);
     f.toggle(p, t!("Kapak rengini al", "Match cover color"), t!("Şarkı/video çalarken ada kapağın rengine bürünür.", "While music or video plays, the island takes the cover art's color."), cfg.island.media_tint, |c| c.island.media_tint ^= true);
+    f.toggle(
+        p,
+        t!("Şarkı sözleri", "Lyrics"),
+        t!(
+            "Spotify ve Soloist çalarken medya panelinde sözler şarkıyla birlikte akar. Sözler LRCLIB'den gelir; istekte yalnızca şarkı adı, sanatçı ve süre gider.",
+            "While Spotify or Soloist plays, lyrics scroll along with the song in the media panel. Lyrics come from LRCLIB; only the title, artist and length are sent."
+        ),
+        cfg.island.lyrics,
+        |c| c.island.lyrics ^= true,
+    );
+    if cfg.island.lyrics {
+        f.toggle(p, t!("Kapalı adada söz satırı", "Lyric line on the island"), t!("Söz varken adada saatin yerine o anki satır görünür.", "While lyrics exist, the island shows the current line in place of the clock."), cfg.island.lyric_line, |c| c.island.lyric_line ^= true);
+    }
+    f.toggle(
+        p,
+        t!("Kapak rengini her yerde kullan", "Cover color everywhere"),
+        t!("Çalan uygulamanın dock'taki noktası ve tepsideki ses çubukları da kapağın rengini alır.", "The playing app's dot on the dock and the tray's volume bars also take the cover color."),
+        cfg.island.tint_everywhere,
+        |c| c.island.tint_everywhere ^= true,
+    );
+    f.toggle(
+        p,
+        t!("Medya kısayolları", "Media shortcuts"),
+        t!("Ctrl+Alt+→/←: sonraki/önceki, Ctrl+Alt+↓: oynat/duraklat, Ctrl+Alt+↑: karıştır. Oyundayken çalışmaz.", "Ctrl+Alt+→/←: next/previous, Ctrl+Alt+↓: play/pause, Ctrl+Alt+↑: shuffle. Off while gaming."),
+        cfg.island.media_keys,
+        |c| c.island.media_keys ^= true,
+    );
     let scene_sel = match (cfg.notify.notif_scene, cfg.notify.scene_always) {
         (false, _) => 0,
         (true, false) => 1,

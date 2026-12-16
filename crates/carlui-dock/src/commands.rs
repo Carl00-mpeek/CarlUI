@@ -113,6 +113,42 @@ impl App {
                     l.call_plow();
                 }
             }
+            (menu::Cmd::Group(n), _) => {
+                let name = if n == 0 { String::new() } else { self.dock.cfg.dock.groups.get(n - 1).map(|g| g.name.clone()).unwrap_or_default() };
+                info!("çalışma alanı: {}", if name.is_empty() { "Tümü" } else { &name });
+                self.dock.cfg.dock.active_group = name.clone();
+                config::update(|c| c.dock.active_group = name);
+                let _ = self.dock.sync(&self.gfx, &self.tracker, true);
+                self.update_span();
+            }
+            (menu::Cmd::InGroup(g), Some(i)) => {
+                let Some(key) = self.dock.entries[i].pin.as_ref().map(|p| p.group_key()) else { return };
+                let toggle = |c: &mut config::Config| {
+                    if let Some(gr) = c.dock.groups.get_mut(g) {
+                        if let Some(at) = gr.apps.iter().position(|k| *k == key) {
+                            gr.apps.remove(at);
+                        } else {
+                            gr.apps.push(key.clone());
+                        }
+                    }
+                };
+                // Ayar dosyasındaki güncel gruplara uygula, sonra belleğe al.
+                if let Some(c) = config::update(toggle) {
+                    self.dock.cfg.dock.groups = c.dock.groups;
+                } else {
+                    toggle(&mut self.dock.cfg);
+                }
+                let _ = self.dock.sync(&self.gfx, &self.tracker, true);
+                self.update_span();
+            }
+            (menu::Cmd::OpenGroup, _) => {
+                // Penceresi olmayan sabitlenmişleri sırayla başlat.
+                let idle: Vec<usize> = self.dock.entries.iter().enumerate().filter(|(_, e)| e.pin.is_some() && e.windows.is_empty()).map(|(i, _)| i).collect();
+                info!("çalışma alanı: {} uygulama açılıyor", idle.len());
+                for i in idle {
+                    self.dock.launch(i);
+                }
+            }
             (menu::Cmd::Settings, _) => procs::settings(),
             (menu::Cmd::RestoreTaskbar, _) => {
                 config::update(|c| c.general.hide_taskbar = false);

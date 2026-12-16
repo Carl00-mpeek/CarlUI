@@ -349,10 +349,22 @@ pub(crate) extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                     }
                     Some(popup::Action::Close(w)) => tracker::close(w),
                     Some(popup::Action::Media(app, cmd)) => {
-                        if cmd == media::Cmd::PlayPause {
-                            a.popup.toggle_play();
+                        match cmd {
+                            media::Cmd::PlayPause => a.popup.toggle_play(),
+                            media::Cmd::Shuffle | media::Cmd::Repeat => a.popup.toggle_extra(cmd),
+                            _ => {}
                         }
-                        media::send(app, cmd, a.hwnd);
+                        // Spotify'ın karıştır/döngüsünü ada yönetir (akıllı karıştırma
+                        // ve Web API orada); dock yalnızca ister.
+                        let island = matches!(cmd, media::Cmd::Shuffle | media::Cmd::Repeat) && a.popup.extras_from_island();
+                        if island {
+                            a.send_bus(&carlui_core::bus::Event::Custom {
+                                name: "media-extra".into(),
+                                data: serde_json::json!({ "shuffle": cmd == media::Cmd::Shuffle }),
+                            });
+                        } else {
+                            media::send(app, cmd, a.hwnd);
+                        }
                     }
                     None => {}
                 });

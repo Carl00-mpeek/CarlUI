@@ -38,6 +38,14 @@ const HOTKEY_SHOT: i32 = 3;
 const WM_APP_SHOT_KEY: u32 = WM_APP + 61;
 const WM_APP_SHOT_CHAR: u32 = WM_APP + 62;
 const WM_APP_SHOT_MOUSE: u32 = WM_APP + 63;
+/// Win+X metin seçme: bir ekranın OCR kelimeleri hazır (`TEXT_IN`).
+const WM_APP_TEXT_WORDS: u32 = WM_APP + 64;
+/// Metin seçme kipi açık (imleç I biçiminde).
+pub(super) static TEXT_MODE: AtomicBool = AtomicBool::new(false);
+/// Her metin seçme açılışında artar: eski OCR sonuçları yeni pencereye karışmasın.
+static TEXT_GEN: AtomicU32 = AtomicU32::new(0);
+/// OCR iş parçacığından gelen sonuçlar: (açılış no, kelimeler ya da hata).
+static TEXT_IN: std::sync::Mutex<Vec<(u32, std::result::Result<Vec<ocr::Word>, String>)>> = std::sync::Mutex::new(Vec::new());
 const CLASS: PCWSTR = w!("CarlUI.Shot");
 
 /// Kısayol: sanal tuş + değiştirici bitleri (1 Ctrl, 2 Alt, 4 Shift, 8 Win).
@@ -158,10 +166,19 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 }
                 LRESULT(0)
             }
+            WM_TIMER if wp.0 == overlay::MORE_TIMER => {
+                with_app(|a| {
+                    if let Some(o) = a.shots.overlay.as_mut() {
+                        o.tick();
+                    }
+                });
+                LRESULT(0)
+            }
             WM_ERASEBKGND => LRESULT(1),
             WM_MOUSEACTIVATE if PASSIVE.load(Ordering::Relaxed) => LRESULT(MA_NOACTIVATE as isize),
             WM_SETCURSOR => {
-                let _ = SetCursor(LoadCursorW(None, IDC_CROSS).unwrap_or_default());
+                let c = if TEXT_MODE.load(Ordering::Relaxed) { IDC_IBEAM } else { IDC_CROSS };
+                let _ = SetCursor(LoadCursorW(None, c).unwrap_or_default());
                 LRESULT(1)
             }
             WM_LBUTTONDOWN => {
@@ -182,14 +199,11 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             WM_LBUTTONUP => {
                 let (x, y) = pt(lp);
                 let _ = ReleaseCapture();
-                with_app(|a| a.shot_input(|o| {
-                    o.up(x, y);
-                    Out::None
-                }));
+                with_app(|a| a.shot_input(|o| o.up(x, y)));
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                with_app(|a| a.shot_input(|o| if o.typing() { o.key(0x1B, false) } else { Out::Cancel }));
+                with_app(|a| a.shot_input(|o| if o.typing() || o.text.is_some() { o.key(0x1B, false) } else { Out::Cancel }));
                 LRESULT(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -216,11 +230,8 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 let left = down(VK_LBUTTON);
                 match wp.0 as u32 {
                     WM_LBUTTONDOWN => with_app(|a| a.shot_input(|o| o.down(x, y))),
-                    WM_LBUTTONUP => with_app(|a| a.shot_input(|o| {
-                        o.up(x, y);
-                        Out::None
-                    })),
-                    WM_RBUTTONUP => with_app(|a| a.shot_input(|o| if o.typing() { o.key(0x1B, false) } else { Out::Cancel })),
+                    WM_LBUTTONUP => with_app(|a| a.shot_input(|o| o.up(x, y))),
+                    WM_RBUTTONUP => with_app(|a| a.shot_input(|o| if o.typing() || o.text.is_some() { o.key(0x1B, false) } else { Out::Cancel })),
                     _ => with_app(|a| a.shot_input(|o| {
                         o.moved(x, y, left);
                         Out::None
@@ -445,7 +456,10 @@ impl App {
             let Ok(hwnd) = CreateWindowExW(ex, CLASS, w!("CarlUI Screenshot"), WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, GetModuleHandleW(None).unwrap_or_default(), None) else { return };
             let s = GetDpiForWindow(hwnd) as f32 / 96.0;
             match Overlay::new(hwnd, frame, editing, passive, s) {
-                Ok(o) => self.shots.overlay = Some(o),
+                Ok(mut o) => {
+                o.auto_copy = self.cfg.shots.copy_on_select;
+                self.shots.overlay = Some(o);
+            }
                 Err(e) => {
                     carlui_core::warn!("düzenleyici açılamadı: {e}");
                     let _ = DestroyWindow(hwnd);
@@ -478,8 +492,90 @@ impl App {
         }
     }
 
+    /// Win+X: ekranı dondur, alan seçtir. Alan seçilince araç çubuğundaki
+    /// "Metni seç" (ya da X) alandaki yazıyı okur; kelimeler sürükleyerek
+    /// seçilip Ctrl+C ile panoya alınır.
+    pub(crate) fn text_start(&mut self) {
+        if self.shots.overlay.is_some() {
+            return;
+        }
+        if self.exclusive {
+            info!("metin seçme atlandı: özel tam ekran oyun önde");
+            return;
+        }
+        let Some(frame) = capture::all() else {
+            carlui_core::warn!("ekran yakalanamadı");
+            return;
+        };
+        self.shot_open(frame, None);
+        // Win+X'te alan seçilince kopyalanmaz: önce metin seçilecek.
+        if let Some(o) = self.shots.overlay.as_mut() {
+            o.auto_copy = false;
+        }
+        info!("metin seçme: alan seçici açıldı");
+    }
+
+    /// Seçili alanı arka planda OCR ile oku (bkz. `text_words`).
+    fn text_ocr(&mut self, px: Vec<u8>, w: u32, h: u32, area: (u32, u32, u32, u32)) {
+        let t = Instant::now();
+        let gen = TEXT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let island = self.island.hwnd.0 as isize;
+        let _ = std::thread::Builder::new().name("text-ocr".into()).spawn(move || {
+            let res = ocr::words(&px, w, h, area);
+            drop(px);
+            if TEXT_GEN.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if let Ok(mut q) = TEXT_IN.lock() {
+                q.push((gen, res));
+            }
+            unsafe {
+                let _ = PostMessageW(HWND(island as _), WM_APP_TEXT_WORDS, WPARAM(0), LPARAM(0));
+            }
+            info!("metin seçme: OCR bitti ({} ms)", t.elapsed().as_millis());
+        });
+    }
+
+    fn text_words(&mut self) {
+        let got: Vec<_> = TEXT_IN.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+        let gen = TEXT_GEN.load(Ordering::SeqCst);
+        let Some(o) = self.shots.overlay.as_mut() else { return };
+        let Some(tm) = o.text.as_mut() else { return };
+        for (g, res) in got {
+            if g != gen {
+                continue;
+            }
+            tm.pending = tm.pending.saturating_sub(1);
+            match res {
+                Ok(v) => tm.words.extend(v),
+                Err(e) => {
+                    carlui_core::warn!("metin seçme OCR olmadı: {e}");
+                    tm.error = Some(e);
+                }
+            }
+        }
+        o.redraw();
+    }
+
+    fn text_copy(&mut self) {
+        let text = self.shots.overlay.as_ref().and_then(|o| o.text.as_ref()).map(|t| t.selected()).unwrap_or_default();
+        self.shot_close();
+        if text.is_empty() {
+            return;
+        }
+        let ok = carlui_clip::write::set(self.island.hwnd, carlui_clip::write::Data::Text(&text)).is_some();
+        let n = text.split_whitespace().count();
+        info!("metin seçme: {n} kelime panoya {}", if ok { "kopyalandı" } else { "konamadı" });
+        let first: String = text.lines().next().unwrap_or_default().chars().take(60).collect();
+        let head = if ok { t!("Yazı panoya kopyalandı", "Text copied to clipboard") } else { t!("Panoya konamadı", "Couldn't copy") };
+        self.push_note(Note { app: t!("Ekrandaki yazı", "Screen text").into(), title: head.into(), body: first, ..Default::default() });
+    }
+
     fn shot_close(&mut self) {
         PASSIVE.store(false, Ordering::SeqCst);
+        if TEXT_MODE.swap(false, Ordering::SeqCst) {
+            TEXT_GEN.fetch_add(1, Ordering::SeqCst);
+        }
         unsafe {
             if !self.shots.mouse_hook.is_invalid() {
                 let _ = UnhookWindowsHookEx(self.shots.mouse_hook);
@@ -496,6 +592,18 @@ impl App {
         let Some(o) = self.shots.overlay.as_ref() else { return };
         if out == Out::Cancel {
             self.shot_close();
+            return;
+        }
+        if out == Out::Text {
+            self.text_copy();
+            return;
+        }
+        if out == Out::TextSel {
+            // Düzenleyici açık kalır: alan okunurken kelimeler gelince görünür.
+            let job = o.sel_px().map(|a| (o.frame.px.clone(), o.frame.w, o.frame.h, a));
+            if let Some((px, w, h, a)) = job {
+                self.text_ocr(px, w, h, a);
+            }
             return;
         }
         if let Out::Qr(i, act) = out {
@@ -713,10 +821,7 @@ impl App {
                 o.moved(f("x"), f("y"), true);
                 Out::None
             }),
-            "shot-up" => self.shot_input(|o| {
-                o.up(f("x"), f("y"));
-                Out::None
-            }),
+            "shot-up" => self.shot_input(|o| o.up(f("x"), f("y"))),
             "shot-char" => {
                 for c in data.get("c").and_then(|v| v.as_str()).unwrap_or_default().chars() {
                     self.shot_input(|o| {
@@ -743,6 +848,9 @@ pub(crate) fn window_message(_hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> O
                 info!("ekran görüntüsü kısayolu yedek yoldan geldi (klavye kancası görmedi)");
                 with_app(|a| a.shot_start());
             }
+        }
+        WM_APP_TEXT_WORDS => {
+            with_app(|a| a.text_words());
         }
         WM_APP_SHOT_KEY => {
             let (vk, ctrl) = (wp.0 as u16, lp.0 != 0);

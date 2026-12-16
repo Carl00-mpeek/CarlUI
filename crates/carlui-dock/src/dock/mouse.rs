@@ -312,7 +312,10 @@ impl Dock {
                 }
                 None => self.pin_from_entry(di),
             };
-            pins.insert(k.min(pins.len()), pin);
+            // Çalışma alanı etkinse sıra görünenler arasında: gerçek yere çevir.
+            let at = self.cfg.dock.abs_pin_index(&pins, k);
+            self.add_to_active(&pin);
+            pins.insert(at, pin);
             self.save_pins(pins);
             carlui_core::info!("dock sırası güncellendi");
         }
@@ -352,10 +355,29 @@ impl Dock {
                 let key = pin_key(p);
                 pins.retain(|q| pin_key(q) != key);
             }
-            None => pins.push(self.pin_from_entry(i)),
+            None => {
+                let p = self.pin_from_entry(i);
+                self.add_to_active(&p);
+                pins.push(p);
+            }
         }
         self.save_pins(pins);
         let _ = self.sync(gfx, tracker, true);
+    }
+
+    /// Etkin çalışma alanı varken sabitlenen uygulama o gruba da girer (yoksa kaybolurdu).
+    fn add_to_active(&mut self, p: &Pinned) {
+        let Some(name) = self.cfg.dock.active().map(|g| g.name.clone()) else { return };
+        let key = p.group_key();
+        let add = |c: &mut carlui_core::config::Config| {
+            if let Some(g) = c.dock.groups.iter_mut().find(|g| g.name == name) {
+                if !g.apps.contains(&key) {
+                    g.apps.push(key.clone());
+                }
+            }
+        };
+        add(&mut self.cfg);
+        let _ = carlui_core::config::update(add);
     }
 
     /// Sabitlenmişleri kaydeder; dosyadaki öbür ayarlara (başka süreçlerin

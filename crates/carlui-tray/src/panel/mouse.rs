@@ -24,6 +24,9 @@ impl Panel {
                 return Hit::Bluetooth;
             }
         }
+        if let Some(i) = self.toggles.iter().position(|t| contains(&t.rect, lx, ly)) {
+            return Hit::Toggle(i);
+        }
         if self.audio_btn.is_some_and(|r| contains(&r, lx, ly)) {
             return Hit::AudioBtn;
         }
@@ -57,7 +60,7 @@ impl Panel {
             return;
         }
         if matches!(self.dragging, Hit::Volume | Hit::Bright | Hit::AppVol(_)) {
-            self.set_slider_from_x(self.dragging, x);
+            self.set_slider_from_x(self.dragging, x, false);
             return;
         }
         let idx = match self.hit(x, y) {
@@ -92,13 +95,14 @@ impl Panel {
                 unsafe {
                     SetCapture(self.hwnd);
                 }
-                self.set_slider_from_x(h, x);
+                self.set_slider_from_x(h, x, true);
             }
             Hit::Cell(i) => {
                 if let Some(c) = self.cells.get(i) {
                     let _ = self.motion.scale(&c.hl, 0.94, 0.6, 35, 0);
                 }
             }
+            Hit::Toggle(i) => self.toggle_press(i),
             _ => {}
         }
         false
@@ -124,6 +128,9 @@ impl Panel {
             }
         }
         if h != pressed {
+            if let Hit::Toggle(i) = pressed {
+                self.toggle_release(i);
+            }
             return None;
         }
         match h {
@@ -156,14 +163,18 @@ impl Panel {
                 }
             }
             Hit::AudioBtn => self.toggle_mixer(),
+            Hit::Toggle(i) => self.toggle_click(i),
             Hit::Device(i) => self.pick_device(i),
             Hit::AppIcon(i) => {
                 if let Some(a) = self.apps.get_mut(i) {
                     a.toggle_mute();
                     crate::levels::remember(&a.exe, a.volume, a.muted);
                     let v = if a.muted { 0.0 } else { a.volume };
+                    // Sessize alınca/açınca kaydırıcı da kayarak iner/çıkar.
                     if let Some(sl) = self.app_sliders.get_mut(i) {
-                        Self::apply_slider(sl, v);
+                        if self.motion.speed <= 0.0 || Self::glide_slider(&self.comp, sl, v, SLIDER_GLIDE_MS).is_err() {
+                            Self::apply_slider(sl, v);
+                        }
                     }
                 }
                 self.set_app_muted_look(i);

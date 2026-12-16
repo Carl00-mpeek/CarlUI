@@ -143,6 +143,7 @@ impl App {
     /// Arama kısayolunu (Ctrl+Space) kaydeder; oyunda kaldırır ki çakışmasın.
     pub(crate) fn set_hotkey(&mut self) {
         self.set_clip_hotkey();
+        self.set_media_keys();
         let hwnd = self.island.hwnd;
         if self.hotkey_on {
             carlui_core::hotkey::unregister(hwnd, HOTKEY_SEARCH);
@@ -309,6 +310,11 @@ pub(crate) fn window_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                     a.spot_outcome(o);
                 }
             });
+            LRESULT(0)
+        }
+        WM_CARLUI_SEARCH if wp.0 == 3 => {
+            // Win+X: ekrandaki yazıyı seç.
+            with_app(|a| a.text_start());
             LRESULT(0)
         }
         WM_CARLUI_SEARCH => {

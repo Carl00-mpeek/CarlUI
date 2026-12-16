@@ -121,9 +121,9 @@ pub fn set_archives(exe: &Path, on: bool) -> bool {
             let exe = exe.display();
             ok &= set(&key, "", &name);
             ok &= set(&format!(r"{key}\DefaultIcon"), "", &icon);
-            ok &= set(&format!(r"{key}\shell\open"), "", crate::t!("Carl Dosyalar'da aç", "Open in Carl Files"));
+            // Sağ tık menüsü değişmesin: üstteki eylem Windows'un kendi "Aç"ı
+            // kalır (kendi etiketi yok) ve "Birlikte aç" listesine eklenmez.
             ok &= set(&format!(r"{key}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
-            ok &= set(&format!(r"{own}\OpenWithProgids"), &p, "");
             ok &= set(&own, "", &p);
         } else {
             if get(&own, "").as_deref() == Some(p.as_str()) {

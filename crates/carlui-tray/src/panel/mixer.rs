@@ -115,7 +115,7 @@ impl Panel {
             rk.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, x0, (4.0 * s).round())?)?;
             let a = &self.apps[i];
             let value = if a.muted { 0.0 } else { a.volume };
-            let sl = self.track(&row, x0, tw, (28.0 * s).round(), y, app_h, value)?;
+            let sl = self.track(&row, x0, tw, (28.0 * s).round(), y, app_h, value, true)?;
             kids.InsertAtTop(&row)?;
             self.app_sliders.push(sl);
             self.app_icons.push((rect(pad - 4.0 * s, y, 36.0 * s, app_h), icon));

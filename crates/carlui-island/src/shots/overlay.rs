@@ -8,6 +8,7 @@
 //! almaz) klavye/fare kancasından. Böylece oyun arka plana düşmez.
 
 use super::capture::Frame;
+use super::ocr::Word;
 use super::qr::{self, Qr};
 use std::path::PathBuf;
 use windows::{
@@ -44,10 +45,14 @@ pub enum Btn {
     Ocr,
     /// Seçimdeki yazıyı oku ve yerel modelle çevir.
     Translate,
+    /// Seçili alandaki yazıyı kelime kelime seç (X).
+    TextSel,
     /// Seçili alanı videoya kaydet.
     Record,
     Save,
     Close,
+    /// Az kullanılan düğmeleri aç/kapat.
+    More,
     /// Bulunan QR kodunun düğmesi: (sıra, eylem).
     Qr(usize, qr::Act),
 }
@@ -64,7 +69,93 @@ pub enum Out {
     Record,
     Save,
     Qr(usize, qr::Act),
+    /// Metin seçme kipinde Ctrl+C: seçili kelimeler panoya.
+    Text,
+    /// Metin seçme açıldı: seçili alan OCR ile okunsun.
+    TextSel,
 }
+
+/// Win+X: ekrandaki yazıyı seçme kipi. Kelimeler OCR ile arka planda okunur;
+/// bir kelimeden sürükleyince okuma sırasıyla, boş yerden sürükleyince
+/// dikdörtgenin değdiği kelimeler seçilir.
+#[derive(Default)]
+pub struct TextMode {
+    pub words: Vec<Word>,
+    /// Okunmayı bekleyen ekran sayısı.
+    pub pending: usize,
+    pub error: Option<String>,
+    /// Okunan alan (resim koordinatı); dışı karartılır.
+    area: (f32, f32, f32, f32),
+    anchor: Option<usize>,
+    rect: Option<(f32, f32, f32, f32)>,
+    chosen: Vec<usize>,
+}
+
+impl TextMode {
+    pub fn new(area: (f32, f32, f32, f32)) -> Self {
+        Self { pending: 1, area, ..Default::default() }
+    }
+
+    fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        let p = 3.0;
+        self.words.iter().position(|w| x >= w.r.0 - p && x <= w.r.2 + p && y >= w.r.1 - p && y <= w.r.3 + p)
+    }
+
+    fn nearest(&self, x: f32, y: f32) -> Option<usize> {
+        let d = |w: &Word| {
+            let dx = (w.r.0 - x).max(x - w.r.2).max(0.0);
+            // Dikey uzaklık ağır basar: satır değiştirmek daha zor olsun.
+            let dy = (w.r.1 - y).max(y - w.r.3).max(0.0) * 3.0;
+            dx + dy
+        };
+        self.words.iter().enumerate().min_by(|a, b| d(a.1).total_cmp(&d(b.1))).map(|(i, _)| i)
+    }
+
+    fn down(&mut self, x: f32, y: f32) {
+        self.chosen.clear();
+        match self.hit(x, y) {
+            Some(i) => {
+                self.anchor = Some(i);
+                self.rect = None;
+                self.chosen.push(i);
+            }
+            None => {
+                self.anchor = None;
+                self.rect = Some((x, y, x, y));
+            }
+        }
+    }
+
+    fn drag(&mut self, x: f32, y: f32) -> bool {
+        if let Some(a) = self.anchor {
+            if let Some(b) = self.nearest(x, y) {
+                self.chosen = (a.min(b)..=a.max(b)).collect();
+            }
+            return true;
+        }
+        if let Some(r) = self.rect.as_mut() {
+            r.2 = x;
+            r.3 = y;
+            let (l, t, rr, b) = (r.0.min(r.2), r.1.min(r.3), r.0.max(r.2), r.1.max(r.3));
+            self.chosen = self.words.iter().enumerate().filter(|(_, w)| w.r.0 < rr && w.r.2 > l && w.r.1 < b && w.r.3 > t).map(|(i, _)| i).collect();
+            return true;
+        }
+        false
+    }
+
+    fn up(&mut self) {
+        self.anchor = None;
+        self.rect = None;
+    }
+
+    pub fn selected(&self) -> String {
+        let v: Vec<&Word> = self.chosen.iter().filter_map(|&i| self.words.get(i)).collect();
+        super::ocr::join(&v)
+    }
+}
+
+/// ⋯ açılma animasyonunun zamanlayıcısı.
+pub const MORE_TIMER: usize = 0x4D;
 
 const COLORS: [(u8, u8, u8); 4] = [(255, 59, 48), (255, 204, 0), (10, 132, 255), (255, 255, 255)];
 
@@ -101,6 +192,16 @@ pub struct Overlay {
     round: Option<ID2D1StrokeStyle>,
     /// Seçimde bulunan QR kodları (seçim bitince taranır).
     pub qr: Vec<Qr>,
+    /// Win+X metin seçme kipi (açıksa araç çubuğu ve alan seçimi yok).
+    pub text: Option<TextMode>,
+    /// Araç çubuğunda az kullanılan düğmeler açık mı.
+    more: bool,
+    /// ⋯ açılma oranı (0…1) ve animasyonun başladığı an/değer.
+    more_p: f32,
+    more_from: f32,
+    more_at: Option<std::time::Instant>,
+    /// Alan seçilince hemen kopyala (ayar shots.copy_on_select; Win+X'te kapalı).
+    pub auto_copy: bool,
 }
 
 /// Bellekteki çizim yüzeyi (GDI bitmap'i); kapanınca tamamı geri verilir.
@@ -207,6 +308,12 @@ impl Overlay {
             canvas: None,
             round,
             qr: Vec::new(),
+            text: None,
+            more: false,
+            more_p: 0.0,
+            more_from: 0.0,
+            more_at: None,
+            auto_copy: false,
         };
         o.layout();
         if o.editing.is_some() {
@@ -297,6 +404,14 @@ impl Overlay {
     // ---- Girdi ----
 
     pub fn down(&mut self, x: f32, y: f32) -> Out {
+        if self.text.is_some() {
+            let (ix, iy) = self.to_img(x, y);
+            if let Some(tm) = self.text.as_mut() {
+                tm.down(ix, iy);
+            }
+            self.redraw();
+            return Out::None;
+        }
         if let Some(b) = self.buttons.iter().find(|(_, r)| inside(r, x, y)).map(|b| b.0) {
             return self.press(b);
         }
@@ -327,6 +442,12 @@ impl Overlay {
 
     pub fn moved(&mut self, x: f32, y: f32, button: bool) {
         let (ix, iy) = self.to_img(x, y);
+        if let Some(tm) = self.text.as_mut() {
+            if button && tm.drag(ix, iy) {
+                self.redraw();
+            }
+            return;
+        }
         let mut dirty = false;
         if let (Some((sx, sy)), true) = (self.drag, button) {
             self.sel = Some((sx, sy, ix, iy));
@@ -349,7 +470,12 @@ impl Overlay {
         }
     }
 
-    pub fn up(&mut self, _x: f32, _y: f32) {
+    pub fn up(&mut self, _x: f32, _y: f32) -> Out {
+        if let Some(tm) = self.text.as_mut() {
+            tm.up();
+            self.redraw();
+            return Out::None;
+        }
         if self.drag.take().is_some() {
             if let Some((a, b, c, d)) = self.sel_norm() {
                 // Sürüklemeden tıklandı: tıklanan monitörün tamamı.
@@ -358,12 +484,34 @@ impl Overlay {
                     self.sel = Some((m.left, m.top, m.right, m.bottom));
                 }
             }
+            // "Seçince kopyala": araç çubuğu beklenmeden panoya.
+            if self.auto_copy && self.editing.is_none() && self.has_selection() {
+                return Out::Copy;
+            }
             self.scan_qr();
             self.redraw();
         }
+        Out::None
     }
 
     pub fn key(&mut self, vk: u16, ctrl: bool) -> Out {
+        if let Some(tm) = self.text.as_mut() {
+            match (vk, ctrl) {
+                // Esc: metin seçmeden çık, alan ve araç çubuğu geri gelsin.
+                (0x1B, _) => {
+                    self.text = None;
+                    super::TEXT_MODE.store(false, std::sync::atomic::Ordering::SeqCst);
+                    self.redraw();
+                }
+                (0x43, true) | (0x0D, _) if !tm.chosen.is_empty() => return Out::Text,
+                (0x41, true) => {
+                    tm.chosen = (0..tm.words.len()).collect();
+                    self.redraw();
+                }
+                _ => {}
+            }
+            return Out::None;
+        }
         if self.typing.is_some() {
             match vk {
                 0x1B | 0x0D => self.finish_typing(),
@@ -390,6 +538,7 @@ impl Overlay {
             (0x5A, true) | (0x2E, false) => {
                 self.marks.pop();
             }
+            (0x58, false) if self.has_selection() => return self.begin_text(),
             (0x43, false) => self.set_tool(Tool::Select),
             (0x50, false) => self.set_tool(Tool::Pen),
             (0x54, false) => self.set_tool(Tool::Text),
@@ -422,6 +571,17 @@ impl Overlay {
         }
     }
 
+    /// Seçili alanda metin seçmeyi başlat; okuma adada (Out::TextSel).
+    fn begin_text(&mut self) -> Out {
+        self.finish_typing();
+        let Some(area) = self.sel_norm().filter(|_| self.has_selection()) else { return Out::None };
+        self.text = Some(TextMode::new(area));
+        self.hover = None;
+        super::TEXT_MODE.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.redraw();
+        Out::TextSel
+    }
+
     fn set_tool(&mut self, t: Tool) {
         self.finish_typing();
         if self.has_selection() {
@@ -432,7 +592,8 @@ impl Overlay {
     fn press(&mut self, b: Btn) -> Out {
         match b {
             Btn::Tool(t) => self.set_tool(if self.tool == t { Tool::Select } else { t }),
-            Btn::Color(i) => {
+            Btn::Color(_) => {
+                let i = (self.color + 1) % COLORS.len();
                 self.color = i;
                 if let Some(Mark::Text { color, .. }) = self.typing.and_then(|i| self.marks.get_mut(i)) {
                     *color = i;
@@ -454,6 +615,7 @@ impl Overlay {
                 self.finish_typing();
                 return Out::Translate;
             }
+            Btn::TextSel => return self.begin_text(),
             Btn::Record => {
                 self.finish_typing();
                 return Out::Record;
@@ -461,6 +623,14 @@ impl Overlay {
             Btn::Save => {
                 self.finish_typing();
                 return Out::Save;
+            }
+            Btn::More => {
+                self.more ^= true;
+                self.more_from = self.more_p;
+                self.more_at = Some(std::time::Instant::now());
+                unsafe {
+                    SetTimer(self.hwnd, MORE_TIMER, 15, None);
+                }
             }
             Btn::Close => return Out::Cancel,
             Btn::Qr(i, a) => {
@@ -601,6 +771,13 @@ impl Overlay {
             rt.DrawBitmap(&bmp, Some(&img), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             let dim = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.45 }, None)?;
             let white = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.95 }, None)?;
+            if self.text.is_some() {
+                self.buttons.clear();
+                self.paint_text(&rt, img)?;
+                rt.EndDraw(None, None)?;
+                self.present()?;
+                return Ok(());
+            }
             let sel = self.sel_norm().filter(|(a, b, c, d)| c - a >= 1.0 && d - b >= 1.0);
             match sel {
                 None => {
@@ -651,6 +828,63 @@ impl Overlay {
         Ok(())
     }
 
+    /// Metin seçme kipi: ekran hafifçe kararır, okunan kelimeler belli belirsiz
+    /// birer kutu, seçilenler vurgu renginde; üstte kısa bir ipucu.
+    unsafe fn paint_text(&self, rt: &ID2D1RenderTarget, img: D2D_RECT_F) -> Result<()> {
+        let Some(tm) = self.text.as_ref() else { return Ok(()) };
+        let s = self.s;
+        // Alanın dışı, alan seçimindeki gibi karanlık; içi çok hafif.
+        let dim = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.45 }, None)?;
+        let soft = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.12 }, None)?;
+        let (al, at) = self.to_win(tm.area.0, tm.area.1);
+        let (ar, ab) = self.to_win(tm.area.2, tm.area.3);
+        rt.FillRectangle(&rect(img.left, img.top, img.right, at), &dim);
+        rt.FillRectangle(&rect(img.left, ab, img.right, img.bottom), &dim);
+        rt.FillRectangle(&rect(img.left, at, al, ab), &dim);
+        rt.FillRectangle(&rect(ar, at, img.right, ab), &dim);
+        rt.FillRectangle(&rect(al, at, ar, ab), &soft);
+        let white = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.9 }, None)?;
+        rt.DrawRectangle(&rect(al - 0.5, at - 0.5, ar + 0.5, ab + 0.5), &white, 1.5 * s, None);
+        let faint = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.10 }, None)?;
+        let accent = rt.CreateSolidColorBrush(&col((10, 132, 255), 0.38), None)?;
+        let edge = rt.CreateSolidColorBrush(&col((10, 132, 255), 0.9), None)?;
+        let mut chosen = vec![false; tm.words.len()];
+        for &i in &tm.chosen {
+            if let Some(c) = chosen.get_mut(i) {
+                *c = true;
+            }
+        }
+        for (w, on) in tm.words.iter().zip(&chosen) {
+            let (l, t) = self.to_win(w.r.0 - 2.0, w.r.1 - 2.0);
+            let (r, b) = self.to_win(w.r.2 + 2.0, w.r.3 + 2.0);
+            let rr = D2D1_ROUNDED_RECT { rect: rect(l, t, r, b), radiusX: 3.0 * s, radiusY: 3.0 * s };
+            rt.FillRoundedRectangle(&rr, if *on { &accent } else { &faint });
+        }
+        if let Some((a, b, c, d)) = tm.rect {
+            let (l, t) = self.to_win(a.min(c), b.min(d));
+            let (r, btm) = self.to_win(a.max(c), b.max(d));
+            rt.DrawRectangle(&rect(l, t, r, btm), &edge, 1.0 * s, None);
+        }
+        let n = tm.chosen.len();
+        let hint = if let Some(e) = &tm.error {
+            e.clone()
+        } else if tm.pending > 0 && tm.words.is_empty() {
+            t!("Yazılar okunuyor…", "Reading text…").to_string()
+        } else if tm.words.is_empty() {
+            t!("Alanda yazı bulunamadı · Esc: geri", "No text in this area · Esc: back").to_string()
+        } else if n == 0 {
+            t!("Yazıyı sürükleyerek seç · Ctrl+C kopyala · Esc: geri", "Drag over text · Ctrl+C to copy · Esc: back").to_string()
+        } else {
+            t!(format!("{n} kelime · Ctrl+C kopyala"), format!("{n} words · Ctrl+C to copy"))
+        };
+        // İpucu alanın üstünde (yer yoksa altında), alanın ekranından taşmadan.
+        let m = self.mon_at((tm.area.0 + tm.area.2) / 2.0, (tm.area.1 + tm.area.3) / 2.0);
+        let (_, mt) = self.to_win(m.left, m.top);
+        let above = at - 20.0 * s;
+        let cy = if above > mt + 14.0 * s { above } else { ab + 20.0 * s };
+        self.label(rt, &hint, (al + ar) / 2.0, cy, false)
+    }
+
     /// Koyu hap üzerinde ortalanmış kısa yazı.
     unsafe fn label(&self, rt: &ID2D1RenderTarget, text: &str, cx: f32, cy: f32, big: bool) -> Result<()> {
         let s = self.s;
@@ -670,30 +904,37 @@ impl Overlay {
     #[allow(clippy::too_many_arguments)]
     unsafe fn toolbar(&mut self, rt: &ID2D1RenderTarget, l: f32, t: f32, r: f32, b: f32, m: D2D_RECT_F) -> Result<()> {
         let s = self.s;
-        let bs = 36.0 * s;
-        let gap = 4.0 * s;
-        let mut items: Vec<(Btn, char)> = vec![
-            (Btn::Tool(Tool::Select), '\u{E7A8}'),
-            (Btn::Tool(Tool::Pen), '\u{EDFB}'),
-            (Btn::Tool(Tool::Text), '\u{E8D2}'),
-            (Btn::Tool(Tool::Eraser), '\u{E75C}'),
-            (Btn::Undo, '\u{E7A7}'),
-            (Btn::Color(0), ' '),
-            (Btn::Color(1), ' '),
-            (Btn::Color(2), ' '),
-            (Btn::Color(3), ' '),
-            (Btn::Copy, '\u{E8C8}'),
-            (Btn::Ocr, '\u{EA37}'),
-            (Btn::Translate, '\u{F2B7}'),
-            (Btn::Save, '\u{E74E}'),
-            (Btn::Close, '\u{E711}'),
+        let bs = 32.0 * s;
+        let gap = 2.0 * s;
+        // (düğme, simge, ⋯ ile açılan ek düğme mi)
+        let mut items: Vec<(Btn, char, bool)> = vec![
+            (Btn::Tool(Tool::Select), '\u{E7A8}', false),
+            (Btn::Tool(Tool::Pen), '\u{EDFB}', false),
+            (Btn::Tool(Tool::Text), '\u{E8D2}', false),
+            (Btn::Tool(Tool::Eraser), '\u{E75C}', false),
+            (Btn::Undo, '\u{E7A7}', false),
+            // Tek renk düğmesi: tıkladıkça sıradaki renge geçer.
+            (Btn::Color(self.color), ' ', false),
+            (Btn::TextSel, '\u{E8B3}', false),
+            (Btn::Copy, '\u{E8C8}', false),
+            (Btn::Save, '\u{E74E}', false),
         ];
-        // Düzenlenen eski bir resimde kaydedilecek canlı ekran yok.
-        if self.editing.is_none() {
-            items.insert(items.len() - 2, (Btn::Record, '\u{E714}'));
+        // Az kullanılanlar ⋯ ile açılır (yazıyı kopyala, çevir, kaydet).
+        // Açılırken/kapanırken de çizilir: yer more_p oranında açılır, düğmeler belirir.
+        let p = self.more_p;
+        if p > 0.0 {
+            items.push((Btn::Ocr, '\u{EA37}', true));
+            items.push((Btn::Translate, '\u{F2B7}', true));
+            // Düzenlenen eski bir resimde kaydedilecek canlı ekran yok.
+            if self.editing.is_none() {
+                items.push((Btn::Record, '\u{E714}', true));
+            }
         }
+        items.push((Btn::More, if self.more { '\u{E76B}' } else { '\u{E712}' }, false));
+        items.push((Btn::Close, '\u{E711}', false));
         let seps = 2.0 * 10.0 * s;
-        let tw = items.len() as f32 * (bs + gap) - gap + 16.0 * s + seps;
+        let span: f32 = items.iter().map(|it| if it.2 { p } else { 1.0 } * (bs + gap)).sum();
+        let tw = span - gap + 16.0 * s + seps;
         let th = bs + 12.0 * s;
         let mut x = ((l + r) / 2.0 - tw / 2.0).clamp(m.left + 8.0 * s, (m.right - tw - 8.0 * s).max(m.left + 8.0 * s));
         let mut y = b + 10.0 * s;
@@ -721,17 +962,23 @@ impl Overlay {
         self.buttons.clear();
         x += 8.0 * s;
         y += 6.0 * s;
-        for (i, (btn, glyph)) in items.iter().enumerate() {
-            if i == 5 || i == 9 {
+        rt.PushAxisAlignedClip(&bar, D2D1_ANTIALIAS_MODE_ALIASED);
+        for (i, (btn, glyph, extra)) in items.iter().enumerate() {
+            let w = if *extra { p } else { 1.0 };
+            // Ek düğme yuvasının ortasından açılır; saydamlığı da onunla gelir.
+            let ox = if *extra { (bs * w - bs) / 2.0 } else { 0.0 };
+            fg.SetOpacity(w);
+            dimfg.SetOpacity(w);
+            if i == 5 || i == 6 {
                 rt.FillRectangle(&rect(x + 3.0 * s, y + 8.0 * s, x + 4.0 * s, y + bs - 8.0 * s), &edge);
                 x += 10.0 * s;
             }
-            let br = rect(x, y, x + bs, y + bs);
+            let br = rect(x + ox, y, x + ox + bs, y + bs);
             let active = matches!(btn, Btn::Tool(t) if *t == self.tool) || matches!(btn, Btn::Color(c) if *c == self.color);
             let rr = D2D1_ROUNDED_RECT { rect: br, radiusX: bs / 2.0, radiusY: bs / 2.0 };
             if active && !matches!(btn, Btn::Color(_)) {
                 rt.FillRoundedRectangle(&rr, &on);
-            } else if self.hover == Some(*btn) {
+            } else if self.hover == Some(*btn) && w >= 1.0 {
                 rt.FillRoundedRectangle(&rr, &hov);
             }
             match btn {
@@ -750,9 +997,13 @@ impl Overlay {
                     rt.DrawText(&g, &icons, &br, if usable { &fg } else { &dimfg }, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
-            self.buttons.push((*btn, br));
-            x += bs + gap;
+            if w >= 0.5 {
+                self.buttons.push((*btn, br));
+            }
+            x += (bs + gap) * w;
         }
+        rt.PopAxisAlignedClip();
+        fg.SetOpacity(1.0);
         if !self.qr.is_empty() {
             self.qr_pills(rt, bar, m)?;
         }
@@ -764,8 +1015,10 @@ impl Overlay {
                 Btn::Tool(Tool::Eraser) => t!("Silgi (E)", "Eraser (E)"),
                 Btn::Tool(Tool::Select) => t!("Alan seç / kırp (C)", "Select / crop (C)"),
                 Btn::Undo => t!("Geri al (Ctrl+Z)", "Undo (Ctrl+Z)"),
-                Btn::Color(_) => t!("Renk", "Color"),
+                Btn::Color(_) => t!("Renk (tıkla: değiştir)", "Color (click to change)"),
+                Btn::More => if self.more { t!("Daha az", "Less") } else { t!("Diğer: yazıyı kopyala, çevir, kaydet", "More: copy text, translate, record") },
                 Btn::Copy => t!("Kopyala (Ctrl+C)", "Copy (Ctrl+C)"),
+                Btn::TextSel => t!("Metni seç (X)", "Select text (X)"),
                 Btn::Ocr => t!("Yazıyı kopyala (Ctrl+T)", "Copy text (Ctrl+T)"),
                 Btn::Translate => t!("Çevir (Ctrl+Shift+T)", "Translate (Ctrl+Shift+T)"),
                 Btn::Record => t!("Alanı videoya kaydet (Ctrl+R)", "Record this area (Ctrl+R)"),
@@ -871,6 +1124,23 @@ impl Overlay {
             let png = carlui_clip::image::encode_png(&wic, &target.cast().ok()?)?;
             Some((png, w, h))
         }
+    }
+
+    /// ⋯ animasyonunun bir adımı (WM_TIMER, MORE_TIMER).
+    pub fn tick(&mut self) {
+        let Some(at) = self.more_at else { return };
+        let t = (at.elapsed().as_secs_f32() / 0.18).min(1.0);
+        let e = 1.0 - (1.0 - t).powi(3);
+        let to = if self.more { 1.0 } else { 0.0 };
+        self.more_p = self.more_from + (to - self.more_from) * e;
+        if t >= 1.0 {
+            self.more_p = to;
+            self.more_at = None;
+            unsafe {
+                let _ = KillTimer(self.hwnd, MORE_TIMER);
+            }
+        }
+        self.redraw();
     }
 
     pub fn resized(&mut self) {

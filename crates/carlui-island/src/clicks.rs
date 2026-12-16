@@ -9,6 +9,9 @@ impl App {
         if pressed == Hit::Pill {
             self.island.press(false);
         }
+        if matches!(pressed, Hit::Shuffle | Hit::Repeat | Hit::Play | Hit::Prev | Hit::Next) {
+            self.island.press_extra(pressed, false);
+        }
         if let Some((x0, y0)) = self.swipe.take() {
             unsafe {
                 let _ = ReleaseCapture();
@@ -25,6 +28,11 @@ impl App {
             let which = std::mem::replace(&mut self.dragging, Hit::None);
             unsafe {
                 let _ = ReleaseCapture();
+            }
+            if which == Hit::Volume {
+                if let Some(v) = self.island.drag_bar(Hit::Volume, x) {
+                    self.set_app_volume(v, true);
+                }
             }
             if which == Hit::Seek {
                 if let (Some(v), Some(m)) = (self.island.drag_bar(Hit::Seek, x), self.media.as_mut()) {
@@ -140,9 +148,10 @@ impl App {
             View::Media | View::Osd if self.hub_click() => {}
             View::Hub => match h {
                 Hit::HubClear | Hit::NoteRow(_) | Hit::NoteDel(_) | Hit::NoteExpand(_) | Hit::NoteAct(..) | Hit::GroupToggle(_) | Hit::GroupClear(_) | Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),
-                Hit::Prev => self.command(Cmd::Prev),
-                Hit::Next => self.command(Cmd::Next),
-                Hit::Play => self.command(Cmd::PlayPause),
+                Hit::Prev => self.skip(Hit::Prev),
+                Hit::Next => self.skip(Hit::Next),
+                Hit::Play => self.play_pause(),
+                Hit::Shuffle | Hit::Repeat => self.toggle_extra(h == Hit::Shuffle),
                 Hit::Source => {
                     if let Some(m) = &self.media {
                         activate::open_app(&m.app);
@@ -168,9 +177,10 @@ impl App {
                 self.refresh(false);
             }
             View::MediaFull => match h {
-                Hit::Prev => self.command(Cmd::Prev),
-                Hit::Next => self.command(Cmd::Next),
-                Hit::Play => self.command(Cmd::PlayPause),
+                Hit::Prev => self.skip(Hit::Prev),
+                Hit::Next => self.skip(Hit::Next),
+                Hit::Play => self.play_pause(),
+                Hit::Shuffle | Hit::Repeat => self.toggle_extra(h == Hit::Shuffle),
                 Hit::Source => {
                     if let Some(m) = &self.media {
                         activate::open_app(&m.app);

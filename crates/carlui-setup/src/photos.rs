@@ -15,12 +15,12 @@ use windows::Win32::{
 
 pub const EXE: &str = "carlui-photos.exe";
 pub const LINK: &str = "CarlUI Photos.lnk";
-const PROG: &str = "CarlUI.Photos.Image";
+pub const PROG: &str = "CarlUI.Photos.Image";
 const CAPS: &str = r"Software\CarlUI\Photos\Capabilities";
 const REGISTERED: &str = r"Software\RegisteredApplications";
 const APP_NAME: &str = "CarlUI Photos";
 
-const EXTS: [&str; 39] = [".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".ico", ".webp", ".heic", ".heif", ".avif", ".jxr", ".wdp", ".hdp", ".dds", ".jxl", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg", ".ts", ".m2ts", ".mts", ".3gp", ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma"];
+pub const EXTS: [&str; 39] = [".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".ico", ".webp", ".heic", ".heif", ".avif", ".jxr", ".wdp", ".hdp", ".dds", ".jxl", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg", ".ts", ".m2ts", ".mts", ".3gp", ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma"];
 
 fn classes(sub: &str) -> String {
     format!(r"Software\Classes\{sub}")
@@ -35,13 +35,13 @@ pub fn register(dir: &Path) -> bool {
     let mut ok = shell::reg_set(&classes(PROG), &[("", Val::Str(name)), ("FriendlyTypeName", Val::Str(name))]);
     ok &= shell::reg_set(&classes(&format!(r"{PROG}\DefaultIcon")), &[("", Val::Str(&icon))]);
     ok &= shell::reg_set(&classes(&format!(r"{PROG}\shell\open\command")), &[("", Val::Str(&open))]);
+    // Sağ tıktaki "Birlikte aç" listesine yazılmaz (OpenWithProgids,
+    // SupportedTypes): Fotoğraflar yalnızca Varsayılan uygulamalar'dan seçilir.
     for ext in EXTS {
-        ok &= shell::reg_set(&classes(&format!(r"{ext}\OpenWithProgids")), &[(PROG, Val::Str(""))]);
         if shell::reg_get(HKEY_CLASSES_ROOT, ext, "").is_none_or(|v| v.is_empty()) {
             ok &= shell::reg_set(&classes(ext), &[("", Val::Str(PROG))]);
         }
         ok &= shell::reg_set(&format!(r"{CAPS}\FileAssociations"), &[(ext, Val::Str(PROG))]);
-        ok &= shell::reg_set(&classes(&format!(r"Applications\{EXE}\SupportedTypes")), &[(ext, Val::Str(""))]);
     }
     let desc = carlui_core::t!("Hızlı fotoğraf, video ve müzik görüntüleyici: JPEG, PNG, HEIC, WebP, JPEG XL, DDS, GIF, MP4, MP3 ve daha fazlası", "Fast photo, video and music viewer: JPEG, PNG, HEIC, WebP, JPEG XL, DDS, GIF, MP4, MP3 and more");
     ok &= shell::reg_set(CAPS, &[("ApplicationName", Val::Str(APP_NAME)), ("ApplicationDescription", Val::Str(desc)), ("ApplicationIcon", Val::Str(&icon))]);

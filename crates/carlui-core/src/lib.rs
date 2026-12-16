@@ -27,6 +27,7 @@ pub mod looks;
 pub mod os;
 pub mod paths;
 pub mod power;
+pub mod powerplan;
 pub mod quick;
 pub mod record;
 pub mod sched;

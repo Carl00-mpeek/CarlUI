@@ -16,16 +16,20 @@ pub fn force_foreground(hwnd: HWND) {
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
     };
     unsafe {
-        // Öndeki oyunsa yalnızca Windows'un kendi izniyle denenir: sahte tuş,
-        // girdi bağlama ve Alt hilesi oyunu küçültüp arkaya atar (oyundan atılma).
-        // Kullanıcı kısayolla açtıysa Windows izni zaten verir.
-        let game = GetForegroundWindow() != hwnd && game_in_front();
+        // Özel (exclusive) tam ekran oyunda yalnızca Windows'un kendi izniyle
+        // denenir: sahte tuş, girdi bağlama ve Alt hilesi oyunu küçültüp arkaya
+        // atar (oyundan atılma). Kenarlıksız (borderless) oyun bir penceredir:
+        // klavye CarlUI'ye geçebilir, yoksa açılan menüye/aramaya yazılamaz.
+        // Orada yalnızca Alt hilesi atlanır (oyun Alt'ı görebilir).
+        let others = GetForegroundWindow() != hwnd;
+        let exclusive = others && exclusive_fullscreen();
+        let game = others && (exclusive || game_in_front());
         if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
             let _ = SetFocus(hwnd);
             return;
         }
-        if game {
-            crate::info!("öne getirme atlandı: oyun önde ({})", class_name(hwnd));
+        if exclusive {
+            crate::info!("öne getirme atlandı: özel tam ekran oyun önde ({})", class_name(hwnd));
             return;
         }
         SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
@@ -39,7 +43,7 @@ pub fn force_foreground(hwnd: HWND) {
                 let _ = AttachThreadInput(me, ft, false);
             }
         }
-        if GetForegroundWindow() != hwnd {
+        if GetForegroundWindow() != hwnd && !game {
             // Son çare: Alt basılıyken Windows öne geçişe izin verir. Alt
             // bırakılmadan araya atanmamış tuş girer ki pencere menüye geçmesin.
             let alt = |up: bool| INPUT {
@@ -335,6 +339,11 @@ pub fn toggle_clip() -> bool {
     post_island_with(1, 0)
 }
 
+/// Adaya "ekrandaki yazıyı seç" der (WM_CARLUI_SEARCH, wParam = 3).
+pub fn text_select() -> bool {
+    post_island_with(3, 0)
+}
+
 /// Aramayı açar (açıksa kapatmaz) ve ilk harfi kutuya yazar: Win menüsünde
 /// yazmaya başlayınca harf kaybolmasın (wParam = 2, lParam = UTF-16 karakter).
 pub fn search_with(c: u16) -> bool {
@@ -396,13 +405,14 @@ pub fn registered_message(name: &str) -> u32 {
 /// Şu an öndeki pencere tam ekran bir oyun/uygulama mı? (Özel tam ekran D3D ya da
 /// monitörü çerçevesiz kaplayan pencere.)
 pub fn game_in_front() -> bool {
-    unsafe {
-        use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
-        if SHQueryUserNotificationState().is_ok_and(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN) {
-            return true;
-        }
-    }
-    window_like_game(unsafe { GetForegroundWindow() })
+    exclusive_fullscreen() || window_like_game(unsafe { GetForegroundWindow() })
+}
+
+/// Windows'a göre özel (exclusive) tam ekran D3D çalışıyor mu? Kenarlıksız
+/// pencere modundaki oyunlar burada `false` döner.
+pub fn exclusive_fullscreen() -> bool {
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
 /// Bu pencere tam ekran bir oyun/uygulama penceresine benziyor mu? Monitörünü

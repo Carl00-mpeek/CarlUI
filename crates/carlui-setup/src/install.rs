@@ -293,6 +293,8 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
             notes.push(t!("Fotoğraflar resim türlerinin bir kısmı kaydedilemedi", "Some Photos image types couldn't be registered").into());
         }
     }
+    // Sağ tık menüsüne CarlUI'dan hiçbir şey girmesin (eski sürümlerin izleri de).
+    crate::quietmenu::clean();
     if o.desktop && !shell::desktop_link().is_some_and(|l| shell::shortcut(&l, &exe, "", t!("CarlUI kabuğunu başlatır", "Starts the CarlUI shell"))) {
         notes.push(t!("Masaüstü kısayolu oluşturulamadı", "Couldn't create the desktop shortcut").into());
     }

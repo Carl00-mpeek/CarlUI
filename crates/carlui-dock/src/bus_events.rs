@@ -98,6 +98,23 @@ impl App {
                 }
             }
             Event::Custom { name, .. } if name == "dock-dump" => self.dump_state(),
+            // Adadan kapak rengi: çalan uygulamanın noktaları o renge geçer.
+            Event::Custom { name, data } if name == "media-tint" => {
+                let app = data.get("app").and_then(|v| v.as_str()).map(str::to_string);
+                let rgb = data.get("rgb").and_then(|v| v.as_array()).map(|a| a.iter().map(|x| x.as_u64().unwrap_or(255).min(255) as u8).collect::<Vec<_>>());
+                let tint = app.zip(rgb.filter(|c| c.len() == 3)).map(|(a, c)| (a, (c[0], c[1], c[2])));
+                // Görev çubuğu görünümünde ses simgesi de bu renge geçer (Soloist
+                // gibi dock'ta simgesi olmayan çalarlarda renk görünen tek yer).
+                self.dock.set_tint(tint);
+                let _ = self.dock.update_dots(self.tracker.foreground);
+                self.dock.status_tick(&self.gfx);
+            }
+            // Adadan Spotify'ın karıştır/döngü durumu: açık önizleme yerinde güncellenir.
+            Event::Custom { name, data } if name == "media-extras" => {
+                if crate::media::set_island(&data) {
+                    self.media_changed();
+                }
+            }
             // Adadan hayvan tepkisi sinyali (bildirim/müzik; içerik taşımaz).
             Event::Custom { name, data } if name.starts_with("pet-") => {
                 if let Some(l) = self.live.as_mut() {

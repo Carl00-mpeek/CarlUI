@@ -12,6 +12,108 @@ pub fn ts(ms: i64) -> TimeSpan {
     TimeSpan { Duration: ms * 10_000 }
 }
 
+/// Kaydırıcı kayması: hızlı başlayıp yumuşakça durur (cubic-bezier 0.2, 0, 0, 1).
+pub const GLIDE_CURVE: ((f32, f32), (f32, f32)) = ((0.2, 0.0), (0.0, 1.0));
+
+/// `GLIDE_CURVE`'ün `t` (0..1) anındaki ilerlemesi; kompozitörün eğrisiyle aynı.
+pub fn glide_curve(t: f32) -> f32 {
+    let ((x1, y1), (x2, y2)) = GLIDE_CURVE;
+    let t = t.clamp(0.0, 1.0);
+    let bez = |a: f32, b: f32, s: f32| 3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * b + s * s * s;
+    // x(s) tekdüze artar: ikiye bölerek s bulunur.
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if bez(x1, x2, mid) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bez(y1, y2, (lo + hi) / 2.0)
+}
+
+/// Kompozitörde süren bir geçişin UI tarafındaki kopyası. Kompozitör, süren
+/// animasyonun anlık değerini UI'ya vermez; yeni animasyon eski sabit değerden
+/// başlayıp geri sıçramasın diye anlık değer buradan hesaplanır ve yeni
+/// animasyonun ilk karesi (0) olarak açıkça verilir.
+#[derive(Clone, Copy, Debug)]
+pub struct Tween {
+    from: f32,
+    to: f32,
+    start: std::time::Instant,
+    ms: f32,
+    eased: bool,
+}
+
+impl Tween {
+    /// Hareketsiz, `v`'de duran.
+    pub fn still(v: f32) -> Self {
+        Self { from: v, to: v, start: std::time::Instant::now(), ms: 0.0, eased: false }
+    }
+
+    /// `from`'dan `to`'ya `ms` içinde (`eased`: `GLIDE_CURVE`, değilse doğrusal).
+    pub fn new(from: f32, to: f32, ms: f32, eased: bool) -> Self {
+        Self { from, to, start: std::time::Instant::now(), ms, eased }
+    }
+
+    /// Şu anki değer.
+    pub fn now(&self) -> f32 {
+        let t = if self.ms <= 0.0 { 1.0 } else { (self.start.elapsed().as_secs_f32() * 1000.0 / self.ms).min(1.0) };
+        let e = if self.eased { glide_curve(t) } else { t };
+        self.from + (self.to - self.from) * e
+    }
+
+    pub fn target(&self) -> f32 {
+        self.to
+    }
+
+    /// Kalan süre (ms); bittiyse 0.
+    pub fn left_ms(&self) -> f32 {
+        (self.ms - self.start.elapsed().as_secs_f32() * 1000.0).max(0.0)
+    }
+
+    pub fn eased(&self) -> bool {
+        self.eased
+    }
+
+    /// Şu anki değerden `to`'ya yeni geçiş başlatır; başlangıç değerini döndürür.
+    pub fn retarget(&mut self, to: f32, ms: f32, eased: bool) -> f32 {
+        let from = self.now();
+        *self = Self::new(from, to, ms, eased);
+        from
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kayma_egrisi() {
+        assert!(glide_curve(0.0).abs() < 1e-3);
+        assert!((glide_curve(1.0) - 1.0).abs() < 1e-3);
+        // Hızlı başlar: yarı zamanda yolun çoğu gidilmiş olur; geri gitmez.
+        assert!(glide_curve(0.5) > 0.8);
+        let mut prev = 0.0;
+        for i in 0..=20 {
+            let v = glide_curve(i as f32 / 20.0);
+            assert!(v + 1e-4 >= prev);
+            prev = v;
+        }
+    }
+
+    #[test]
+    fn tween_yeniden_hedeflenir() {
+        let mut t = Tween::still(0.3);
+        assert!((t.now() - 0.3).abs() < 1e-6);
+        let from = t.retarget(0.8, 0.0, false);
+        assert!((from - 0.3).abs() < 1e-6);
+        assert!((t.now() - 0.8).abs() < 1e-6);
+        assert!((t.target() - 0.8).abs() < 1e-6);
+    }
+}
+
 #[derive(Clone)]
 pub struct Motion {
     pub comp: Compositor,

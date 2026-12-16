@@ -205,6 +205,29 @@ impl Dock {
         self.set_region(self.width);
     }
 
+    /// Kapak rengini (adadan) ayarlar; renk yumuşakça geçer. `None`: boyama kalkar.
+    pub fn set_tint(&mut self, tint: Option<(String, (u8, u8, u8))>) {
+        if let Some(st) = self.status.as_mut() {
+            st.tint = tint.as_ref().map(|t| t.1);
+        }
+        let Some((app, (r, g, b))) = tint else {
+            self.tint_app = None;
+            return;
+        };
+        let to = windows::UI::Color { A: 255, R: r, G: g, B: b };
+        let fresh = self.tint_app.is_none();
+        self.tint_app = Some(app);
+        if fresh || self.motion.speed <= 0.0 {
+            let _ = self.tint.SetColor(to);
+            return;
+        }
+        if let Ok(a) = self.comp.CreateColorKeyFrameAnimation() {
+            let _ = a.InsertKeyFrame(1.0, to);
+            let _ = a.SetDuration(carlui_ui::motion::ts(600));
+            let _ = self.tint.StartAnimation(h!("Color"), &a);
+        }
+    }
+
     /// Pencere sayısına göre noktaları günceller; öndeki uygulamanın ilk noktası vurgulu haptır.
     pub fn update_dots(&mut self, foreground: HWND) -> Result<()> {
         let m = self.m;
@@ -214,10 +237,22 @@ impl Dock {
         for e in &mut self.entries {
             let n = e.windows.len().min(if lines { self.line_brushes.len() / 2 } else { 4 });
             let active = n > 0 && e.windows.contains(&foreground);
-            if e.dots_sig == (n, active) {
+            // Çalan uygulamanın noktaları kapağın rengini alır (ayar açıksa).
+            let tinted = n > 0 && self.tint_app.as_deref().is_some_and(|a| crate::media::belongs(&e.app, a));
+            if e.dots_sig == (n, active, tinted) {
                 continue;
             }
-            e.dots_sig = (n, active);
+            e.dots_sig = (n, active, tinted);
+            let (comp, tint) = (&self.comp, &self.tint);
+            let paint = |b: &CompositionSurfaceBrush| -> Result<CompositionBrush> {
+                if !tinted {
+                    return b.cast();
+                }
+                let mask = comp.CreateMaskBrush()?;
+                mask.SetMask(b)?;
+                mask.SetSource(tint)?;
+                mask.cast()
+            };
             let kids = e.dots.Children()?;
             kids.RemoveAll()?;
             let y = if self.side == DockPosition::Left { (7.0 * m.s - dh).round() } else { (m.h - 7.0 * m.s).round() };
@@ -233,7 +268,7 @@ impl Dock {
                     let y = if self.side == DockPosition::Left { (7.0 * m.s - full).round() + mid } else { (m.h - 6.0 * m.s).round() + mid };
                     let d = self.comp.CreateSpriteVisual()?;
                     d.SetSize(if self.side.vertical() { v2(thick, len) } else { v2(len, thick) })?;
-                    d.SetBrush(brush)?;
+                    d.SetBrush(&paint(brush)?)?;
                     d.SetOffset(if self.side.vertical() { v3(y, x) } else { v3(x, y) })?;
                     kids.InsertAtTop(&d)?;
                 }
@@ -248,7 +283,7 @@ impl Dock {
             for (i, w) in widths.iter().enumerate() {
                 let d = self.comp.CreateSpriteVisual()?;
                 d.SetSize(if self.side.vertical() { v2(dh, *w) } else { v2(*w, dh) })?;
-                d.SetBrush(if active && i == 0 { &self.active_brush } else { &self.dot_brush })?;
+                d.SetBrush(&paint(if active && i == 0 { &self.active_brush } else { &self.dot_brush })?)?;
                 d.SetOffset(if self.side.vertical() { v3(y, x) } else { v3(x, y) })?;
                 kids.InsertAtTop(&d)?;
                 x += w + gap;

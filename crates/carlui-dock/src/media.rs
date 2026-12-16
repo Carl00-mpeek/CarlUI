@@ -13,6 +13,7 @@ use std::sync::{
     Mutex,
 };
 use windows::{
+    Media::MediaPlaybackAutoRepeatMode as RepeatMode,
     Media::Control::{
         GlobalSystemMediaTransportControlsSessionManager as Manager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
@@ -37,6 +38,80 @@ pub struct Session {
     pub can_next: bool,
     /// Çalan / duraklatılan parçanın ya da videonun adı (boş olabilir).
     pub title: String,
+    /// Karıştır / döngü: uygulama destekliyorsa.
+    pub extras: Option<Extras>,
+}
+
+/// Karıştır ve döngü durumu. Spotify'da adadan gelir (akıllı karıştırma, yani
+/// mix, ve doğru durum yalnızca orada bilinir); öbür uygulamalarda SMTC'den.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Extras {
+    pub shuffle: bool,
+    /// Spotify'ın akıllı karıştırması (mix).
+    pub smart: bool,
+    /// 0 kapalı, 1 liste, 2 tek şarkı.
+    pub repeat: u8,
+    pub can_shuffle: bool,
+    pub can_repeat: bool,
+    /// Adadan geldi: komut adaya gider, karıştır üç adımlıdır (kapalı → açık → mix).
+    pub island: bool,
+}
+
+impl Extras {
+    /// Tıklayınca beklenen yeni durum; ada da aynı sırayla ilerler. Düğme
+    /// komutun sonucunu beklemeden bunu gösterir.
+    pub fn next(mut self, shuffle: bool) -> Self {
+        if !shuffle {
+            self.repeat = (self.repeat + 1) % 3;
+        } else if !self.island {
+            self.shuffle = !self.shuffle;
+        } else {
+            (self.shuffle, self.smart) = match (self.shuffle, self.smart) {
+                (false, _) => (true, false),
+                (true, false) => (true, true),
+                (true, true) => (false, false),
+            };
+        }
+        self
+    }
+}
+
+/// Adanın son bildirdiği Spotify durumu (uygulama kimliği, durum).
+static ISLAND: Mutex<Option<(String, Extras)>> = Mutex::new(None);
+
+fn is_spotify(app: &str) -> bool {
+    let a = app.to_ascii_lowercase();
+    a == "spotify.exe" || a.starts_with("spotifyab.spotifymusic") || a == "soloist.exe"
+}
+
+/// Adadan gelen `media-extras` olayı. Durum değiştiyse `true`.
+pub fn set_island(data: &serde_json::Value) -> bool {
+    let b = |k: &str| data.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let new = data.get("app").and_then(|v| v.as_str()).filter(|a| is_spotify(a)).map(|app| {
+        let x = Extras {
+            shuffle: b("shuffle"),
+            smart: b("smart"),
+            repeat: data.get("repeat").and_then(|v| v.as_u64()).unwrap_or(0).min(2) as u8,
+            can_shuffle: b("can_shuffle"),
+            can_repeat: b("can_repeat"),
+            island: true,
+        };
+        (app.to_string(), x)
+    });
+    let Ok(mut cur) = ISLAND.lock() else { return false };
+    let changed = *cur != new;
+    *cur = new;
+    changed
+}
+
+/// Spotify oturumuna adanın bildirdiği durumu işler.
+fn with_island(mut s: Session) -> Session {
+    if is_spotify(&s.app) {
+        if let Some((_, x)) = ISLAND.lock().ok().and_then(|g| g.clone()) {
+            s.extras = Some(x);
+        }
+    }
+    s
 }
 
 /// Düğmeler hangi pencerenin kartında dursun? Medyanın adı pencere başlığında
@@ -58,6 +133,8 @@ pub enum Cmd {
     PlayPause,
     Next,
     Prev,
+    Shuffle,
+    Repeat,
 }
 
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
@@ -65,7 +142,7 @@ static SCANNING: AtomicBool = AtomicBool::new(false);
 
 /// Oturum kimliği bu uygulamanın mı? Masaüstü uygulamaları kimlik olarak çoğu
 /// zaman exe adını verir ("Spotify.exe"), paketli olanlar AUMID'i.
-fn belongs(id: &AppId, session: &str) -> bool {
+pub fn belongs(id: &AppId, session: &str) -> bool {
     let s = session.to_lowercase();
     if s.is_empty() {
         return false;
@@ -81,7 +158,7 @@ fn belongs(id: &AppId, session: &str) -> bool {
 
 /// Uygulamanın son görülen oturumu; beklemez.
 pub fn find(id: &AppId) -> Option<Session> {
-    SESSIONS.lock().ok()?.iter().find(|s| belongs(id, &s.app)).cloned()
+    SESSIONS.lock().ok()?.iter().find(|s| belongs(id, &s.app)).cloned().map(with_island)
 }
 
 /// Listede çalan bir oturum var mı (duraklatılmışlar sayılmaz).
@@ -112,12 +189,26 @@ fn scan() -> Vec<Session> {
                 return None;
             }
             let c = info.Controls().ok()?;
+            let (can_shuffle, can_repeat) = (c.IsShuffleEnabled().unwrap_or(false), c.IsRepeatEnabled().unwrap_or(false));
+            let extras = (can_shuffle || can_repeat).then(|| Extras {
+                shuffle: info.IsShuffleActive().and_then(|r| r.Value()).unwrap_or(false),
+                smart: false,
+                repeat: match info.AutoRepeatMode().and_then(|r| r.Value()) {
+                    Ok(RepeatMode::List) => 1,
+                    Ok(RepeatMode::Track) => 2,
+                    _ => 0,
+                },
+                can_shuffle,
+                can_repeat,
+                island: false,
+            });
             Some(Session {
                 app: s.SourceAppUserModelId().ok()?.to_string(),
                 playing: status == Status::Playing,
                 can_prev: c.IsPreviousEnabled().unwrap_or(false),
                 can_next: c.IsNextEnabled().unwrap_or(false),
                 title,
+                extras,
             })
         })
         .collect()
@@ -160,10 +251,23 @@ pub fn send(app: String, cmd: Cmd, notify: HWND) {
             .ok()
             .and_then(|v| v.into_iter().find(|s| s.SourceAppUserModelId().map(|i| i == app).unwrap_or(false)));
         if let Some(s) = session {
+            let info = s.GetPlaybackInfo();
             let r = match cmd {
                 Cmd::PlayPause => s.TryTogglePlayPauseAsync().and_then(|op| op.get()),
                 Cmd::Next => s.TrySkipNextAsync().and_then(|op| op.get()),
                 Cmd::Prev => s.TrySkipPreviousAsync().and_then(|op| op.get()),
+                Cmd::Shuffle => {
+                    let on = info.and_then(|i| i.IsShuffleActive()).and_then(|r| r.Value()).unwrap_or(false);
+                    s.TryChangeShuffleActiveAsync(!on).and_then(|op| op.get())
+                }
+                Cmd::Repeat => {
+                    let next = match info.and_then(|i| i.AutoRepeatMode()).and_then(|r| r.Value()) {
+                        Ok(RepeatMode::None) => RepeatMode::List,
+                        Ok(RepeatMode::List) => RepeatMode::Track,
+                        _ => RepeatMode::None,
+                    };
+                    s.TryChangeAutoRepeatModeAsync(next).and_then(|op| op.get())
+                }
             };
             match r {
                 Ok(true) => {}
@@ -205,7 +309,7 @@ mod tests {
 
     #[test]
     fn dugmeler_dogru_kartta() {
-        let m = |title: &str| Session { app: "Chrome".into(), playing: true, can_prev: false, can_next: false, title: title.into() };
+        let m = |title: &str| Session { app: "Chrome".into(), playing: true, can_prev: false, can_next: false, title: title.into(), extras: None };
         let wins = ["Gmail - Google Chrome", "Lo-fi Beats - YouTube - Google Chrome", "Yeni Sekme - Google Chrome"];
         assert_eq!(pick(&wins, &m("Lo-fi Beats")), Some(1));
         assert_eq!(pick(&wins, &m("lo-fi beats")), Some(1), "büyük/küçük harf fark etmez");
@@ -218,8 +322,22 @@ mod tests {
     }
 
     #[test]
+    fn karistir_ve_dongu_sirasi() {
+        let x = Extras { can_shuffle: true, can_repeat: true, ..Default::default() };
+        // SMTC: karıştır aç/kapa; döngü kapalı → liste → şarkı → kapalı.
+        assert!(x.next(true).shuffle && !x.next(true).next(true).shuffle);
+        assert_eq!([x.next(false).repeat, x.next(false).next(false).repeat, x.next(false).next(false).next(false).repeat], [1, 2, 0]);
+        // Spotify (ada): kapalı → karıştır → mix → kapalı.
+        let i = Extras { island: true, ..x };
+        let (a, b, c) = (i.next(true), i.next(true).next(true), i.next(true).next(true).next(true));
+        assert!(a.shuffle && !a.smart && b.shuffle && b.smart && !c.shuffle && !c.smart);
+        // Yalnızca Spotify oturumları adanın durumunu alır.
+        assert!(is_spotify("Spotify.exe") && is_spotify("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") && !is_spotify("chrome.exe"));
+    }
+
+    #[test]
     fn calan_var_mi() {
-        let s = |playing: bool| Session { app: "x".into(), playing, can_prev: false, can_next: false, title: "t".into() };
+        let s = |playing: bool| Session { app: "x".into(), playing, can_prev: false, can_next: false, title: "t".into(), extras: None };
         assert!(!any_playing(&[]));
         assert!(!any_playing(&[s(false)]), "duraklatılmış müzik dans ettirmez");
         assert!(any_playing(&[s(false), s(true)]));

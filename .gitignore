@@ -1,6 +1,27 @@
 /target
 /dist
 
+# Yalnızca programın kaynağı paylaşılır: yerel araçlar, ayarlar ve geçici
+# dosyalar depoya girmez.
+/.claude/
+/.vscode/
+/.idea/
+*.tmp
+*.log
+setup-report.txt
+
+# Yalnızca bu bilgisayarda kullanılan geliştirme betikleri (derleme ve
+# sürüm için gerekenler — build-setup, check, release, make-icons, winres —
+# paylaşılır).
+/tools/apply-edits.ps1
+/tools/find-strings.ps1
+/tools/snap.ps1
+/tools/hot-install.ps1
+/tools/dev-install.ps1
+
+# Kullanılmayan görsel
+/silkeleme.png
+
 # Kişisel çalışma notları ve taslaklar (depoya girmez)
 /design/
 /image.jpg

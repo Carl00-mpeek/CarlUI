@@ -11,9 +11,10 @@
 //! güncelleme gerekmez.
 
 use carlui_core::{info, warn};
+pub use carlui_spotify::Repeat;
 use std::{
     sync::{
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
         mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -21,6 +22,7 @@ use std::{
 use windows::{
     core::*,
     Foundation::TypedEventHandler,
+    Media::MediaPlaybackAutoRepeatMode,
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -51,6 +53,149 @@ pub struct Snap {
     /// Kapak görseli (PNG/JPEG baytları).
     pub art: Option<Arc<Vec<u8>>>,
     art_key: String,
+    /// Karıştır/döngü: yalnızca Spotify (masaüstü ya da Soloist) için.
+    pub extras: Option<Extras>,
+}
+
+/// Spotify'ın karıştırma ve döngü durumu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub shuffle: bool,
+    /// Spotify'ın akıllı karıştırması (yalnızca gösterilir; Web API açtırmaz).
+    pub smart: bool,
+    pub repeat: Repeat,
+    pub can_shuffle: bool,
+    pub can_repeat: bool,
+    /// Spotify'ın kendi ses düzeyi (0–100, Web API'den); bilinmiyorsa `None`
+    /// ve çubuk Windows'taki uygulama sesine döner.
+    pub volume: Option<u8>,
+}
+
+impl Extras {
+    fn of(n: &carlui_spotify::NowPlaying) -> Self {
+        // Spotify'daki her ses değişikliği kaydedilsin (telefondan, uygulamadan).
+        if let Some(p) = n.volume {
+            crate::volstore::save(SOLOIST_APP, p as f32 / 100.0);
+        }
+        Extras { shuffle: n.shuffle || n.smart_shuffle, smart: n.smart_shuffle, repeat: n.repeat, can_shuffle: n.can_shuffle, can_repeat: n.can_repeat, volume: n.volume }
+    }
+}
+
+/// Spotify'ın ses düzeyini (0–100) ayarlar; bitince kart yeniden okunur.
+pub fn set_spotify_volume(pct: u8) {
+    std::thread::spawn(move || {
+        if let Err(e) = carlui_spotify::set_volume(pct) {
+            warn!("Spotify sesi ayarlanamadı: {}", e.text());
+        }
+        settle();
+    });
+}
+
+/// Basılan karıştır/döngü/ses durumu: Spotify yansıtana kadar (en çok
+/// `HOLD`) kartta bu gösterilir. Yoksa arada gelen eski durum (ör. konum
+/// güncellemesiyle) düğmeyi bir an geri atar.
+static PENDING: Mutex<Option<(Extras, Instant)>> = Mutex::new(None);
+const HOLD: Duration = Duration::from_millis(3500);
+
+/// Kartta gösterilen iyimser durumu tutar.
+pub fn hold(x: Extras) {
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, Instant::now()));
+}
+
+/// Oynat/durdur'a basılınca gösterilen iyimser durum (çalıyor mu?).
+static PLAY_PENDING: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+const PLAY_HOLD: Duration = Duration::from_millis(2500);
+
+/// Oynat/durdur'a basıldı: düğme hemen yeni durumu gösterir; kaynaktan gelen
+/// eski olaylar onu geri çevirmez.
+pub fn hold_playing(playing: bool) {
+    *PLAY_PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((playing, Instant::now()));
+}
+
+/// Bekleyen iyimser durum varsa onu gösterir; Spotify aynısını bildirince ya
+/// da süre dolunca bırakır (o zaman gerçek durum görünür).
+fn apply_pending(s: &mut Snap) {
+    {
+        let mut g = PLAY_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((want, at)) = *g {
+            if s.playing != want && at.elapsed() < PLAY_HOLD {
+                s.pos = s.position();
+                s.at = Some(Instant::now());
+                s.playing = want;
+            } else {
+                *g = None;
+            }
+        }
+    }
+    let mut g = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((want, at)) = *g else { return };
+    match s.extras {
+        Some(cur) if cur != want && at.elapsed() < HOLD => s.extras = Some(want),
+        _ => *g = None,
+    }
+}
+
+/// Komuttan sonra durumu birkaç kez yeniden okutur: Spotify Web API'ye
+/// değişikliği bazen yarım saniyede, bazen birkaç saniyede yansıtır.
+fn settle() {
+    for ms in [600, 900, 1500, 2500] {
+        std::thread::sleep(Duration::from_millis(ms));
+        EXTRAS_STALE.store(true, Ordering::SeqCst);
+        DIRTY.store(true, Ordering::SeqCst);
+        wake();
+    }
+}
+
+/// Masaüstü Spotify'ın kimliği ("Spotify.exe" ya da Store AUMID'i).
+pub fn is_spotify(app: &str) -> bool {
+    app.eq_ignore_ascii_case("Spotify.exe") || app.to_ascii_lowercase().starts_with("spotifyab.spotifymusic")
+}
+
+/// Masaüstü Spotify için Web API'den okunan son durum (başlıkla birlikte).
+/// API'ye her bakışta değil, en çok `EXTRAS_FOR`'da bir (ya da komuttan
+/// sonra, şarkı değişince) gidilir.
+static EXTRAS: Mutex<Option<(String, Extras, Instant)>> = Mutex::new(None);
+static EXTRAS_STALE: AtomicBool = AtomicBool::new(false);
+/// Komuttan sonra durum değişmese de kart yeniden çizilsin (iyimser
+/// gösterim geri alınsın diye).
+static DIRTY: AtomicBool = AtomicBool::new(false);
+const EXTRAS_FOR: Duration = Duration::from_secs(5);
+
+/// Masaüstü Spotify oturumunun karıştır/döngü durumu: hesap bağlıysa Web
+/// API'den, değilse Windows medya oturumunun bildirdiğinden.
+fn spotify_extras(title: &str, info: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo) -> Option<Extras> {
+    if carlui_spotify::connected() {
+        let mut g = EXTRAS.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = g.as_ref().is_some_and(|(t, _, at)| t == title && at.elapsed() < EXTRAS_FOR) && !EXTRAS_STALE.swap(false, Ordering::SeqCst);
+        if !fresh {
+            match carlui_spotify::now_playing() {
+                Ok(Some(n)) => *g = Some((title.to_string(), Extras::of(&n), Instant::now())),
+                Ok(None) => {}
+                Err(e) => {
+                    warn!("Spotify karıştır/döngü durumu okunamadı: {}", e.text());
+                    // Hata sürekli yinelenmesin: eski değeri bir süre daha kullan.
+                    if let Some(x) = g.as_mut() {
+                        x.2 = Instant::now();
+                    }
+                }
+            }
+        }
+        if let Some((_, x, _)) = g.as_ref() {
+            return Some(*x);
+        }
+    }
+    let c = info.Controls().ok()?;
+    let (can_shuffle, can_repeat) = (c.IsShuffleEnabled().unwrap_or(false), c.IsRepeatEnabled().unwrap_or(false));
+    if !can_shuffle && !can_repeat {
+        return None;
+    }
+    let shuffle = info.IsShuffleActive().and_then(|r| r.Value()).unwrap_or(false);
+    let repeat = match info.AutoRepeatMode().and_then(|r| r.Value()) {
+        Ok(MediaPlaybackAutoRepeatMode::Track) => Repeat::Track,
+        Ok(MediaPlaybackAutoRepeatMode::List) => Repeat::Context,
+        _ => Repeat::Off,
+    };
+    Some(Extras { shuffle, smart: false, repeat, can_shuffle, can_repeat, volume: None })
 }
 
 impl Snap {
@@ -67,6 +212,13 @@ impl Snap {
 
     /// Arayüzün yeniden çizilmesini gerektiren bir fark var mı?
     fn differs(&self, o: &Snap) -> bool {
+        self.differs_besides_extras(o) || self.extras != o.extras
+    }
+
+    /// Karıştır/döngü dışında (şarkı, durum, konum, kapak…) bir fark var mı?
+    /// Yalnızca karıştır/döngü değiştiyse panel yeniden kurulmaz, iki düğme
+    /// yerinde çizilir.
+    pub fn differs_besides_extras(&self, o: &Snap) -> bool {
         self.app != o.app
             || self.title != o.title
             || self.artist != o.artist
@@ -214,6 +366,7 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
         Some(p) if p.art_key == art_key && p.art.is_some() => p.art.clone(),
         _ => thumb.as_ref().and_then(read_stream).map(Arc::new),
     };
+    let extras = if is_spotify(&app) { spotify_extras(&title, &info) } else { None };
     Some(Snap {
         app,
         title,
@@ -227,6 +380,7 @@ fn snapshot(s: &Session, prev: &Option<Snap>) -> Option<Snap> {
         can_seek: flag(&|c| c.IsPlaybackPositionEnabled()) && end > 0.0,
         art,
         art_key,
+        extras,
     })
 }
 
@@ -266,6 +420,7 @@ fn soloist_snap(prev: &Option<Snap>) -> Option<Snap> {
         _ => None,
     };
     let end = n.dur_ms as f64 / 1000.0;
+    let extras = Some(Extras::of(&n));
     Some(Snap {
         app: SOLOIST_APP.into(),
         title: n.title,
@@ -279,6 +434,7 @@ fn soloist_snap(prev: &Option<Snap>) -> Option<Snap> {
         can_seek: n.can_seek,
         art,
         art_key,
+        extras,
     })
 }
 
@@ -347,6 +503,10 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                         continue;
                     }
                     let app = s.SourceAppUserModelId().map(|t| t.to_string()).unwrap_or_default();
+                    // Adanın Soloist adına açtığı oturum: Soloist zaten ayrıca okunuyor.
+                    if crate::mediakeys::is_ours(&app) {
+                        continue;
+                    }
                     let n = cands.iter().filter(|c| c.session.is_some() && c.key.rsplit_once('#').map(|k| k.0) == Some(app.as_str())).count();
                     cands.push(Cand { key: format!("{app}#{n}"), playing: st == Status::Playing, session: Some(s.clone()) });
                 }
@@ -376,12 +536,16 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                     }
                 });
                 let (key, snap) = match snap {
-                    Some((k, s)) => (Some(k), Some(s)),
+                    Some((k, mut s)) => {
+                        apply_pending(&mut s);
+                        (Some(k), Some(s))
+                    }
                     None => (None, None),
                 };
                 last_key = key;
+                let dirty = DIRTY.swap(false, Ordering::SeqCst);
                 let changed = match (&snap, &last) {
-                    (Some(a), Some(b)) => a.differs(b),
+                    (Some(a), Some(b)) => dirty || a.differs(b),
                     (None, None) => false,
                     _ => true,
                 };
@@ -424,12 +588,75 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(f64),
+    /// Karıştırmayı bu duruma getir.
+    Shuffle(bool),
+    /// Masaüstü Spotify: kendi karıştır düğmesine bas (kapalı → karıştır →
+    /// akıllı karıştır). Düğme bulunamazsa karıştırma bu duruma getirilir.
+    ShuffleNext(bool),
+    /// Döngüyü bu kipe getir.
+    Repeat(Repeat),
+}
+
+/// Kartta gösterilen karıştır/döngü değerini hemen değiştirip (iyimser)
+/// Spotify'a gönderir. Kartta düğme yoksa `false`.
+pub fn toggle_extra(m: &mut Snap, shuffle: bool) -> bool {
+    let Some(x) = m.extras.as_mut() else { return false };
+    let cmd = if shuffle {
+        if !x.can_shuffle {
+            return false;
+        }
+        if is_spotify(&m.app) || m.app == SOLOIST_APP {
+            // Spotify'ın kendi sırası: kapalı → karıştır → akıllı karıştır → kapalı.
+            // Soloist çalarken de masaüstü Spotify açıksa aynı çalmayı uzaktan
+            // yönetir; onun düğmesine basılır (Web API akıllı karıştırmayı
+            // açtıramaz). O liste için akıllı karıştırma yoksa Spotify
+            // karıştırmayı kapatır; gerçek durum birazdan izleyiciden gelir.
+            let fallback = !x.shuffle;
+            (x.shuffle, x.smart) = match (x.shuffle, x.smart) {
+                (false, _) => (true, false),
+                (true, false) => (true, true),
+                (true, true) => (false, false),
+            };
+            Cmd::ShuffleNext(fallback)
+        } else {
+            // Akıllı karıştırmadayken basmak karıştırmayı kapatır.
+            x.shuffle = !x.shuffle;
+            x.smart = false;
+            Cmd::Shuffle(x.shuffle)
+        }
+    } else {
+        if !x.can_repeat {
+            return false;
+        }
+        x.repeat = x.repeat.next();
+        Cmd::Repeat(x.repeat)
+    };
+    hold(*x);
+    command(m, cmd);
+    true
 }
 
 /// Komutu, `app` kimlikli oturuma (yoksa geçerli oturuma) gönderir.
 pub fn command(m: &Snap, cmd: Cmd) {
     let (app, title) = (m.app.clone(), m.title.clone());
-    if app == SOLOIST_APP {
+    let extra = matches!(cmd, Cmd::Shuffle(_) | Cmd::ShuffleNext(_) | Cmd::Repeat(_));
+    // Masaüstü Spotify: önce kendi karıştır düğmesi (akıllı karıştırmaya da
+    // geçebilen tek yol); bulunamazsa aşağıdaki yollardan aç/kapat.
+    if let Cmd::ShuffleNext(fallback) = cmd {
+        let m = m.clone();
+        std::thread::spawn(move || {
+            if crate::spotify_ui::press_shuffle() {
+                info!("Spotify karıştır düğmesine basıldı ({})", m.app);
+                settle();
+            } else {
+                info!("Spotify karıştır düğmesi yok; Web API ile karıştırma {}", if fallback { "açılıyor" } else { "kapatılıyor" });
+                command(&m, Cmd::Shuffle(fallback));
+            }
+        });
+        return;
+    }
+    // Masaüstü Spotify: hesap bağlıysa karıştır/döngü Web API'den (durum da oradan okunuyor).
+    if app == SOLOIST_APP || (extra && is_spotify(&app) && carlui_spotify::connected()) {
         std::thread::spawn(move || {
             use carlui_spotify::Control;
             let r = match cmd {
@@ -437,13 +664,19 @@ pub fn command(m: &Snap, cmd: Cmd) {
                 Cmd::Next => carlui_spotify::control(Control::Next),
                 Cmd::Prev => carlui_spotify::control(Control::Prev),
                 Cmd::Seek(sec) => carlui_spotify::control(Control::Seek((sec.max(0.0) * 1000.0) as u64)),
+                Cmd::Shuffle(on) | Cmd::ShuffleNext(on) => carlui_spotify::control(Control::Shuffle(on)),
+                Cmd::Repeat(r) => carlui_spotify::control(Control::Repeat(r)),
             };
             if let Err(e) = r {
-                warn!("Soloist komutu başarısız: {cmd:?}: {}", e.text());
+                warn!("Spotify komutu başarısız: {cmd:?}: {}", e.text());
             }
-            // Spotify durumu hemen yansıtmayabilir.
-            std::thread::sleep(Duration::from_millis(400));
-            wake();
+            if extra {
+                settle();
+            } else {
+                // Spotify durumu hemen yansıtmayabilir.
+                std::thread::sleep(Duration::from_millis(400));
+                wake();
+            }
         });
         return;
     }
@@ -465,11 +698,52 @@ pub fn command(m: &Snap, cmd: Cmd) {
                 let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
                 s.TryChangePlaybackPositionAsync(start + (sec * 1e7) as i64).and_then(|op| op.get())
             }
+            Cmd::Shuffle(on) | Cmd::ShuffleNext(on) => s.TryChangeShuffleActiveAsync(on).and_then(|op| op.get()),
+            Cmd::Repeat(r) => {
+                let mode = match r {
+                    Repeat::Off => MediaPlaybackAutoRepeatMode::None,
+                    Repeat::Context => MediaPlaybackAutoRepeatMode::List,
+                    Repeat::Track => MediaPlaybackAutoRepeatMode::Track,
+                };
+                s.TryChangeAutoRepeatModeAsync(mode).and_then(|op| op.get())
+            }
         };
         match r {
             Ok(true) => {}
             Ok(false) => warn!("medya komutu reddedildi: {cmd:?} ({app})"),
             Err(e) => warn!("medya komutu başarısız: {cmd:?}: {e}"),
         }
+        if extra {
+            settle();
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basilan_durum_spotify_yansitana_kadar_tutulur() {
+        let old = Extras { can_shuffle: true, can_repeat: true, ..Default::default() };
+        let want = Extras { shuffle: true, smart: true, ..old };
+        let snap = |x: Extras| Snap { extras: Some(x), ..Default::default() };
+        hold(want);
+        // Spotify henüz eskisini bildiriyor: basılan gösterilir.
+        let mut s = snap(old);
+        apply_pending(&mut s);
+        assert_eq!(s.extras, Some(want));
+        // Spotify yansıttı: tutma biter, sonra gelen gerçek durum gösterilir.
+        let mut s = snap(want);
+        apply_pending(&mut s);
+        assert_eq!(s.extras, Some(want));
+        let mut s = snap(old);
+        apply_pending(&mut s);
+        assert_eq!(s.extras, Some(old));
+        // Süre dolunca da gerçek durum gösterilir.
+        *PENDING.lock().unwrap() = Some((want, Instant::now() - HOLD));
+        let mut s = snap(old);
+        apply_pending(&mut s);
+        assert_eq!(s.extras, Some(old));
+    }
 }

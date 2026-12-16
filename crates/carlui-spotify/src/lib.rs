@@ -15,7 +15,7 @@ pub mod device;
 pub mod soloist;
 mod store;
 
-pub use api::{control, loading, now_playing, pause, play_list, play_track, playlists, playlists_cached, playlists_error, prefetch, resume, set_volume, Control, NowPlaying, Playlist, Track};
+pub use api::{control, loading, now_playing, pause, player_json, play_list, play_track, playlists, playlists_cached, playlists_error, prefetch, resume, set_volume, Control, NowPlaying, Playlist, Repeat, Track};
 pub use auth::{connect, valid_client_id, REDIRECT};
 pub use device::Target;
 

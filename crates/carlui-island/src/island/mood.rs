@@ -102,4 +102,11 @@ impl Island {
         let _ = self.glass.set_mood(&self.comp, tint, 600);
         old != hs
     }
+
+    /// Kapağın canlı rengi (dock ve tepsiyle paylaşmak için); kapak yoksa ya da
+    /// renksizse `None`.
+    pub fn mood_rgb(&self) -> Option<(u8, u8, u8)> {
+        let (h, s) = self.mood.and_then(|m| m.1)?;
+        Some(hsv_to_rgb(h, s.clamp(0.55, 0.85), 0.92))
+    }
 }

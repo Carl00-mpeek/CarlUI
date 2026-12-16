@@ -30,7 +30,43 @@ pub(super) fn clock(comp: &Compositor) -> Result<CompositionPropertySet> {
     Ok(set)
 }
 
+/// Çalıyor/durdu değişince yerinde güncellenen dalga parçaları.
+pub(crate) struct WaveParts {
+    sprite: SpriteVisual,
+    src: CompositionSurfaceBrush,
+    glow: ShapeVisual,
+    wl: f32,
+}
+
 impl Island {
+    /// Dalgayı çalıyor/durdu durumuna yaylanarak geçirir (panel yeniden kurulmaz):
+    /// durunca dalga yatışır ve akışı durur, hale sabitlenir; çalınca kalkar.
+    pub(super) fn wave_playing(&self, playing: bool) -> Result<()> {
+        let parts = self.wave_parts.borrow();
+        let Some(w) = parts.as_ref() else { return Ok(()) };
+        if playing {
+            self.wave_flow(w)?;
+            self.motion.animate(&w.sprite, h!("Scale.Y"), 1.0, 0.7, 70, 0)?;
+        } else {
+            w.src.StopAnimation(h!("Offset.X"))?;
+            w.glow.StopAnimation(h!("Opacity"))?;
+            self.motion.fade(&w.glow, h!("Opacity"), 0.5, 220, 0)?;
+            self.motion.animate(&w.sprite, h!("Scale.Y"), 0.3, 0.8, 70, 0)?;
+        }
+        Ok(())
+    }
+
+    /// Ortak saate bağlı akış ve hale nabzı: panel her yeniden kurulduğunda
+    /// dalga kaldığı yerden akar, başa sarıp "kesilmiş" görünmez.
+    fn wave_flow(&self, w: &WaveParts) -> Result<()> {
+        let flow = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("-c.Phase * {}", w.wl)))?;
+        flow.SetReferenceParameter(h!("c"), &self.wave_clock)?;
+        w.src.StartAnimation(h!("Offset.X"), &flow)?;
+        let pulse = self.comp.CreateExpressionAnimationWithExpression(h!("0.775 - 0.225 * Cos(c.Phase * 6.2831853)"))?;
+        pulse.SetReferenceParameter(h!("c"), &self.wave_clock)?;
+        w.glow.StartAnimation(h!("Opacity"), &pulse)
+    }
+
     /// İlerleme çubuğunun üstüne dalgayı ve parlayan tutamacı ekler.
     pub(super) fn wave(&self, gfx: &Gfx, kids: &VisualCollection, b: &Bar, y: f32, playing: bool) -> Result<()> {
         let s = self.s;
@@ -89,13 +125,7 @@ impl Island {
         let size = comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector2(g.Size.X, {wh})")))?;
         size.SetReferenceParameter(h!("g"), &b.geom)?;
         sprite.StartAnimation(h!("Size"), &size)?;
-        if playing {
-            // Ortak saate bağlı: panel her yeniden kurulduğunda dalga kaldığı
-            // yerden akar, başa sarıp "kesilmiş" görünmez.
-            let flow = comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("-c.Phase * {wl}")))?;
-            flow.SetReferenceParameter(h!("c"), &self.wave_clock)?;
-            src.StartAnimation(h!("Offset.X"), &flow)?;
-        } else {
+        if !playing {
             sprite.SetScale(Vector3 { X: 1.0, Y: 0.3, Z: 1.0 })?;
         }
         // Dalga çubuğun altında kalsın: dolu çizgi onun üstünde parlak dursun.
@@ -115,15 +145,15 @@ impl Island {
         let at = comp.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3({} + g.Size.X - {gr}, {}, 0)", b.x0, base - gr)))?;
         at.SetReferenceParameter(h!("g"), &b.geom)?;
         knob.StartAnimation(h!("Offset"), &at)?;
-        if playing {
-            // Hale yavaşça nefes alır (aynı saatle: yeniden kurulumda sıçramaz).
-            let pulse = comp.CreateExpressionAnimationWithExpression(h!("0.775 - 0.225 * Cos(c.Phase * 6.2831853)"))?;
-            pulse.SetReferenceParameter(h!("c"), &self.wave_clock)?;
-            glow.StartAnimation(h!("Opacity"), &pulse)?;
-        } else {
-            glow.SetOpacity(0.5)?;
-        }
         kids.InsertAtTop(&knob)?;
+        let parts = WaveParts { sprite, src, glow, wl };
+        if playing {
+            // Dalga akar, hale yavaşça nefes alır (aynı saatle: yeniden kurulumda sıçramaz).
+            self.wave_flow(&parts)?;
+        } else {
+            parts.glow.SetOpacity(0.5)?;
+        }
+        *self.wave_parts.borrow_mut() = Some(parts);
         Ok(())
     }
 }

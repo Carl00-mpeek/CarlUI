@@ -115,7 +115,7 @@ pub struct Entry {
     plate: Option<SpriteVisual>,
     hl: ShapeVisual,
     dots: ContainerVisual,
-    dots_sig: (usize, bool),
+    dots_sig: (usize, bool, bool),
     /// Yığın simgesindeki öğeler; değişince simge yeniden çizilir.
     pile: Vec<String>,
     /// Dock'un ortasına göre merkez konumu.
@@ -168,6 +168,10 @@ pub struct Dock {
     pub entries: Vec<Entry>,
     seps: Vec<SpriteVisual>,
     dot_brush: CompositionSurfaceBrush,
+    /// Kapak rengi (adadan); çalan uygulamanın noktaları bununla boyanır.
+    tint: CompositionColorBrush,
+    /// Kapak rengi verilen uygulama (medya oturum kimliği).
+    tint_app: Option<String>,
     active_brush: CompositionSurfaceBrush,
     /// Çizgi göstergesi fırçaları, `(n - 1) * 2 + önde` sırasıyla; noktalı modda boş.
     line_brushes: Vec<CompositionSurfaceBrush>,
@@ -312,6 +316,7 @@ impl Dock {
         let (a0, a1) = theme.accent;
         let accent = gfx.surface(aw, ah, |dc| icons::draw_dot(dc, aw, ah, Some(((a0.0, a0.1, a0.2), (a1.0, a1.1, a1.2)))))?;
         let dot_brush = comp.CreateSurfaceBrushWithSurface(&dot)?;
+        let tint = comp.CreateColorBrush()?;
         let active_brush = comp.CreateSurfaceBrushWithSurface(&accent)?;
         let hl_brush = comp.CreateColorBrushWithColor(carlui_ui::glass::exact(theme.hover))?;
         // Çizgi göstergesi: 1-MAX_SPLIT pencere x (arka plan, önde) için hazır
@@ -347,6 +352,8 @@ impl Dock {
             entries: Vec::new(),
             seps: Vec::new(),
             dot_brush,
+            tint,
+            tint_app: None,
             active_brush,
             line_brushes,
             hl_brush,
@@ -481,7 +488,7 @@ impl Dock {
     }
 
     fn pins(&self) -> Vec<Pinned> {
-        self.cfg.dock.pinned.clone()
+        self.cfg.dock.visible_pins()
     }
 
     fn icon_surface(&self, gfx: &Gfx, kind: &Kind, src: &IconSrc) -> Result<CompositionDrawingSurface> {
@@ -597,7 +604,7 @@ impl Dock {
             hl,
             dots,
             // İlk güncellemede kapalı uygulamanın çizgisi de çizilsin.
-            dots_sig: (usize::MAX, false),
+            dots_sig: (usize::MAX, false, false),
             pile,
             x: 0.0,
             leaving: None,
