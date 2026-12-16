@@ -157,10 +157,12 @@ impl Wreck {
         // Gövde bir yana, baş öbür yana devrilir.
         let to1 = clampx(cs[1].0 + dir * rng.range(1.2, 1.8) * a, b);
         let land1 = (to1, ground(to1) - 0.55 * b);
-        w.ball(&keys, &mut rng, ball, cs[1], land1, b, b * rng.range(0.4, 0.8), 0.04, 0.55, dir * rng.range(60.0, 140.0), 2.9, ground)?;
+        let (peak1, spin1) = (b * rng.range(0.4, 0.8), dir * rng.range(60.0, 140.0));
+        w.ball(&keys, &mut rng, ball, cs[1], land1, b, peak1, 0.04, 0.55, spin1, 2.9, ground)?;
         let to2 = clampx(cs[2].0 - dir * rng.range(1.6, 2.6) * b, c);
         let land2 = (to2, ground(to2) - 0.6 * c);
-        w.ball(&keys, &mut rng, ball, cs[2], land2, c, c * rng.range(1.2, 2.0) + 4.0 * s, 0.08, 0.75, -dir * rng.range(120.0, 260.0), 3.1, ground)?;
+        let (peak2, spin2) = (c * rng.range(1.2, 2.0) + 4.0 * s, -dir * rng.range(120.0, 260.0));
+        w.ball(&keys, &mut rng, ball, cs[2], land2, c, peak2, 0.08, 0.75, spin2, 3.1, ground)?;
         // Havuç zıplar, sallanır, karın üstüne düşer.
         w.carrot(gfx, &keys, &mut rng, cs[2], c, dir, &clampx, ground, s)?;
         Ok(w)
