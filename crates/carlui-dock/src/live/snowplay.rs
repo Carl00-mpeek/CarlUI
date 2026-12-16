@@ -11,7 +11,9 @@
 use super::{
     ledge::Ledges,
     snowball::{Ball, Floor, Man, Press, Snow, State},
+    wreck::Wreck,
 };
+use std::time::Instant;
 use carlui_ui::{
     gfx::Gfx,
     glass::{v2, v3},
@@ -56,6 +58,8 @@ pub struct SnowPlay {
     ball_brush: Option<CompositionSurfaceBrush>,
     balls: Vec<BallVis>,
     men: Vec<ManVis>,
+    /// Yıkılma efekti süren adamlar.
+    wrecks: Vec<Wreck>,
     /// Son fare konumu (itme yönü için).
     last: Option<(i32, i32)>,
 }
@@ -188,11 +192,22 @@ unsafe fn draw_man(dc: &ID2D1DeviceContext, m: &Man, bx: f32, by: f32, s: f32) -
 
 impl SnowPlay {
     pub fn new(s: f32, mon: RECT, drift: isize) -> Self {
-        Self { snow: Snow::new(s, mon.bottom as f32 + 60.0 * s), s, mon, drift, ball_brush: None, balls: Vec::new(), men: Vec::new(), last: None }
+        Self { snow: Snow::new(s, mon.bottom as f32 + 60.0 * s), s, mon, drift, ball_brush: None, balls: Vec::new(), men: Vec::new(), wrecks: Vec::new(), last: None }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.snow.is_empty()
+        self.snow.is_empty() && self.wrecks.is_empty()
+    }
+
+    fn ball_brush(&mut self, gfx: &Gfx) -> Result<CompositionSurfaceBrush> {
+        if let Some(b) = &self.ball_brush {
+            return Ok(b.clone());
+        }
+        let surf = gfx.surface(64.0, 64.0, |dc| unsafe { draw_ball(dc) })?;
+        let b = gfx.comp.CreateSurfaceBrushWithSurface(&surf)?;
+        b.SetStretch(CompositionStretch::Fill)?;
+        self.ball_brush = Some(b.clone());
+        Ok(b)
     }
 
     /// Sık kare gerekiyor (hareket eden ya da tutulan top var).
@@ -278,7 +293,7 @@ impl SnowPlay {
     /// Fizik ve görseller. `snowing`: kar yağmıyorsa toplar erir.
     /// `front`: dock'un altındaki katman; `back`: pencerelerin arkasındaki katman.
     pub fn step(&mut self, gfx: &Gfx, dt: f32, snowing: bool, pill: Option<RECT>, model: &mut Ledges, front: &ContainerVisual, back: Option<&ContainerVisual>) -> Result<()> {
-        if self.snow.is_empty() && self.balls.is_empty() && self.men.is_empty() {
+        if self.snow.is_empty() && self.balls.is_empty() && self.men.is_empty() && self.wrecks.is_empty() && self.snow.fallen.is_empty() {
             return Ok(());
         }
         let floors = self.floors(pill);
@@ -293,6 +308,26 @@ impl SnowPlay {
             model.take(key, a, b, dh);
         }
         self.snow.follow_floors(&floors, |f, x| surface(model, s, f, x));
+        // Yıkılan adamlar: dağılma efekti (adamın çizildiği katmanda).
+        let now = Instant::now();
+        self.wrecks.retain(|w| !w.done(now));
+        let fallen: Vec<Man> = self.snow.fallen.drain(..).collect();
+        if !fallen.is_empty() {
+            let brush = self.ball_brush(gfx)?;
+            let origin = (self.mon.left as f32, self.mon.top as f32);
+            for m in fallen {
+                let Some(f) = floors.iter().find(|f| f.key == m.key).copied() else { continue };
+                let parent = match back {
+                    Some(b) if m.key == self.drift => b,
+                    _ => front,
+                };
+                let model = &*model;
+                let ground = |x: f32| surface(model, s, &f, x.clamp(f.x0, f.x1));
+                if let Ok(w) = Wreck::new(gfx, parent, &brush, &m, origin, SINK * m.rs[0], (f.x0, f.x1), &ground, s) {
+                    self.wrecks.push(w);
+                }
+            }
+        }
         self.draw(gfx, front, back)
     }
 
@@ -401,6 +436,7 @@ impl SnowPlay {
     /// Her şeyi siler (görseller dahil).
     pub fn reset(&mut self, front: &ContainerVisual, back: Option<&ContainerVisual>) {
         self.snow.reset();
+        self.wrecks.clear();
         for v in self.balls.drain(..) {
             for p in [Some(front), back].into_iter().flatten() {
                 if let Ok(k) = p.Children() {

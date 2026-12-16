@@ -1,7 +1,8 @@
 //! Arşivler. Zip kendi kodumuzla okunur ve yazılır: içine girilir, seçilen
-//! öğeler çıkarılır, sürüklenen dosyalar eklenir. Rar, 7z, tar, gz, iso, cab…
-//! Windows'un kendi `tar.exe`'siyle (libarchive) açılır: arşiv geçici klasöre
-//! bir kez çıkarılır ve salt okunur gezilir. 7z oluşturmak da `tar.exe` ile.
+//! öğeler çıkarılır, sürüklenen dosyalar eklenir. Rar resmî UnRAR koduyla,
+//! 7z saf Rust çözücüyle; tar, gz, iso, cab… Windows'un `tar.exe`'siyle
+//! (libarchive) açılır: arşiv geçici klasöre bir kez çıkarılır ve salt okunur
+//! gezilir. 7z oluşturmak `tar.exe` ile.
 //!
 //! Güvenlik kuralları (arşiv içeriğine hiç güvenilmez):
 //! - Yol kaçışı: mutlak yol, sürücü harfi, `..` ve `\` ile hedefin dışına
@@ -239,7 +240,113 @@ fn run_tar(args: &[&std::ffi::OsStr], prog: &Progress, watch: Option<&Path>) -> 
     }
 }
 
-/// `tar.exe` ile boş ara klasöre çıkarır, denetler, sonra hedefe taşır.
+fn tar_into(file: &Path, stage: &Path, prog: &Progress) -> Result<(), String> {
+    // bsdtar, -P verilmedikçe mutlak yolları ve ".."yu zaten reddeder.
+    run_tar(&["-xf".as_ref(), file.as_os_str(), "-C".as_ref(), stage.as_os_str()], prog, Some(stage))
+}
+
+// ------------------------------------------------------------- rar ve 7z
+
+/// Çıkarırken ara sıra: iptal ve disk dolmak üzere mi (bomba).
+fn keep_going(prog: &Progress, stage: &Path) -> Result<(), String> {
+    if prog.cancelled() {
+        return Err(t!("iptal edildi", "cancelled").into());
+    }
+    if let Some((free, total)) = fsx::space(stage) {
+        if free < reserve(total) {
+            return Err(t!("disk dolmak üzere, çıkarma durduruldu (arşiv bombası olabilir)", "disk almost full, extraction stopped (possible archive bomb)").into());
+        }
+    }
+    Ok(())
+}
+
+/// Rar: resmî UnRAR koduyla (RAR 1.5–7, WinRAR 7'nin yeni biçimi dahil).
+/// Windows'un tar.exe'si RAR 7'yi tanımaz ("Truncated data in huffman tables").
+fn rar_into(file: &Path, stage: &Path, prog: &Progress) -> Result<(), String> {
+    let mut a = unrar::Archive::new(file).open_for_processing().map_err(|e| e.to_string())?;
+    while let Some(h) = a.read_header().map_err(|e| e.to_string())? {
+        keep_going(prog, stage)?;
+        let e = h.entry();
+        if e.is_encrypted() {
+            return Err(t!("şifreli arşiv, açılamıyor", "encrypted archive, can't open").into());
+        }
+        let (name, size, file) = (e.filename.to_string_lossy().into_owned(), e.unpacked_size, e.is_file());
+        a = if file {
+            prog.set_current(&name);
+            // UnRAR mutlak yolları ve ".."yu atar; geri kalanı `sanitize` denetler.
+            let next = h.extract_with_base(stage).map_err(|e| format!("{name}: {e}"))?;
+            prog.done.fetch_add(size, Ordering::Relaxed);
+            next
+        } else {
+            h.skip().map_err(|e| e.to_string())?
+        };
+    }
+    Ok(())
+}
+
+/// 7z: saf Rust çözücüyle (LZMA, LZMA2, PPMd, BZip2, Deflate, BCJ…).
+/// Windows'un tar.exe'si LZMA'yı bilmez; 7-Zip'in varsayılanı da LZMA2.
+fn sz_into(file: &Path, stage: &Path, prog: &Progress) -> Result<(), String> {
+    let mut n = 0u32;
+    sevenz_rust2::decompress_file_with_extract_fn(file, stage, |entry, data, path| {
+        n += 1;
+        if n.is_multiple_of(16) || entry.size() > 64 << 20 {
+            keep_going(prog, stage).map_err(std::io::Error::other)?;
+        }
+        if entry.is_directory() {
+            std::fs::create_dir_all(path)?;
+            return Ok(true);
+        }
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        prog.set_current(entry.name());
+        let mut w = std::fs::File::create(path)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            if prog.cancelled() {
+                return Err(std::io::Error::other(t!("iptal edildi", "cancelled").to_string()).into());
+            }
+            let k = data.read(&mut buf)?;
+            if k == 0 {
+                break;
+            }
+            w.write_all(&buf[..k])?;
+            prog.done.fetch_add(k as u64, Ordering::Relaxed);
+        }
+        Ok(true)
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn ext_of(file: &Path) -> String {
+    file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Arşivi `stage`e açar: rar ve 7z önce kendi çözücümüzle; olmazsa (ya da
+/// diğer biçimlerde) `tar.exe` ile. Uzantısı yanlış dosya da böylece açılır.
+fn unpack_into(file: &Path, stage: &Path, prog: &Progress) -> Result<(), String> {
+    let own: Option<fn(&Path, &Path, &Progress) -> Result<(), String>> = match ext_of(file).as_str() {
+        "rar" | "cbr" => Some(rar_into),
+        "7z" | "cb7" => Some(sz_into),
+        _ => None,
+    };
+    let Some(own) = own else { return tar_into(file, stage, prog) };
+    match own(file, stage, prog) {
+        Ok(()) => Ok(()),
+        Err(e) if prog.cancelled() => Err(e),
+        Err(e) => {
+            warn!("arşiv: kendi çözücü başaramadı ({e}), tar.exe deneniyor");
+            let _ = std::fs::remove_dir_all(stage);
+            let _ = std::fs::create_dir_all(stage);
+            prog.done.store(0, Ordering::Relaxed);
+            // tar da başaramazsa ilk (daha anlamlı) hata gösterilir.
+            tar_into(file, stage, prog).map_err(|_| e)
+        }
+    }
+}
+
+/// Boş ara klasöre çıkarır, denetler, sonra hedefe taşır.
 fn tar_extract(file: &Path, dest: &Path, prog: &Progress) -> Report {
     let mut rep = Report::default();
     let zone = zone(file);
@@ -249,8 +356,7 @@ fn tar_extract(file: &Path, dest: &Path, prog: &Progress) -> Report {
         return rep;
     }
     prog.set_current(&file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    // bsdtar, -P verilmedikçe mutlak yolları ve ".."yu zaten reddeder.
-    let r = run_tar(&["-xf".as_ref(), file.as_os_str(), "-C".as_ref(), stage.as_os_str()], prog, Some(&stage));
+    let r = unpack_into(file, &stage, prog);
     if let Err(e) = r {
         let _ = std::fs::remove_dir_all(&stage);
         rep.fail(file, e);
@@ -1084,6 +1190,33 @@ mod tests {
         assert_eq!(std::fs::read_to_string(x.join("iç/çay.txt")).unwrap(), "demli");
         // Ara klasör temizlendi.
         assert_eq!(std::fs::read_dir(&x).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 7-Zip kuruluysa onun varsayılanıyla (LZMA2) yapılmış 7z ve LZMA/BZip2
+    /// zip'ler açılır. CARLUI_TEST_RAR verilirse o rar da denenir.
+    #[test]
+    fn foreign_archives() {
+        let d = tmp("yabanci");
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("src/çay.txt"), "demli çay\n".repeat(5000)).unwrap();
+        let sz = Path::new(r"C:\Program Files\7-Zip\7z.exe");
+        if sz.exists() {
+            for (name, args) in [("a.7z", vec![]), ("p.7z", vec!["-m0=PPMd"]), ("l.zip", vec!["-tzip", "-mm=LZMA"]), ("b.zip", vec!["-tzip", "-mm=BZip2"])] {
+                let out = d.join(name);
+                let ok = Command::new(sz).arg("a").args(&args).arg(&out).arg(d.join("src").join("*")).creation_flags(NO_WINDOW).output().unwrap().status.success();
+                assert!(ok, "{name}");
+                let x = d.join(format!("x-{name}"));
+                let r = extract_all(&out, &x, &Progress::default());
+                assert!(r.failed.is_empty(), "{name}: {:?}", r.failed);
+                assert_eq!(std::fs::read_to_string(x.join("çay.txt")).unwrap(), "demli çay\n".repeat(5000), "{name}");
+            }
+        }
+        if let Some(rar) = std::env::var_os("CARLUI_TEST_RAR") {
+            let x = d.join("x-rar");
+            let r = extract_all(Path::new(&rar), &x, &Progress::default());
+            assert!(r.failed.is_empty() && r.ok > 0, "{:?}", r.failed);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

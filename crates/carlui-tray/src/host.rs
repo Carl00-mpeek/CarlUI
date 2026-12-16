@@ -129,6 +129,10 @@ pub struct Host {
     pub icons: Vec<TrayIcon>,
     /// Shell_NotifyIconGetRect sorularına verilecek dikdörtgen (dock'taki tray düğmesi).
     pub anchor: RECT,
+    /// Silinen ikonların (pencere, uid) → (mesaj, sürüm) bilgisi. Bazı uygulamalar
+    /// sil+ekle sonrası ikonu NIF_MESSAGE'sız MODIFY ile geri getirir; o zaman
+    /// tıklama iletilemezdi.
+    gone: Vec<(HWND, u32, u32, u32)>,
 }
 
 /// Üst düzey pencereler ve yalnızca-mesaj pencereleri (tepsi ikonu sahipleri çoğu zaman bunlardır).
@@ -214,7 +218,12 @@ fn short_name(desc: Option<String>, tip: &str) -> String {
 
 impl Host {
     pub fn new(hwnd: HWND) -> Self {
-        Self { hwnd, icons: Vec::new(), anchor: RECT::default() }
+        Self { hwnd, icons: Vec::new(), anchor: RECT::default(), gone: Vec::new() }
+    }
+
+    /// Uygulamaların bulduğu ilk Shell_TrayWnd biz miyiz (tanı için).
+    pub fn first_is_us(&self) -> bool {
+        unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).unwrap_or_default() == self.hwnd }
     }
 
     /// Uygulamalardan ikonlarını yeniden göndermelerini iste.
@@ -231,6 +240,12 @@ impl Host {
             let me = GetCurrentProcessId();
             let mut n = 0;
             for h in all_windows() {
+                // İkonu zaten bizde olan pencereye gönderme: Electron (Discord) ve
+                // Steam buna ikonu silip sonra geri ekleyerek cevap veriyor; geri
+                // ekleme çoğu zaman hiç gelmiyor ve ikon explorer'dan da kayboluyor.
+                if self.icons.iter().any(|i| i.hwnd == h) {
+                    continue;
+                }
                 let mut pid = 0;
                 GetWindowThreadProcessId(h, Some(&mut pid));
                 if pid != me && PostMessageW(h, msg, WPARAM(0), LPARAM(0)).is_ok() {
@@ -260,7 +275,13 @@ impl Host {
     /// Ölmüş pencerelere ait ikonları temizle (çöken uygulamalar ikon bırakır).
     pub fn prune(&mut self) -> bool {
         let before = self.icons.len();
-        self.icons.retain(|i| unsafe { IsWindow(i.hwnd).as_bool() });
+        self.icons.retain(|i| {
+            let alive = unsafe { IsWindow(i.hwnd).as_bool() };
+            if !alive {
+                info!("ölü ikon temizlendi: {} (pid {})", i.name, i.pid);
+            }
+            alive
+        });
         before != self.icons.len()
     }
 
@@ -344,6 +365,7 @@ impl Host {
         // Eski uygulamalar daha kısa yapı gönderir; alanları boyuta göre oku.
         let has = |offset: usize| size >= 8 + offset;
         let guid_ok = n.flags & NIF_GUID != 0 && has(std::mem::offset_of!(NotifyIconData32, guid) + 16);
+        info!("tepsi mesajı {msg}: pencere {:#x}, uid {}, bayrak {:#x}, bulundu {}", n.hwnd, n.uid, n.flags, self.find(n, guid_ok).is_some());
         match msg {
             NIM_ADD | NIM_MODIFY => {
                 // Bilinmeyen bir ikon için gelen MODIFY de eklenir: bazı uygulamalar
@@ -355,15 +377,21 @@ impl Host {
                         unsafe {
                             GetWindowThreadProcessId(hwnd, Some(&mut pid));
                         }
-                        info!("yeni ikon: pid {pid}, uid {}, mesaj {msg}", n.uid);
+                        let (callback, version) = self
+                            .gone
+                            .iter()
+                            .find(|g| g.0 == hwnd && g.1 == n.uid)
+                            .map(|g| (g.2, g.3))
+                            .unwrap_or((0, 0));
+                        info!("yeni ikon: pid {pid}, uid {}, mesaj {msg}, eski bilgi {callback}", n.uid);
                         self.icons.push(TrayIcon {
                             hwnd,
                             uid: n.uid,
                             guid: guid_ok.then_some(n.guid),
-                            callback: 0,
+                            callback,
                             hicon: HICON::default(),
                             tip: String::new(),
-                            version: 0,
+                            version,
                             hidden: false,
                             pid,
                             name: String::new(),
@@ -386,6 +414,7 @@ impl Host {
                 if n.flags & NIF_STATE != 0 && has(std::mem::offset_of!(NotifyIconData32, state_mask) + 4)
                     && n.state_mask & NIS_HIDDEN != 0 {
                         icon.hidden = n.state & NIS_HIDDEN != 0;
+                        info!("ikon gizli={}: pid {}", icon.hidden, icon.pid);
                     }
                 if icon.name.is_empty() || n.flags & NIF_TIP != 0 {
                     icon.name = short_name(exe_description(icon.pid), &icon.tip);
@@ -397,13 +426,23 @@ impl Host {
             }
             NIM_DELETE => match self.find(n, guid_ok) {
                 Some(i) => {
-                    self.icons.remove(i);
+                    let old = self.icons.remove(i);
+                    info!("ikon silindi: {} (pid {})", old.name, old.pid);
+                    if old.callback != 0 {
+                        self.gone.retain(|g| !(g.0 == old.hwnd && g.1 == old.uid));
+                        if self.gone.len() >= 32 {
+                            self.gone.remove(0);
+                        }
+                        self.gone.push((old.hwnd, old.uid, old.callback, old.version));
+                    }
                     (true, Change::Icons)
                 }
                 None => (false, Change::None),
             },
             NIM_SETVERSION => {
-                if let Some(i) = self.find(n, guid_ok) {
+                let found = self.find(n, guid_ok);
+                info!("ikon sürümü {} (bulundu {})", n.version_or_timeout, found.is_some());
+                if let Some(i) = found {
                     self.icons[i].version = n.version_or_timeout;
                 }
                 (true, Change::None)
@@ -422,8 +461,13 @@ impl Host {
             // Uygulama menüsünü/penceresini öne getirebilsin (son girdiyi biz aldık).
             // Süreci bilinmeyen ikonda herkese izin ver (0 geçersiz bir kimlik).
             let _ = AllowSetForegroundWindow(if icon.pid != 0 { icon.pid } else { ASFW_ANY });
+            // Qt (ör. Prismatik) hep NOTIFYICON_VERSION_4 ister ve menüyü yalnızca
+            // WM_CONTEXTMENU ile açar; sürüm bildirimini kaçırdıysak penceresinden tanı.
+            let class = carlui_core::win::class_name(icon.hwnd);
+            let v4 = icon.version >= 4 || (class.starts_with("Qt") && class.contains("TrayIconMessageWindow"));
+            info!("tıklama: {} sınıf {class}, v4 {v4}", icon.name);
             let send = |m: u32| {
-                let (wp, lp) = if icon.version >= 4 {
+                let (wp, lp) = if v4 {
                     let pos = ((at.0 as u32 & 0xFFFF) | ((at.1 as u32 & 0xFFFF) << 16)) as usize;
                     (WPARAM(pos), LPARAM(((m & 0xFFFF) | ((icon.uid & 0xFFFF) << 16)) as isize))
                 } else {
@@ -434,13 +478,13 @@ impl Host {
             if right {
                 send(WM_RBUTTONDOWN);
                 send(WM_RBUTTONUP);
-                if icon.version >= 4 {
+                if v4 {
                     send(WM_CONTEXTMENU);
                 }
             } else {
                 send(WM_LBUTTONDOWN);
                 send(WM_LBUTTONUP);
-                if icon.version >= 4 {
+                if v4 {
                     send(NIN_SELECT);
                 }
             }
@@ -518,6 +562,20 @@ mod tests {
         assert_eq!(ok, Some(LRESULT(1)));
         assert!(fwd);
         assert!(h.icons.is_empty());
+    }
+
+    /// Sil + mesajsız MODIFY ile geri gelen ikon eski mesaj kodunu korur.
+    #[test]
+    fn readded_icon_keeps_callback() {
+        let mut h = host();
+        let mut n = nid(3, NIF_MESSAGE);
+        n.callback = 0x6002;
+        h.handle(1, &msg(NIM_ADD, &n, NID));
+        h.handle(1, &msg(NIM_DELETE, &nid(3, 0), NID));
+        assert!(h.icons.is_empty());
+        h.handle(1, &msg(NIM_MODIFY, &nid(3, NIF_ICON), NID));
+        assert_eq!(h.icons.len(), 1);
+        assert_eq!(h.icons[0].callback, 0x6002);
     }
 
     #[test]

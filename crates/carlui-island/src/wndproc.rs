@@ -61,6 +61,26 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         }
                         _ => {}
                     }
+                    // Medya kartı kaydırılıyor: kart parmağı izler (küçük
+                    // kıpırtılar tıklamayı bozmasın diye birkaç piksel sonra).
+                    if let Some((x0, y0)) = a.swipe {
+                        let (dx, dy) = ((x - x0) as f32, (y - y0) as f32);
+                        let d = if dx.abs() >= dy.abs() { dx } else { dy };
+                        let dead = 6.0 * a.island.s;
+                        if d.abs() > dead {
+                            if a.pressed != Hit::None {
+                                // Düğmeye basıp kaydırdıysa düğme çalışmasın;
+                                // basma küçülmesi de geri alınır (kart küçük kalmasın).
+                                if a.pressed != Hit::Pill {
+                                    a.island.press_extra(a.pressed, false);
+                                }
+                                a.island.press(false);
+                                a.pressed = Hit::None;
+                            }
+                            let cut = |v: f32| if v.abs() > dead { v - dead * v.signum() } else { 0.0 };
+                            a.island.swipe_drag(cut(dx), cut(dy));
+                        }
+                    }
                 });
                 LRESULT(0)
             }
@@ -95,7 +115,8 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     }
                     // Medya kartında basılı tutup sağa/sola ya da yukarı/aşağı
                     // kaydırmak çalan kaynağı değiştirir; bırakırken bakılır.
-                    if a.dragging == Hit::None && a.media.is_some() && matches!(a.island.view, View::Media | View::MediaFull) {
+                    // Üstüne gelince açılan büyük ada (hub) da medya panelini taşır.
+                    if a.dragging == Hit::None && a.media.is_some() && a.island.swipe_zone(x, y) {
                         a.swipe = Some((x, y));
                         SetCapture(hwnd);
                     }
@@ -137,11 +158,20 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             WM_TIMER => {
                 with_app(|a| match wp.0 {
                     island::TIMER_REGION => a.island.region_done(),
+                    island::TIMER_SWIPE => a.island.swipe_back(),
                     island::TIMER_FX => a.island.fx_tick(),
                     island::TIMER_LYRICS => {
                         let pos = a.media.as_ref().map(|m| m.position());
-                        if !pos.is_some_and(|p| a.island.lyric_tick(&a.gfx, p)) {
-                            let _ = KillTimer(hwnd, island::TIMER_LYRICS);
+                        match pos.map(|p| a.island.lyric_tick(&a.gfx, p)) {
+                            Some(Ok(true)) => {}
+                            // Söz alanı bozuldu: paneli yerinde yeniden kur, sözler dönsün.
+                            Some(Err(_)) if !a.fullscreen => {
+                                let _ = KillTimer(hwnd, island::TIMER_LYRICS);
+                                a.refresh(true);
+                            }
+                            _ => {
+                                let _ = KillTimer(hwnd, island::TIMER_LYRICS);
+                            }
                         }
                     }
                     TIMER_CLOCK => {
@@ -187,6 +217,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         let _ = KillTimer(hwnd, TIMER_MISSED);
                         a.show_missed();
                     }
+                    TIMER_RESUME => a.wake_from_fullscreen(),
                     TIMER_COLLAPSE => {
                         let _ = KillTimer(hwnd, TIMER_COLLAPSE);
                         a.expanded = false;
@@ -265,7 +296,12 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             WM_APP_EQ => {
                 let (v, live) = meter::unpack(wp.0);
-                with_app(|a| a.island.eq_levels(v, live));
+                with_app(|a| {
+                    // Kuyrukta kalmış son ölçümler oyunda gizli çubukları sürmesin.
+                    if !a.fullscreen {
+                        a.island.eq_levels(v, live);
+                    }
+                });
                 LRESULT(0)
             }
             WM_APP_VOLUME => {

@@ -174,6 +174,11 @@ impl Dock {
         } else {
             self.glass.root.SetSize(self.ps(width, m.h))?;
         }
+        if (width - self.width).abs() > 0.5 {
+            // Yaylanma sürerken bir daha değişirse eski uç, o anki darı kalır.
+            let from = if self.resizing() { self.resized.0.min(self.width) } else { self.width };
+            self.resized = (from, if animate && !self.taskbar_full() { Some(std::time::Instant::now()) } else { None });
+        }
         self.width = width;
         // Büyürken bölge hemen genişler; küçülürken animasyon bitince daralır.
         let grow = width.max(self.region_w);

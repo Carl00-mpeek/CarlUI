@@ -131,6 +131,10 @@ const TIMER_PAUSED: usize = 7;
 const TIMER_PEEK: usize = 8;
 /// Oyundan çıkınca ada yerine oturduktan sonra kaçan bildirimleri göster.
 const TIMER_MISSED: usize = 14;
+/// Tam ekrandan çıkınca ada bu kadar bekleyip uyanır (alt-tab ile oyuna
+/// geri dönülürse hiç uyanmadan susmaya devam eder).
+const TIMER_RESUME: usize = 24;
+const RESUME_MS: u32 = 5000;
 /// Oyunda en fazla bu kadar bildirim saklanır (en yeniler).
 const MISSED_MAX: usize = 20;
 
@@ -190,6 +194,8 @@ struct App {
     pressed: Hit,
     /// Medya kartında basılı tutup kaydırma: basılan nokta (kaynak değiştirir).
     swipe: Option<(i32, i32)>,
+    /// Son çizilen (kaynak sayısı, sırası): değişince kart yerinde güncellenmez, yeniden kurulur.
+    sources_seen: (usize, usize),
     mon: RECT,
     fg_hooks: Vec<HWINEVENTHOOK>,
     loc_hook: HWINEVENTHOOK,
@@ -608,7 +614,10 @@ impl App {
                 t.at = Some(std::time::Instant::now());
                 !cur.differs_besides_extras(&t)
             };
-            if same && vol(cur) == vol(n) {
+            // Oyunda gizli kart yerinde çizilmez: durum saklanır, uyanınca kurulur.
+            let src = media::sources();
+            let src_same = std::mem::replace(&mut self.sources_seen, src) == src;
+            if same && src_same && vol(cur) == vol(n) && !self.fullscreen {
                 let n = n.clone();
                 if !play || self.island.set_playing(&self.gfx, &n) {
                     self.media = new;
@@ -638,7 +647,8 @@ impl App {
         if let Some(ev) = pet_signal::music(&mut self.pet_music, new.as_ref().is_some_and(|m| m.playing)) {
             self.bus.send(&ev);
         }
-        meter::want(new.as_ref().filter(|m| m.playing).map(|m| m.app.clone()));
+        // Oyunda ekolayzır ölçülmez; uyanınca `wake_from_fullscreen` yeniden ister.
+        meter::want(new.as_ref().filter(|m| m.playing && !self.fullscreen).map(|m| m.app.clone()));
         self.media = new;
         if changed && self.cfg.notify.media_bar {
             self.show_osd(Osd::Track);
@@ -701,6 +711,45 @@ impl App {
                 self.desktop_fg = desktop;
                 self.covered = covered;
                 self.refresh(false);
+            }
+        }
+    }
+
+    /// Tam ekran bu monitörde başladı: ada gizlenir ve arkada hiçbir şey
+    /// dönmez (söz yoklaması, süre sayacı, ekolayzır ölçümü, kare efektleri).
+    fn sleep_for_fullscreen(&mut self) {
+        let hwnd = self.island.hwnd;
+        unsafe {
+            let _ = KillTimer(hwnd, TIMER_RESUME);
+            let _ = KillTimer(hwnd, TIMER_TICK);
+        }
+        self.island.lyric_stop();
+        meter::want(None);
+    }
+
+    /// Tam ekrandan çıkıldı, bekleme bitti: konum, medya, sözler ve görünüm
+    /// baştan eşitlenip ada geri gelir.
+    fn wake_from_fullscreen(&mut self) {
+        unsafe {
+            let _ = KillTimer(self.island.hwnd, TIMER_RESUME);
+        }
+        if !self.fullscreen {
+            return;
+        }
+        self.fullscreen = false;
+        // Oyun çözünürlüğü değiştirdiyse pencere eski ölçüde kalmasın.
+        if self.osd.is_none() {
+            self.place_window();
+        }
+        self.check_foreground();
+        // Medya durumu oyunda da izlendi (`on_media`); yalnızca ölçüm durmuştu.
+        // Kart her durumda yeniden kurulur: sözler yeni alanla, şarkıyla eşit.
+        meter::want(self.media.as_ref().filter(|m| m.playing).map(|m| m.app.clone()));
+        self.set_hotkey();
+        self.refresh(true);
+        if !self.missed.is_empty() {
+            unsafe {
+                SetTimer(self.island.hwnd, TIMER_MISSED, 1200, None);
             }
         }
     }
@@ -899,6 +948,7 @@ fn main() -> Result<()> {
                 dragging: Hit::None,
                 pressed: Hit::None,
                 swipe: None,
+                sources_seen: (0, 0),
                 mon,
                 fg_hooks,
                 loc_hook: HWINEVENTHOOK::default(),

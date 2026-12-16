@@ -66,8 +66,20 @@ impl Dock {
         self.m.s
     }
 
+    /// Pill'in köşe yarıçapı (piksel; tam kipte 0): kar köşe yayına oturur.
+    pub fn live_radius(&self) -> f32 {
+        self.m.radius
+    }
+
     /// Pill'in şimdiki genişliği ve ekran dikdörtgeni (pet yürüyüş aralığı).
+    /// Cam yaylanırken eski ve yeni genişliğin darı: kar camın dışına taşmaz.
     pub fn live_pill(&self) -> RECT {
-        self.pill_rect(self.width)
+        let w = if self.resizing() { self.width.min(self.resized.0) } else { self.width };
+        self.pill_rect(w)
+    }
+
+    /// Cam genişliği hâlâ yaylanıyor mu (yay ~650 ms'de oturur).
+    pub(super) fn resizing(&self) -> bool {
+        self.resized.1.is_some_and(|t| t.elapsed().as_millis() < 650)
     }
 }

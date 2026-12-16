@@ -130,8 +130,8 @@ impl App {
                         self.close_search(false);
                         self.close_clip(false);
                     }
-                    let was = std::mem::replace(&mut self.fullscreen, active);
                     if active {
+                        self.fullscreen = true;
                         // Sırada bekleyen bildirimler de oyun sonrasına kalsın.
                         if self.cfg.game.hold_notes {
                             self.missed.extend(self.pending.drain(..));
@@ -141,10 +141,17 @@ impl App {
                         self.expanded = false;
                         self.timer_open = false;
                         self.date = false;
-                    } else if was && !self.missed.is_empty() {
+                        self.sleep_for_fullscreen();
+                    } else if self.fullscreen {
+                        // Çıkışta hemen dönülmez: alt-tab ile oyuna geri dönülebilir,
+                        // ekran çözünürlüğü de yerine oturur. 5 sn sonra ada her şeyi
+                        // baştan eşitleyerek uyanır (`wake_from_fullscreen`); kaçan
+                        // bildirimler de ondan sonra gelir.
                         unsafe {
-                            SetTimer(self.island.hwnd, TIMER_MISSED, 1200, None);
+                            SetTimer(self.island.hwnd, TIMER_RESUME, RESUME_MS, None);
                         }
+                        self.set_hotkey();
+                        return;
                     }
                     self.set_hotkey();
                     self.refresh(false);

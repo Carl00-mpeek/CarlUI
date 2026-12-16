@@ -56,33 +56,25 @@ impl App {
                 input::set_exclusive(active && exclusive);
                 // Windows görev çubuğu gibi: yalnızca kendi monitöründeki tam ekranda gizlen.
                 let active = active && carlui_core::win::fullscreen_here(self.hwnd, &monitor);
-                if active == self.fullscreen {
-                    return;
-                }
-                self.fullscreen = active;
-                input::set_fullscreen(active);
-                self.watch_locations();
                 if active {
+                    // Bekleyen uyanış iptal: oyuna 5 sn dolmadan geri dönüldü.
+                    unsafe {
+                        let _ = KillTimer(self.hwnd, TIMER_FS_RESUME);
+                    }
+                    if self.fullscreen {
+                        return;
+                    }
+                    self.fullscreen = true;
+                    input::set_fullscreen(true);
+                    self.watch_locations();
                     // Win menüsünden dock'a tıklayınca odak oyuna döner ve tam ekran yeniden
                     // gelir: tıklama/sağ tık menüsü bitmeden dock'u gizleme.
                     self.hide_for_fullscreen();
-                } else {
-                    if self.dock.behavior() == DockBehavior::Intellihide && !self.dock.mouse_inside && self.dock.overlapped(&self.tracker) {
-                        // Tam ekrandan büyütülmüş pencereye dönüş: dock bir an belirip kaybolmasın.
-                        self.dock.park();
-                    }
+                } else if self.fullscreen {
+                    // Çıkışta hemen dönülmez: 5 sn sonra wake_from_fullscreen uyandırır.
                     unsafe {
-                        let _ = KillTimer(self.hwnd, TIMER_FS_HIDE);
+                        SetTimer(self.hwnd, TIMER_FS_RESUME, FS_RESUME_MS, None);
                     }
-                    self.dock.set_suppressed(false);
-                }
-                if !active {
-                    if self.display_dirty {
-                        unsafe {
-                            SetTimer(self.hwnd, TIMER_DISPLAY, DISPLAY_SETTLE_MS, None);
-                        }
-                    }
-                    self.intellihide_check();
                 }
             }
             Event::ShowDesktop => self.dock.reassert(),

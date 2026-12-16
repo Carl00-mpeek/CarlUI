@@ -18,10 +18,23 @@ impl App {
             }
             let (dx, dy) = (x - x0, y - y0);
             let min = (24 * unsafe { GetDpiForWindow(self.island.hwnd) } as i32 / 96).max(16);
-            if dx.abs().max(dy.abs()) >= min {
+            let moved = dx.abs().max(dy.abs());
+            if moved >= min {
                 // Sağa ya da aşağı: sonraki kaynak; sola ya da yukarı: önceki.
-                media::cycle(if dx.abs() >= dy.abs() { dx.signum() } else { dy.signum() });
+                let dir = if dx.abs() >= dy.abs() { dx.signum() } else { dy.signum() };
+                if media::sources().0 >= 2 {
+                    // Kart çekildiği eksende gider; yeni kart aynı taraftan gelir.
+                    let axis = if dx.abs() >= dy.abs() { (dir as f32, 0.0) } else { (0.0, dir as f32) };
+                    self.island.swipe_out(axis);
+                    media::cycle(dir);
+                } else {
+                    // Tek kaynak: kart esneyip yerine döner.
+                    self.island.swipe_back();
+                }
                 return;
+            }
+            if moved > 0 {
+                self.island.swipe_back();
             }
         }
         if self.dragging != Hit::None {

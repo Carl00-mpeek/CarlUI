@@ -10,7 +10,7 @@
 //! ışığın konumu/saydamlığı gönderilir.
 
 use super::{
-    ledge::{max_height, visible, Edge, Ledge, Ledges, Shed, R4, ROUGH},
+    ledge::{max_height, overlapping, visible, Edge, Ledge, Ledges, Shed, R4, ROUGH},
     rng::Rng,
     rainfall::{Rainfall, Storm},
     snowfall::{Plow, Snowfall, Spill},
@@ -175,10 +175,12 @@ pub struct LedgeView {
     pours: Vec<(Instant, isize, f32, f32, f32)>,
     /// Kar topları ve kardan adamlar.
     play: SnowPlay,
+    /// Dock pill'inin köşe yarıçapı (piksel).
+    radius: f32,
 }
 
 impl LedgeView {
-    pub fn new(gfx: &Gfx, view: &LiveView, intensity: LiveIntensity, rain: RainStrength) -> Result<Self> {
+    pub fn new(gfx: &Gfx, view: &LiveView, _intensity: LiveIntensity, rain: RainStrength) -> Result<Self> {
         static CLASS: Once = Once::new();
         let class = if crate::sandbox::on() { w!("CarlUI.DockSandboxLedge") } else { w!("CarlUI.DockLedge") };
         let hwnd = unsafe { overlay_window(class, &CLASS)? };
@@ -190,7 +192,8 @@ impl LedgeView {
         let made = (|| -> Result<_> {
             let target = unsafe { gfx.comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)? };
             let root = gfx.comp.CreateContainerVisual()?;
-            root.SetOpacity(if intensity == LiveIntensity::Normal { 1.0 } else { 0.75 })?;
+            // Kar gerçek kar gibi opak: hafif yoğunlukta da arkası görünmez.
+            root.SetOpacity(1.0)?;
             target.SetRoot(&root)?;
             let surf = gfx.surface(64.0, 8.0, |dc| unsafe { draw_glint(dc) })?;
             let glint_brush = gfx.comp.CreateSurfaceBrushWithSurface(&surf)?;
@@ -240,7 +243,13 @@ impl LedgeView {
             spill: None,
             pours: Vec::new(),
             play: SnowPlay::new(s, mon, DRIFT_KEY),
+            radius: 0.0,
         })
+    }
+
+    /// Dock'un köşe yarıçapı: dock karı köşe yayının üstünde biter.
+    pub fn set_radius(&mut self, r: f32) {
+        self.radius = if r.is_finite() { r.max(0.0) } else { 0.0 };
     }
 
     pub fn show(&mut self, on: bool) {
@@ -287,7 +296,9 @@ impl LedgeView {
                     y: p.top,
                     room: ha,
                     taper: ((p.bottom - p.top) / 2).max(4),
+                    radius: (self.radius.round() as i32).min((p.bottom - p.top) / 2).max(0),
                     spans: vec![(p.left, p.right)],
+                    hide: Vec::new(),
                     depth: DOCK_DEPTH,
                     rough: ROUGH,
                     mound: DOCK_MOUND,
@@ -298,7 +309,7 @@ impl LedgeView {
                 // kesilmez, çıkıntının dibini örter; çıkıntının karı (dockla aynı
                 // kalınlıkta) onun üstünde hafif bir tümsek olur, ikisi tek örtü gibi görünür.
                 if let Some((l, t, r, _)) = crate::battery::nub_rect().filter(|n| n.2 - n.0 > 8 && n.0 < p.right && n.2 > p.left) {
-                    edges.push(Edge { key: NUB_KEY, x0: l, x1: r, y: t, room: ha, taper: (6.0 * s) as i32, spans: vec![(l, r)], depth: DOCK_DEPTH, rough: ROUGH, mound: 0.0, left: l, full: r - l });
+                    edges.push(Edge { key: NUB_KEY, x0: l, x1: r, y: t, room: ha, taper: (6.0 * s) as i32, radius: 0, spans: vec![(l, r)], hide: Vec::new(), depth: DOCK_DEPTH, rough: ROUGH, mound: 0.0, left: l, full: r - l });
                 }
             }
         }
@@ -358,16 +369,23 @@ impl LedgeView {
                     let room = (r.top - mon.top).min(ha);
                     if room > 0 && x1 - x0 > 20 {
                         let taper = if island { ((r.bottom - r.top) / 2).max(4) } else { (8.0 * s) as i32 };
-                        let spans = visible(x0, x1, r.top - ha, r.top + hb, &cover);
-                        edges.push(Edge { key: h.0 as isize, x0, x1, y: r.top, room, taper, spans, depth: 1.0, rough: ROUGH, mound: 0.3, left: r.left, full: r.right - r.left });
+                        // Win11 pencere köşeleri ~8 px yuvarlak; ada yarım yükseklikte.
+                        // Ekran kenarında kırpılan uçta köşe görünmez.
+                        let radius = if island { (r.bottom - r.top) / 2 } else if win11() { (8.0 * s) as i32 } else { 0 };
+                        // Kenar yalnız kendisi örtülünce silinir; karın alanına
+                        // yaklaşan öndeki pencere karı silmez, sadece önünde kalır.
+                        let spans = visible(x0, x1, r.top - 1, r.top + edge_band(s), &cover);
+                        let hide = overlapping(&cover, x0, x1, r.top - ha, r.top + hb);
+                        edges.push(Edge { key: h.0 as isize, x0, x1, y: r.top, room, taper, radius, spans, hide, depth: 1.0, rough: ROUGH, mound: 0.3, left: r.left, full: r.right - r.left });
                     }
                 }
                 cover.push((r.left, r.top, r.right, r.bottom));
             }
         }
         // Ekranın alt kenarı: en arkada, önündeki pencereler örter; dalgalı.
-        let spans = visible(mon.left, mon.right, mon.bottom - ha, mon.bottom, &cover);
-        edges.push(Edge { key: DRIFT_KEY, x0: mon.left, x1: mon.right, y: mon.bottom, room: ha, taper: 0, spans, depth: DRIFT_DEPTH, rough: 0.32, mound: 0.0, left: mon.left, full: mon.right - mon.left });
+        let spans = visible(mon.left, mon.right, mon.bottom - edge_band(s), mon.bottom, &cover);
+        let hide = overlapping(&cover, mon.left, mon.right, mon.bottom - ha, mon.bottom);
+        edges.push(Edge { key: DRIFT_KEY, x0: mon.left, x1: mon.right, y: mon.bottom, room: ha, taper: 0, radius: 0, spans, hide, depth: DRIFT_DEPTH, rough: 0.32, mound: 0.0, left: mon.left, full: mon.right - mon.left });
         edges
     }
 
@@ -405,6 +423,9 @@ impl LedgeView {
         root.Children()?.InsertAtTop(&cap)?;
         root.Children()?.InsertAtTop(&glint)?;
         self.root.Children()?.InsertAtTop(&root)?;
+        if let Some(p) = &self.plow {
+            p.raise()?;
+        }
         Ok(Slot { key, root, cap, surf, glint, size: (0, 0), off: (i32::MIN, 0), sheen: -1.0, clock: 0.0, gap: self.rng.range(0.5, 4.0), glint_on: false })
     }
 
@@ -437,7 +458,7 @@ impl LedgeView {
                 dc.SetDpi(96.0, 96.0);
                 dc.SetTransform(&Matrix3x2::translation(o.x as f32, o.y as f32));
                 dc.Clear(Some(&D2D1_COLOR_F::default()));
-                let drawn = paint(&dc, l, ha as f32, hb as f32, s, sheen);
+                let drawn = paint(&dc, l, ha as f32, hb as f32, s, sheen).and_then(|_| erase(&dc, l, ha));
                 interop.EndDraw()?;
                 drawn?;
             }
@@ -512,6 +533,7 @@ impl LedgeView {
             if !shed.is_empty() {
                 self.moving = Some(now);
                 self.spill_shed(gfx, &shed)?;
+                self.catch_shed(now, &shed);
             }
             let lost = self.model.take_lost();
             if !lost.is_empty() {
@@ -541,7 +563,7 @@ impl LedgeView {
             _ => None,
         };
         self.rain(gfx, now, rain_level)?;
-        self.weather(gfx, now, dt, snow)?;
+        self.weather(gfx, now, snow)?;
         let back = self.backdrop.as_ref().map(|b| b.root.clone());
         self.play.step(gfx, dt, snow.is_some(), pill, &mut self.model, &self.root, back.as_ref())?;
         let target = self.sheen_target();
@@ -591,7 +613,7 @@ impl LedgeView {
     }
 
     /// Yağan kar ve kar küreme aracı (yalnızca kar yağarken).
-    fn weather(&mut self, gfx: &Gfx, now: Instant, dt: f32, snow: Option<f32>) -> Result<()> {
+    fn weather(&mut self, gfx: &Gfx, now: Instant, snow: Option<f32>) -> Result<()> {
         let Some(level) = snow else {
             self.snowfall = None;
             self.plow = None;
@@ -631,7 +653,7 @@ impl LedgeView {
             }
         }
         if let Some(p) = self.plow.as_mut() {
-            match p.advance(dt) {
+            match p.advance(now)? {
                 Some((a, b)) => {
                     let left = self.mon.left as f32;
                     self.model.clear(DRIFT_KEY, a + left, b + left);
@@ -740,32 +762,81 @@ impl LedgeView {
             return Ok(());
         }
         let (ox, oy) = (self.mon.left as f32, self.mon.top as f32);
+        let bottom = (self.mon.bottom - self.mon.top) as f32 + 40.0 * self.s;
+        let list = &self.model.list;
         let sp = self.spill.get_or_insert_with(|| Spill::new(&self.root));
         for d in shed.iter().filter(|d| d.frac > 0.0 && d.h > 0.5) {
-            sp.burst(gfx, d.x0 - ox, d.x1 - ox, d.y - oy, d.h, d.frac, d.dx, self.s, &mut self.rng)?;
+            // Taneler bulundukları yerden aşağı, altlarındaki ilk yüzeye düşer.
+            let floor = |x: f32| landing(list, x + ox, d.y).map_or(bottom, |(_, top)| top - oy);
+            sp.burst(gfx, d.x0 - ox, d.x1 - ox, d.y - oy, d.h, d.frac, d.dx, self.s, &mut self.rng, &floor)?;
         }
         Ok(())
     }
 
-    /// Görünmez olan pencerenin karı aşağı akar: dock görünürse onun üstüne,
-    /// değilse ekranın altındaki birikintiye; oradaki kar artar.
-    fn pour(&mut self, gfx: &Gfx, now: Instant, lost: &[super::ledge::Lost]) -> Result<()> {
-        let target = [-1, DRIFT_KEY].into_iter().find_map(|k| self.model.list.iter().find(|l| l.edge.key == k).map(|l| (k, l.edge.x0 as f32, l.edge.x1 as f32, l.edge.y as f32)));
-        let Some((key, tx0, tx1, ty)) = target else { return Ok(()) };
-        let (ox, oy) = (self.mon.left as f32, self.mon.top as f32);
-        for d in lost {
+    /// Taşınan pencereden dökülen kar, altındaki yüzeye varınca orada birikir.
+    fn catch_shed(&mut self, now: Instant, shed: &[Shed]) {
+        let s = self.s;
+        for d in shed.iter().filter(|d| d.frac > 0.0 && d.h > 0.5) {
             let cx = (d.x0 + d.x1) * 0.5;
-            let spread = (d.x1 - d.x0) * 0.3;
-            let top = ty - self.model.list.iter().find(|l| l.edge.key == key).map_or(0.0, |l| l.height_at(cx.clamp(tx0, tx1)));
-            if !self.snowfall.is_none() {
-                let sp = self.spill.get_or_insert_with(|| Spill::new(&self.root));
-                sp.pour(gfx, d.x0 - ox, d.x1 - ox, d.y - oy, tx0 - ox, tx1 - ox, top - oy, d.vol / self.s, self.s, &mut self.rng)?;
+            let Some((key, top)) = landing(&self.model.list, cx, d.y) else { continue };
+            // Kar profili tepeden uçlara incelir: hacim ≈ tepe × genişlik × 0.6.
+            let vol = d.h * (d.x1 - d.x0) * 0.6 * d.frac * 0.7;
+            if vol < 4.0 * s * s {
+                continue;
             }
-            // Taneler ~1 sn'de varır; kar o zaman birikir.
-            let wait = if self.snowfall.is_none() { Duration::ZERO } else { Duration::from_millis(700) };
-            self.pours.push((now + wait, key, cx, spread, d.vol * 0.85));
+            let wait = if self.snowfall.is_none() { Duration::ZERO } else { Duration::from_millis((super::snowfall::fall_ms(top - d.y, s) + 150.0) as u64) };
+            if self.pours.len() < 32 {
+                self.pours.push((now + wait, key, cx, (d.x1 - d.x0) * 0.3, vol));
+            }
         }
-        self.pours.truncate(16);
+    }
+
+    /// Görünmez olan pencerenin karı dümdüz aşağı düşer: her parçası kendi
+    /// altındaki ilk yüzeye (pencere, dock ya da ekranın altındaki birikinti);
+    /// oradaki kar, taneler varınca artar.
+    fn pour(&mut self, gfx: &Gfx, now: Instant, lost: &[super::ledge::Lost]) -> Result<()> {
+        let (ox, oy) = (self.mon.left as f32, self.mon.top as f32);
+        let bottom = (self.mon.bottom - self.mon.top) as f32 + 40.0 * self.s;
+        let s = self.s;
+        for d in lost {
+            let w = d.x1 - d.x0;
+            if w < 1.0 {
+                continue;
+            }
+            // Aralık dilimlere bölünür; aynı yüzeye düşen komşu dilimler birleşir.
+            let n = ((w / (60.0 * s)).ceil() as usize).clamp(1, 16);
+            let step = w / n as f32;
+            let key_at = |i: usize| landing(&self.model.list, d.x0 + step * (i as f32 + 0.5), d.y).map(|(k, _)| k);
+            let mut groups: Vec<(f32, f32, Option<isize>)> = Vec::new();
+            for i in 0..n {
+                let k = key_at(i);
+                match groups.last_mut() {
+                    Some(g) if g.2 == k => g.1 = d.x0 + step * (i + 1) as f32,
+                    _ => groups.push((d.x0 + step * i as f32, d.x0 + step * (i + 1) as f32, k)),
+                }
+            }
+            for (a, b, key) in groups {
+                let vol = d.vol * (b - a) / w;
+                let cx = (a + b) * 0.5;
+                if self.snowfall.is_some() {
+                    let list = &self.model.list;
+                    let floor = |x: f32| landing(list, x + ox, d.y).map_or(bottom, |(_, top)| top - oy);
+                    let sp = self.spill.get_or_insert_with(|| Spill::new(&self.root));
+                    sp.pour(gfx, a - ox, b - ox, d.y - oy, vol / s, s, &mut self.rng, &floor)?;
+                }
+                // Alt yüzey yoksa kar ekranın dışına düşer, birikmez.
+                let Some(key) = key else { continue };
+                // Kar, taneler yüzeye varınca birikir (düşüş yüksekliğine göre).
+                let wait = if self.snowfall.is_none() {
+                    Duration::ZERO
+                } else {
+                    let top = landing(&self.model.list, cx, d.y).map_or(d.y, |(_, t)| t);
+                    Duration::from_millis((super::snowfall::fall_ms(top - d.y, s) + 200.0) as u64)
+                };
+                self.pours.push((now + wait, key, cx, (b - a) * 0.3, vol * 0.85));
+            }
+        }
+        self.pours.truncate(32);
         Ok(())
     }
 
@@ -783,6 +854,26 @@ impl Drop for LedgeView {
     }
 }
 
+/// Kenarın kendisinin örtülü sayıldığı ince şerit (kenarın hemen altı).
+fn edge_band(s: f32) -> i32 {
+    (2.0 * s).ceil() as i32
+}
+
+/// Windows 11 mi (bir kez okunur).
+fn win11() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(carlui_core::os::is_win11)
+}
+
+/// `(x, y)` noktasından düşen kar nereye iner: altındaki, o x'te görünen en
+/// yakın yüzey ve karının üstünün ekran y'si.
+fn landing(list: &[Ledge], x: f32, y: f32) -> Option<(isize, f32)> {
+    list.iter()
+        .filter(|l| l.edge.y as f32 > y + 1.0 && l.edge.spans.iter().any(|&(a, b)| x >= a as f32 && x <= b as f32))
+        .min_by_key(|l| l.edge.y)
+        .map(|l| (l.edge.key, l.edge.y as f32 - l.height_at(x)))
+}
+
 /// Gölgesiz görünen pencere çerçevesi (DWM), yoksa pencere dikdörtgeni.
 unsafe fn frame_rect(h: HWND) -> Option<RECT> {
     let mut r = RECT::default();
@@ -798,12 +889,72 @@ unsafe fn island_rect(h: HWND) -> Option<RECT> {
     GetWindowRect(h, &mut w).ok()?;
     let mut b = RECT::default();
     let kind: GDI_REGION_TYPE = GetWindowRgnBox(h, &mut b);
-    // 2 = SIMPLEREGION, 3 = COMPLEXREGION.
-    if (kind.0 == 2 || kind.0 == 3) && b.right > b.left {
-        Some(RECT { left: w.left + b.left, top: w.top + b.top, right: w.left + b.right, bottom: w.top + b.bottom })
-    } else {
-        Some(w)
+    // 1 = NULLREGION: ada gizli (bölgesi boş), hiçbir şeyi örtmez; altındaki
+    // pencerenin karı silinmesin. 2 = SIMPLEREGION, 3 = COMPLEXREGION.
+    // 0 (bölge yok) ise pencerenin tamamı görünür sayılır.
+    match kind.0 {
+        1 => None,
+        2 | 3 if b.right > b.left && b.bottom > b.top => {
+            Some(RECT { left: w.left + b.left, top: w.top + b.top, right: w.left + b.right, bottom: w.top + b.bottom })
+        }
+        2 | 3 => None,
+        _ => Some(w),
     }
+}
+
+/// Yüzeyin yuvarlak köşeleri: üst kenarın uçlarında yayın ne kadar aşağı indiği.
+#[derive(Clone, Copy)]
+struct Corner {
+    x0: f32,
+    x1: f32,
+    r: f32,
+}
+
+impl Corner {
+    fn new(x0: f32, x1: f32, r: f32) -> Self {
+        Self { x0, x1, r: r.clamp(0.0, (x1 - x0).max(0.0) * 0.5) }
+    }
+
+    /// `x`'te yayın üst kenardan aşağı inişi (düz kısımda 0).
+    fn drop(&self, x: f32) -> f32 {
+        let d = (x - self.x0).min(self.x1 - x).max(0.0);
+        if d >= self.r {
+            return 0.0;
+        }
+        let u = self.r - d;
+        self.r - (self.r * self.r - u * u).max(0.0).sqrt()
+    }
+
+    /// Yayın `depth` kadar indiği noktanın uca uzaklığı.
+    fn inset(&self, depth: f32) -> f32 {
+        if depth >= self.r {
+            return 0.0;
+        }
+        let v = self.r - depth;
+        self.r - (self.r * self.r - v * v).max(0.0).sqrt()
+    }
+
+    /// Aralığı uçlardan `inset` kadar kırpar; boş kalırsa `None`.
+    fn clip(&self, a: f32, b: f32, inset: f32) -> Option<(f32, f32)> {
+        let (a, b) = (a.max(self.x0 + inset), b.min(self.x1 - inset));
+        (b - a > 0.5).then_some((a, b))
+    }
+}
+
+/// Öndeki pencerelerin karın üstüne bindiği kısmı siler: kar onların arkasında
+/// kalır (kenar görünür kaldıkça kar bütünüyle kaybolmaz).
+unsafe fn erase(dc: &ID2D1DeviceContext, l: &Ledge, ha: i32) -> Result<()> {
+    if l.edge.hide.is_empty() {
+        return Ok(());
+    }
+    let (ox, oy) = (l.edge.x0, l.edge.y - ha);
+    let clear = dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
+    dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+    for &(a, t, b, bt) in &l.edge.hide {
+        dc.FillRectangle(&D2D_RECT_F { left: (a - ox) as f32, top: (t - oy) as f32, right: (b - ox) as f32, bottom: (bt - oy) as f32 }, &clear);
+    }
+    dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    Ok(())
 }
 
 /// Bir yüzeyin karını ve ıslaklığını çizer. Kenar `ha` yüksekliğindedir.
@@ -811,6 +962,11 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
     let x0 = l.edge.x0 as f32;
     let max = max_height(1.0, s);
     let seed = l.edge.key as u32;
+    // Köşe yayı: yuvarlak köşede kar tabanı yaya oturur, yay yüzeyin altına
+    // fazla indiği uçta kar hiç çizilmez (saydam köşenin üstünde asılı kalmasın).
+    let arc = Corner::new(l.edge.x0 as f32, l.edge.x1 as f32, l.edge.radius as f32);
+    let deep = arc.inset((hb - 2.0 * s).clamp(0.0, 5.0 * s));
+    let flat = arc.inset(0.5 * s);
     // Islaklık: kenarda ince parlak çizgi, altında sönen ıslak şerit, birkaç boncuk.
     if sheen > 0.0 {
         let line = dc.CreateSolidColorBrush(&col((235, 245, 255), 0.45 * sheen), None)?;
@@ -818,7 +974,8 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
         let bead = dc.CreateSolidColorBrush(&col((225, 238, 255), 0.55 * sheen), None)?;
         let spark = dc.CreateSolidColorBrush(&col((255, 255, 255), 0.8 * sheen), None)?;
         for &(a, b) in &l.edge.spans {
-            let (a, b) = (a as f32 - x0, b as f32 - x0);
+            let Some((a, b)) = arc.clip(a as f32, b as f32, flat) else { continue };
+            let (a, b) = (a - x0, b - x0);
             dc.FillRectangle(&D2D_RECT_F { left: a, top: ha - 0.5 * s, right: b, bottom: ha + 0.8 * s }, &line);
             dc.FillRectangle(&D2D_RECT_F { left: a, top: ha + 0.8 * s, right: b, bottom: ha + hb }, &wet);
             let step = 26.0 * s;
@@ -848,13 +1005,15 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
     let shade = linear(dc, ha, ha + 3.0 * s, col((20, 30, 50), 0.2), col((20, 30, 50), 0.0))?;
     let glitter = dc.CreateSolidColorBrush(&col((255, 255, 255), 1.0), None)?;
     for &(a, b) in &l.edge.spans {
-        let (sa, sb) = (a as f32, b as f32);
+        let Some((sa, sb)) = arc.clip(a as f32, b as f32, deep) else { continue };
+        // Kar tabanı: düz kenarda `ha`, köşede yay boyunca aşağı.
+        let base = |x: f32| ha + 0.5 * s + arc.drop(x);
         // Aralıkta ortalama kalınlık: altındaki gölge onunla koyulaşır.
         let mut sum = 0.0;
         let mut n = 0.0;
         let g = f.CreatePathGeometry()?;
         let sink = g.Open()?;
-        sink.BeginFigure(pt(sa - x0, ha + 0.5 * s), D2D1_FIGURE_BEGIN_FILLED);
+        sink.BeginFigure(pt(sa - x0, base(sa)), D2D1_FIGURE_BEGIN_FILLED);
         let mut x = sa;
         loop {
             let h = l.height_at(x);
@@ -862,13 +1021,21 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
             n += 1.0;
             // Tepede küçük topaklar: kar düz değil, pütürlü.
             let bump = if h > 0.3 * s { ((hash(seed ^ 0x9e37, (x / (2.0 * s)) as u32) % 100) as f32 / 100.0 - 0.4) * 1.3 * s * (h / (3.0 * s)).min(1.0) } else { 0.0 };
-            sink.AddLine(pt(x - x0, ha + 0.5 * s - (h + bump).max(0.0)));
+            sink.AddLine(pt(x - x0, base(x) - (h + bump).max(0.0)));
             if x >= sb {
                 break;
             }
             x = (x + l.col_w * 0.5).min(sb);
         }
-        sink.AddLine(pt(sb - x0, ha + 0.5 * s));
+        // Alt kenar yay boyunca geri döner (düz kısımda tek çizgi yeter).
+        sink.AddLine(pt(sb - x0, base(sb)));
+        let mut x = sb;
+        while x > sa {
+            x = (x - l.col_w * 0.5).max(sa);
+            if arc.drop(x) > 0.0 || x <= sa {
+                sink.AddLine(pt(x - x0, base(x)));
+            }
+        }
         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         sink.Close()?;
         let avg = sum / n;
@@ -876,7 +1043,9 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
             continue;
         }
         shade.SetOpacity((avg / (3.0 * s)).min(1.0));
-        dc.FillRectangle(&D2D_RECT_F { left: sa - x0, top: ha + 0.5 * s, right: sb - x0, bottom: ha + 3.5 * s }, &shade);
+        if let Some((fa, fb)) = arc.clip(sa, sb, flat) {
+            dc.FillRectangle(&D2D_RECT_F { left: fa - x0, top: ha + 0.5 * s, right: fb - x0, bottom: ha + 3.5 * s }, &shade);
+        }
         dc.FillGeometry(&g, &fill, None);
         // Tanecikler ve seyrek ışıltılar.
         for i in 0..l.h.len() {
@@ -886,16 +1055,16 @@ unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sh
                 for k in 0..3u32 {
                     let r = hash(seed.wrapping_add(k * 7919), i as u32);
                     let gx = cx - x0 + ((r % 100) as f32 / 100.0 - 0.5) * l.col_w;
-                    let gy = ha + 0.5 * s - hi * ((r >> 8) % 100) as f32 / 100.0;
+                    let gy = base(cx) - hi * ((r >> 8) % 100) as f32 / 100.0;
                     let gr = (0.35 + ((r >> 16) % 46) as f32 / 100.0) * s;
                     let b = if (r >> 24).is_multiple_of(3) { &grain_dark } else { &grain_lite };
-                    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(gx, gy.max(ha + 0.5 * s - hi + gr)), radiusX: gr, radiusY: gr }, b);
+                    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(gx, gy.max(base(cx) - hi + gr)), radiusX: gr, radiusY: gr }, b);
                 }
             }
             if cx < sa + 2.0 * s || cx > sb - 2.0 * s || hi < 2.0 * s || !hash(seed, i as u32).is_multiple_of(9) {
                 continue;
             }
-            let y = ha + 0.5 * s - l.h[i] + 1.2 * s;
+            let y = base(cx) - l.h[i] + 1.2 * s;
             dc.FillEllipse(&D2D1_ELLIPSE { point: pt(cx - x0, y), radiusX: 0.7 * s, radiusY: 0.7 * s }, &glitter);
         }
     }

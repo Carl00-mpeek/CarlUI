@@ -78,6 +78,10 @@ const DISPLAY_SETTLE_MS: u32 = 600;
 /// gizleme ertelenir; bu zamanlayıcı iş bitince yeniden bakar.
 const TIMER_FS_HIDE: usize = 36;
 const FS_HIDE_RECHECK_MS: u32 = 400;
+/// Tam ekrandan çıkınca dock hemen dönmez: oyundan alt-tab/çözünürlük değişimi
+/// sırasında art arda gelen olaylar yatışsın, sonra tek seferde uyanılır.
+const TIMER_FS_RESUME: usize = 37;
+const FS_RESUME_MS: u32 = 5000;
 
 struct App {
     gfx: Gfx,
@@ -326,6 +330,7 @@ impl App {
     /// Windows'unki geri açılır. Değişiklik yoksa hiçbir şey yapmaz.
     fn sync_native(&mut self) {
         let on = !self.dock.slid_away && !self.dock.suppressed();
+        fly::system_anim(on);
         let wins = &self.tracker.windows;
         let same = if on {
             wins.len() == self.native_off.len() && wins.iter().zip(&self.native_off).all(|(w, &r)| w.hwnd.0 as isize == r)
@@ -359,6 +364,37 @@ impl App {
         }
         self.popup.hide();
         self.dock.set_suppressed(true);
+    }
+
+    /// Tam ekrandan çıkıştan 5 sn sonra: dock'u geri getir, kancaları aç,
+    /// ekran değiştiyse yeniden kur, canlı sahneyi sürdür.
+    fn wake_from_fullscreen(&mut self) {
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_FS_RESUME);
+            let _ = KillTimer(self.hwnd, TIMER_FS_HIDE);
+        }
+        if !self.fullscreen {
+            return;
+        }
+        info!("tam ekran bitti: dock uyanıyor");
+        self.fullscreen = false;
+        input::set_fullscreen(false);
+        self.watch_locations();
+        // Tam ekranda kaçan pencere değişiklikleri alınsın (örtüşme denetimi de buna bakar).
+        self.refresh_windows();
+        if self.dock.behavior() == DockBehavior::Intellihide && !self.dock.mouse_inside && self.dock.overlapped(&self.tracker) {
+            // Tam ekrandan büyütülmüş pencereye dönüş: dock bir an belirip kaybolmasın.
+            self.dock.park();
+        }
+        self.dock.set_suppressed(false);
+        // Oyun pencere sırasını değiştirmiş olabilir: dock yeniden en üste.
+        self.dock.reassert();
+        if self.display_dirty {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_DISPLAY, DISPLAY_SETTLE_MS, None);
+            }
+        }
+        self.intellihide_check();
     }
 
     /// Elde kar topu var: dock gizlenmesin.
@@ -677,6 +713,10 @@ fn main() -> Result<()> {
         // Ek ekran dock'u hep yazılımsal çizer: her kopya ekran kartı sürücüsü için
         // ~45 MB ayırmasın.
         let extra = child.is_some();
+        // Windows'un küçülme animasyonunu yalnızca ana dock aç/kapatır.
+        if !extra && !sandboxed {
+            fly::manage_system_anim();
+        }
         carlui_ui::gfx::set_software(cfg.general.low_memory || extra);
         let gfx = Gfx::new()?;
         let target = gfx.comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)?;

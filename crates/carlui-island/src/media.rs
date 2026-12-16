@@ -188,6 +188,16 @@ pub fn set_spotify_volume(pct: u8) {
 static PENDING: Mutex<Option<(Extras, Instant)>> = Mutex::new(None);
 const HOLD: Duration = Duration::from_millis(3500);
 
+/// Masaüstü Spotify'ın karıştır düğmesi en son ne zaman bulunamadı. Bulunamazsa
+/// Web API kullanılır; o akıllı karıştırmayı açamaz, bu yüzden bir süre
+/// düğme yalnızca aç/kapa olur (kart, olmayan bir "akıllı" durumu göstermesin).
+static NO_BUTTON: Mutex<Option<Instant>> = Mutex::new(None);
+const NO_BUTTON_FOR: Duration = Duration::from_secs(60);
+
+fn shuffle_button_missing() -> bool {
+    NO_BUTTON.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|at| at.elapsed() < NO_BUTTON_FOR)
+}
+
 /// Kartta gösterilen iyimser durumu tutar.
 pub fn hold(x: Extras) {
     *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, Instant::now()));
@@ -408,6 +418,14 @@ struct Pin {
 
 static PIN: Mutex<Option<Pin>> = Mutex::new(None);
 static CYCLE: AtomicI32 = AtomicI32::new(0);
+/// Etkin kaynak sayısı (üst 16 bit) ve gösterilenin sırası (alt 16 bit).
+static SOURCES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// (kaynak sayısı, gösterilenin sırası): kartın altındaki noktalar için.
+pub fn sources() -> (usize, usize) {
+    let v = SOURCES.load(Ordering::Relaxed);
+    ((v >> 16) as usize, (v & 0xFFFF) as usize)
+}
 
 /// Karttaki kaynağı bir sonrakine (1) ya da öncekine (-1) geçirir.
 pub fn cycle(dir: i32) {
@@ -664,8 +682,13 @@ pub fn start(notify: isize, msg: u32, shared: Arc<Mutex<Option<Snap>>>) {
                     }
                     None => (None, None),
                 };
+                let idx = key.as_deref().and_then(|k| cands.iter().position(|c| c.key == k)).unwrap_or(0);
+                // Kaynak sayısı ya da sırası değişince de kart yenilenir (noktalar,
+                // kaydırınca aynı şarkıyı çalan diğer kaynağa geçiş).
+                let src = ((cands.len().min(0xFFFF) as u32) << 16) | idx.min(0xFFFF) as u32;
+                let src_moved = SOURCES.swap(src, Ordering::Relaxed) != src;
                 last_key = key;
-                let dirty = DIRTY.swap(false, Ordering::SeqCst);
+                let dirty = DIRTY.swap(false, Ordering::SeqCst) || src_moved;
                 let changed = match (&snap, &last) {
                     (Some(a), Some(b)) => dirty || a.differs(b),
                     (None, None) => false,
@@ -727,7 +750,7 @@ pub fn toggle_extra(m: &mut Snap, shuffle: bool) -> bool {
         if !x.can_shuffle {
             return false;
         }
-        if is_spotify(&m.app) || m.app == SOLOIST_APP {
+        if (is_spotify(&m.app) || m.app == SOLOIST_APP) && !shuffle_button_missing() {
             // Spotify'ın kendi sırası: kapalı → karıştır → akıllı karıştır → kapalı.
             // Soloist çalarken de masaüstü Spotify açıksa aynı çalmayı uzaktan
             // yönetir; onun düğmesine basılır (Web API akıllı karıştırmayı
@@ -772,6 +795,14 @@ pub fn command(m: &Snap, cmd: Cmd) {
                 settle();
             } else {
                 info!("Spotify karıştır düğmesi yok; Web API ile karıştırma {}", if fallback { "açılıyor" } else { "kapatılıyor" });
+                *NO_BUTTON.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                // Kart "akıllı karıştır" göstermiş olabilir; Web API yalnızca
+                // aç/kapa yapar: gösterilen durum gerçekte olacakla düzeltilir.
+                if let Some(x) = m.extras {
+                    hold(Extras { shuffle: fallback, smart: false, ..x });
+                    DIRTY.store(true, Ordering::SeqCst);
+                    wake();
+                }
                 command(&m, Cmd::Shuffle(fallback));
             }
         });

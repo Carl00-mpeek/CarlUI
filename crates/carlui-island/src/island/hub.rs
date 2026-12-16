@@ -161,6 +161,7 @@ impl Island {
         let w = (W * s).round();
         let mut y = 0.0;
         self.hub_stats = None;
+        self.hub_media = None;
         // Medya paneli kendi görünümüyle kurulur, sonra aşağı kaydırılır.
         let mut media_hits = Vec::new();
         let media = if hv.media && m.media.is_some() {
@@ -183,6 +184,7 @@ impl Island {
                 r.bottom += dy as i32;
                 self.hits.push((hit, r));
             }
+            self.hub_media = Some((dy as i32, (dy + mh) as i32));
             y = dy + mh;
         }
         for d in &hv.downloads {

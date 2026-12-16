@@ -6,7 +6,7 @@
 use super::*;
 use crate::lyrics::Lyrics;
 use std::sync::Arc;
-use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 /// Sözleri şarkıyla eşleyen yoklama (ms aralıkla).
 pub const TIMER_LYRICS: usize = 53;
@@ -45,7 +45,8 @@ impl Island {
         area.Children()?.InsertAtTop(&strip)?;
         kids.InsertAtTop(&area)?;
         self.lyric = Some(LyricBox { strip, lyr, shown: HashMap::new(), cur: None, lh, w, rows: ROWS, pt: 13.5 });
-        self.lyric_step(gfx, pos, false);
+        // Yeni kurulan alan da çizilemezse boş kalır; yoklama kendini durdurur.
+        let _ = self.lyric_step(gfx, pos, false);
         unsafe {
             SetTimer(self.hwnd, TIMER_LYRICS, TICK_MS, None);
         }
@@ -63,32 +64,46 @@ impl Island {
         area.Children()?.InsertAtTop(&strip)?;
         kids.InsertAtTop(&area)?;
         self.lyric = Some(LyricBox { strip, lyr, shown: HashMap::new(), cur: None, lh: h.round(), w, rows: 1.0, pt: LINE_PT });
-        self.lyric_step(gfx, pos, false);
+        let _ = self.lyric_step(gfx, pos, false);
         unsafe {
             SetTimer(self.hwnd, TIMER_LYRICS, TICK_MS, None);
         }
         Ok(())
     }
 
-    /// Zamanlayıcıdan: söylenen satırı izler. Söz alanı yoksa `false`.
-    pub fn lyric_tick(&mut self, gfx: &Gfx, pos: f64) -> bool {
+    /// Zamanlayıcıdan: söylenen satırı izler. Söz alanı yoksa `Ok(false)`;
+    /// alan bozulduysa (kapanmış görsel) `Err`: alan atılmıştır, panel yeniden
+    /// kurulmalı.
+    pub fn lyric_tick(&mut self, gfx: &Gfx, pos: f64) -> Result<bool> {
         if self.lyric.is_none() {
-            return false;
+            return Ok(false);
         }
-        self.lyric_step(gfx, pos, true);
-        true
+        self.lyric_step(gfx, pos, true)?;
+        Ok(true)
     }
 
-    fn lyric_step(&mut self, gfx: &Gfx, pos: f64, animate: bool) {
-        let Some(mut b) = self.lyric.take() else { return };
+    /// Söz alanını bırakır ve yoklamayı durdurur (ada gizlenirken / oyunda).
+    pub fn lyric_stop(&mut self) {
+        self.lyric = None;
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_LYRICS);
+        }
+    }
+
+    fn lyric_step(&mut self, gfx: &Gfx, pos: f64, animate: bool) -> Result<()> {
+        let Some(mut b) = self.lyric.take() else { return Ok(()) };
         let idx = b.lyr.index_at(pos + LEAD);
         if b.cur != Some(idx) {
+            // Bozulan alan tutulmaz: eskiden her satır değişiminde aynı hata
+            // yinelenir, sözler bir sonraki yeniden kuruluşa dek görünmezdi.
             if let Err(e) = self.lyric_move(gfx, &mut b, idx, animate && self.motion.speed > 0.0) {
-                carlui_core::warn!("şarkı sözü çizilemedi: {e}");
+                carlui_core::warn!("şarkı sözü çizilemedi, alan yeniden kurulacak: {e}");
+                return Err(e);
             }
             b.cur = Some(idx);
         }
         self.lyric = Some(b);
+        Ok(())
     }
 
     fn lyric_move(&self, gfx: &Gfx, b: &mut LyricBox, idx: Option<usize>, animate: bool) -> Result<()> {

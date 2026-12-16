@@ -45,6 +45,11 @@ pub struct Edge {
     /// taşan pencere taşınırken kırpılmış boyu değişse de aynı yüzey sayılır.
     pub left: i32,
     pub full: i32,
+    /// Köşe yarıçapı (yuvarlak köşeli yüzeyde kar köşe yayına oturur; 0 = köşeli).
+    pub radius: i32,
+    /// Karın alanına binen öndeki pencereler (ekran dikdörtgeni): kar onların
+    /// arkasında kalır, kenarın kendisi görünürken silinmez.
+    pub hide: Vec<R4>,
 }
 
 /// Pencere taşınırken bu kadar piksellik yol karın tamamını dökerdi (ölçek 1);
@@ -110,6 +115,12 @@ pub fn visible(x0: i32, x1: i32, top: i32, bottom: i32, above: &[R4]) -> Vec<(i3
     }
     spans.retain(|&(a, b)| b - a >= MIN_SPAN);
     spans
+}
+
+/// `[x0, x1) × [top, bottom)` alanına binen öndeki dikdörtgenler (kar onların
+/// arkasında kalır, çizimde o kısım silinir).
+pub fn overlapping(above: &[R4], x0: i32, x1: i32, top: i32, bottom: i32) -> Vec<R4> {
+    above.iter().copied().filter(|&(l, t, r, b)| l < x1 && r > x0 && t < bottom && b > top).collect()
 }
 
 /// Bir yüzeyin birikintisi.
@@ -256,7 +267,7 @@ impl Ledges {
             let found = old.iter().position(|l| l.edge.key == e.key);
             let ledge = match found.map(|i| old.swap_remove(i)) {
                 Some(mut l) if same_place(&l.edge, &e) => {
-                    if l.edge.spans != e.spans || l.edge.room != e.room {
+                    if l.edge.spans != e.spans || l.edge.room != e.room || l.edge.hide != e.hide || l.edge.radius != e.radius {
                         l.dirty = true;
                     }
                     l.edge = e;
@@ -487,7 +498,7 @@ mod tests {
     use super::*;
 
     fn edge(key: isize, x0: i32, x1: i32, y: i32) -> Edge {
-        Edge { key, x0, x1, y, room: 40, taper: 8, spans: vec![(x0, x1)], depth: 1.0, rough: ROUGH, mound: 0.0, left: x0, full: x1 - x0 }
+        Edge { key, x0, x1, y, room: 40, taper: 8, spans: vec![(x0, x1)], depth: 1.0, rough: ROUGH, mound: 0.0, left: x0, full: x1 - x0, radius: 0, hide: Vec::new() }
     }
 
     #[test]

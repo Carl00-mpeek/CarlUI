@@ -3,6 +3,7 @@
 //! sonra karelerde hiç işlemci harcamaz.
 
 use super::rng::Rng;
+use std::time::Instant;
 use carlui_ui::{
     gfx::Gfx,
     glass::{v2, v3},
@@ -288,14 +289,30 @@ unsafe fn draw_plow(dc: &ID2D1DeviceContext, s: f32) -> Result<()> {
 }
 
 /// Alt kenardan geçen küreme aracı.
+///
+/// Araç kompozisyon animasyonuyla değil, her karede `SetOffset` ile
+/// yerleşir: temizlenen kar da aynı karede aynı x'ten hesaplanır ve ikisi aynı
+/// commit'te ekrana çıkar. Eskiden araç DWM'nin saatiyle, temizlik ise
+/// toplanan (0,25 sn'de kesilen) `dt` ile ilerlerdi; kare döngüsü takılınca ya
+/// da animasyon bir commit geç başlayınca kar aracın önünden kaybolur ya da
+/// araç karın içinden geçerdi (Win11'de daha sık).
 pub struct Plow {
     parent: ContainerVisual,
     vis: SpriteVisual,
     x_from: f32,
     x_to: f32,
+    y: f32,
     run: f32,
-    elapsed: f32,
+    /// İlk karenin anı (araç ilk çizildiği karede tam başlangıçtadır).
+    start: Option<Instant>,
+    /// Önceki karede temizlenen aralığın sağ ucu (atlanan karede boşluk kalmasın).
+    rear: f32,
     s: f32,
+}
+
+/// Küreme aracının `t` saniyedeki x'i (tek saat: araç ve temizlik aynı değerden).
+fn plow_x(x_from: f32, x_to: f32, run: f32, t: f32) -> f32 {
+    x_from + (x_to - x_from) * (t / run).clamp(0.0, 1.0)
 }
 
 impl Plow {
@@ -310,27 +327,33 @@ impl Plow {
         let (x_from, x_to) = (w + 8.0 * s, -pw - 8.0 * s);
         let y = h - ph;
         let run = (x_from - x_to) / (PLOW_SPEED * s);
-        let lin = gfx.comp.CreateLinearEasingFunction()?;
-        let a = gfx.comp.CreateVector3KeyFrameAnimation()?;
-        a.InsertKeyFrameWithEasingFunction(0.0, Vector3 { X: x_from, Y: y, Z: 0.0 }, &lin)?;
-        a.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: x_to, Y: y, Z: 0.0 }, &lin)?;
-        a.SetDuration(ts(run * 1000.0))?;
         vis.SetOffset(v3(x_from, y))?;
-        vis.StartAnimation(h!("Offset"), &a)?;
         parent.Children()?.InsertAtTop(&vis)?;
-        Ok(Self { parent: parent.clone(), vis, x_from, x_to, run, elapsed: 0.0, s })
+        Ok(Self { parent: parent.clone(), vis, x_from, x_to, y, run, start: None, rear: f32::MIN, s })
     }
 
-    /// Zamanı ilerletir; bıçağın arkasında temizlenmesi gereken katman-x
-    /// aralığını verir. Bitti ise `None`.
-    pub fn advance(&mut self, dt: f32) -> Option<(f32, f32)> {
-        self.elapsed += dt.max(0.0);
-        if self.elapsed >= self.run {
-            return None;
+    /// Aracı `now` anındaki yerine koyar; bıçağın arkasında temizlenmesi
+    /// gereken katman-x aralığını verir. Bitti ise `None`.
+    pub fn advance(&mut self, now: Instant) -> Result<Option<(f32, f32)>> {
+        let start = *self.start.get_or_insert(now);
+        let t = now.saturating_duration_since(start).as_secs_f32();
+        if t >= self.run {
+            return Ok(None);
         }
-        let x = self.x_from + (self.x_to - self.x_from) * (self.elapsed / self.run);
+        let x = plow_x(self.x_from, self.x_to, self.run, t);
+        self.vis.SetOffset(v3(x, self.y))?;
         let blade = x + PLOW_BLADE * self.s;
-        Some((blade, blade + (PLOW_W - PLOW_BLADE + 30.0) * self.s))
+        let rear = blade + (PLOW_W - PLOW_BLADE + 30.0) * self.s;
+        let to = rear.max(self.rear);
+        self.rear = rear;
+        Ok(Some((blade, to)))
+    }
+
+    /// Aracı en üste alır: sonradan kurulan kar katmanları onu örtmesin.
+    pub fn raise(&self) -> Result<()> {
+        let kids = self.parent.Children()?;
+        kids.Remove(&self.vis)?;
+        kids.InsertAtTop(&self.vis)
     }
 }
 
@@ -350,9 +373,21 @@ pub struct Spill {
 }
 
 /// Parçacığın en uzun ömrü (ms).
-const SPILL_MS: f32 = 1100.0;
+const SPILL_MS: f32 = 1700.0;
 /// Dökülmenin (aşağı akış) en uzun ömrü (ms).
-const POUR_MS: f32 = 1500.0;
+const POUR_MS: f32 = 1700.0;
+/// Yerçekimi (ölçek 1'de px/s²): tane hızlanarak düşer.
+const GRAVITY: f32 = 2400.0;
+
+/// `dist` piksel düşüşün süresi (ms): durgun başlayan, yerçekimiyle hızlanan tane.
+pub fn fall_ms(dist: f32, s: f32) -> f32 {
+    ((2.0 * dist.max(0.0) / (GRAVITY * s.max(0.5))).sqrt() * 1000.0).clamp(180.0, POUR_MS - 300.0)
+}
+
+/// Serbest düşüş eğrisi (y = t², ease-in quad yaklaşımı).
+fn gravity_ease(comp: &Compositor) -> Result<CubicBezierEasingFunction> {
+    comp.CreateCubicBezierEasingFunction(windows::Foundation::Numerics::Vector2 { X: 0.11, Y: 0.0 }, windows::Foundation::Numerics::Vector2 { X: 0.5, Y: 0.0 })
+}
 
 impl Spill {
     pub fn new(parent: &ContainerVisual) -> Self {
@@ -361,8 +396,9 @@ impl Spill {
 
     /// `[x0, x1]` aralığında, `y` kenarından (`h`: kar kalınlığı) `frac` oranında
     /// kar döker; `dx`: pencerenin gittiği yön (parçalar geride kalır).
+    /// `floor(x)`: taneler o x'te, altlarındaki yüzeyin karının üstüne iner.
     #[allow(clippy::too_many_arguments)]
-    pub fn burst(&mut self, gfx: &Gfx, x0: f32, x1: f32, y: f32, h: f32, frac: f32, dx: f32, s: f32, rng: &mut Rng) -> Result<()> {
+    pub fn burst(&mut self, gfx: &Gfx, x0: f32, x1: f32, y: f32, h: f32, frac: f32, dx: f32, s: f32, rng: &mut Rng, floor: &dyn Fn(f32) -> f32) -> Result<()> {
         let w = (x1 - x0).max(0.0);
         let n = ((w / (9.0 * s)) * frac.clamp(0.0, 1.0) * 2.2).clamp(3.0, 70.0) as usize;
         if w < 4.0 || h < 0.5 {
@@ -377,45 +413,50 @@ impl Spill {
         }
         let brush = self.brush.clone().unwrap();
         let root = comp.CreateContainerVisual()?;
-        let fall = comp.CreateCubicBezierEasingFunction(windows::Foundation::Numerics::Vector2 { X: 0.45, Y: 0.0 }, windows::Foundation::Numerics::Vector2 { X: 0.9, Y: 0.6 })?;
+        let fall = gravity_ease(comp)?;
         let lin = comp.CreateLinearEasingFunction()?;
         // Pencere hızla giderse parçalar geride kalır (ters yöne savrulur).
         let back = -(dx.clamp(-80.0, 80.0)) * 0.6;
         let kids = root.Children()?;
+        let mut longest = 0.0f32;
         for _ in 0..n {
             let x = rng.range(x0, x1);
             let y0 = y - rng.range(0.0, h.max(1.0));
             let d = rng.range(2.2, 5.5) * s;
-            let ms = rng.range(650.0, SPILL_MS);
-            let drop = rng.range(110.0, 260.0) * s;
             let x_end = x + back * s + rng.range(-14.0, 14.0) * s;
+            // Altındaki yüzeye kadar düşer; hava direnci biraz yavaşlatır.
+            let y_end = floor(x_end) - rng.range(0.0, 3.0 * s);
+            let drop = (y_end - y0).max(6.0 * s);
+            let ms = (fall_ms(drop, s) * rng.range(1.0, 1.25)).min(SPILL_MS);
+            longest = longest.max(ms);
             let v = comp.CreateSpriteVisual()?;
             v.SetBrush(&brush)?;
             v.SetSize(v2(d, d))?;
             v.SetOffset(v3(x - d / 2.0, y0 - d / 2.0))?;
             let mv = comp.CreateVector3KeyFrameAnimation()?;
-            mv.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: x_end - d / 2.0, Y: y0 + drop, Z: 0.0 }, &fall)?;
+            mv.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: x_end - d / 2.0, Y: y0 + drop - d / 2.0, Z: 0.0 }, &fall)?;
             mv.SetDuration(ts(ms))?;
             v.StartAnimation(h!("Offset"), &mv)?;
+            // Düşerken görünür, yüzeye değince karışır.
             let op = comp.CreateScalarKeyFrameAnimation()?;
             op.InsertKeyFrameWithEasingFunction(0.0, 0.95, &lin)?;
-            op.InsertKeyFrameWithEasingFunction(0.6, 0.85, &lin)?;
+            op.InsertKeyFrameWithEasingFunction(0.88, 0.9, &lin)?;
             op.InsertKeyFrameWithEasingFunction(1.0, 0.0, &lin)?;
             op.SetDuration(ts(ms))?;
             v.StartAnimation(h!("Opacity"), &op)?;
             kids.InsertAtTop(&v)?;
         }
         self.parent.Children()?.InsertAtTop(&root)?;
-        self.bursts.push((root, std::time::Instant::now() + std::time::Duration::from_millis(SPILL_MS as u64)));
+        self.bursts.push((root, std::time::Instant::now() + std::time::Duration::from_millis(longest as u64 + 50)));
         Ok(())
     }
 
-    /// Küçültülen/kapanan pencerenin karı aşağıya, hedef yüzeye (`tx0..tx1`,
-    /// üstü `ty`) dökülür: yerçekimiyle hızlanan, hafif savrulan taneler.
+    /// Küçültülen/kapanan pencerenin karı dümdüz aşağı, `floor(x)` ile verilen
+    /// alttaki yüzeyin karının üstüne dökülür: yerçekimiyle hızlanan taneler.
     #[allow(clippy::too_many_arguments)]
-    pub fn pour(&mut self, gfx: &Gfx, x0: f32, x1: f32, y: f32, tx0: f32, tx1: f32, ty: f32, amount: f32, s: f32, rng: &mut Rng) -> Result<()> {
+    pub fn pour(&mut self, gfx: &Gfx, x0: f32, x1: f32, y: f32, amount: f32, s: f32, rng: &mut Rng, floor: &dyn Fn(f32) -> f32) -> Result<()> {
         let w = (x1 - x0).max(0.0);
-        if w < 4.0 || tx1 - tx0 < 4.0 {
+        if w < 4.0 {
             return Ok(());
         }
         let n = (amount.sqrt() * 0.9).clamp(12.0, 90.0) as usize;
@@ -428,21 +469,19 @@ impl Spill {
         }
         let brush = self.brush.clone().unwrap();
         let root = comp.CreateContainerVisual()?;
-        let fall = comp.CreateCubicBezierEasingFunction(windows::Foundation::Numerics::Vector2 { X: 0.5, Y: 0.0 }, windows::Foundation::Numerics::Vector2 { X: 0.95, Y: 0.7 })?;
+        let fall = gravity_ease(comp)?;
         let lin = comp.CreateLinearEasingFunction()?;
         let kids = root.Children()?;
-        // Hedefte, pencerenin altına en yakın bölgeye toplanır.
-        let mid = ((x0 + x1) * 0.5).clamp(tx0, tx1);
-        let half = (w * 0.35).min((tx1 - tx0) * 0.5);
         let mut longest = 0.0f32;
         for _ in 0..n {
             let x = rng.range(x0, x1);
             let y0 = y - rng.range(0.0, 6.0 * s);
             let d = rng.range(2.0, 6.0) * s;
-            let x_end = (mid + rng.range(-half, half) + rng.range(-10.0, 10.0) * s).clamp(tx0, tx1);
-            let y_end = ty - rng.range(0.0, 5.0 * s);
-            let dist = (y_end - y0).abs();
-            let ms = (380.0 + dist * 0.55 + rng.range(0.0, 350.0)).min(POUR_MS);
+            // Dümdüz düşer; yalnızca hafifçe savrulur.
+            let x_end = x + rng.range(-8.0, 8.0) * s;
+            let y_end = floor(x_end) - rng.range(0.0, 4.0 * s);
+            let dist = (y_end - y0).max(6.0 * s);
+            let ms = (fall_ms(dist, s) * rng.range(1.0, 1.2)).min(POUR_MS);
             let delay = rng.range(0.0, 260.0);
             longest = longest.max(ms + delay);
             let v = comp.CreateSpriteVisual()?;
@@ -451,10 +490,7 @@ impl Spill {
             v.SetOffset(v3(x - d / 2.0, y0 - d / 2.0))?;
             v.SetOpacity(0.0)?;
             let mv = comp.CreateVector3KeyFrameAnimation()?;
-            // Önce biraz yana savrulur, sonra hedefe düşer.
-            let sway = rng.range(-18.0, 18.0) * s;
-            mv.InsertKeyFrameWithEasingFunction(0.35, Vector3 { X: x + sway - d / 2.0, Y: y0 + dist * 0.18, Z: 0.0 }, &lin)?;
-            mv.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: x_end - d / 2.0, Y: y_end - d / 2.0, Z: 0.0 }, &fall)?;
+            mv.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: x_end - d / 2.0, Y: y0 + dist - d / 2.0, Z: 0.0 }, &fall)?;
             mv.SetDuration(ts(ms))?;
             mv.SetDelayTime(ts(delay))?;
             mv.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
@@ -514,5 +550,14 @@ mod tests {
         assert!(flake_count(f32::NAN, 1920.0, 1.0) >= 24);
         // 1920 genişlikte, 0.8 şiddette ekran dolusu kar.
         assert!(flake_count(0.8, 1920.0, 1.0) >= 200);
+    }
+
+    #[test]
+    fn kureme_araci_gercek_zamanla_ilerler() {
+        // Araç ve temizlik aynı fonksiyondan: uçlarda sınırlı, ortada doğrusal.
+        assert_eq!(plow_x(1000.0, 0.0, 10.0, 0.0), 1000.0);
+        assert_eq!(plow_x(1000.0, 0.0, 10.0, 5.0), 500.0);
+        assert_eq!(plow_x(1000.0, 0.0, 10.0, 99.0), 0.0);
+        assert_eq!(plow_x(1000.0, 0.0, 10.0, -1.0), 1000.0);
     }
 }

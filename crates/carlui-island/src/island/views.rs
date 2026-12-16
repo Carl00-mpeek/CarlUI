@@ -166,6 +166,31 @@ impl Island {
         true
     }
 
+    /// Aynı anda birden çok medya kaynağı varsa (video, şarkı…) ortası `cx`,
+    /// alt kenarı `bottom` olan küçük nokta sırası; gösterilen kaynak uzun ve parlak.
+    fn source_dots(&self, kids: &VisualCollection, cx: f32, bottom: f32, size: f32) -> Result<()> {
+        let (n, cur) = crate::media::sources();
+        if n < 2 {
+            return Ok(());
+        }
+        let n = n.min(6);
+        let s = self.s;
+        let d = (size * s).round().max(2.0);
+        let wide = d * 2.5;
+        let gap = (4.0 * s).round();
+        let total = wide + d * (n - 1) as f32 + gap * (n - 1) as f32;
+        let mut x = (cx - total / 2.0).round();
+        for i in 0..n {
+            let on = i == cur;
+            let dw = if on { wide } else { d };
+            let (v, _) = self.rrect(dw, d, d / 2.0, &self.solid(Rgba(255, 255, 255, if on { 0xD0 } else { 0x55 }))?)?;
+            Self::place(&v, x, bottom - d)?;
+            kids.InsertAtTop(&v)?;
+            x += dw + gap;
+        }
+        Ok(())
+    }
+
     pub(super) fn build(&mut self, gfx: &Gfx, view: View, m: &Model) -> Result<(ContainerVisual, f32, f32)> {
         let s = self.s;
         let c = self.comp.CreateContainerVisual()?;
@@ -262,6 +287,7 @@ impl Island {
                     kids.InsertAtTop(&b)?;
                 }
                 self.equalizer(&kids, (w - 12.0 * s - eq_w).round(), ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
+                self.source_dots(&kids, w / 2.0, (compact_h - 4.0 * s).round(), 3.0)?;
                 // İndirme: ekolayzırın sağına simge; hap sağa doğru uzar.
                 match &m.dl {
                     Some(d) => {
@@ -438,6 +464,8 @@ impl Island {
                     let ly = by + bh + 2.0 * s;
                     h = ly + self.lyric_area(gfx, &kids, w, ly, l, snap.position())? + 12.0 * s;
                 }
+                // Birden çok kaynak varsa altta küçük noktalar (kaydırınca geçilir).
+                self.source_dots(&kids, w / 2.0, (h - 5.0 * s).round(), 4.0)?;
                 (w, h.round())
             }
             View::Note => {

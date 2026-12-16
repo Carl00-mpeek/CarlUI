@@ -11,8 +11,12 @@ carlui-ui.workspace = true
 carlui-clip = { path = "../carlui-clip" }
 serde.workspace = true
 serde_json.workspace = true
-# Zip okuma/yazma yerleşik; rar, 7z, tar, iso… Windows'un tar.exe'siyle (libarchive).
-zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+# Zip okuma/yazma yerleşik (7-Zip/WinRAR'ın LZMA, BZip2, PPMd, eski
+# Shrink/Implode zip'leri dahil); rar resmî UnRAR koduyla (RAR 7 dahil), 7z
+# saf Rust çözücüyle; tar, iso, cab… Windows'un tar.exe'siyle (libarchive).
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "ppmd", "legacy-zip"] }
+unrar = "0.5.8"
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "ppmd", "deflate", "util"] }
 # Zip'in zaten kullandığı sıkıştırıcı: dosyanın sıkışıp sıkışmayacağını denemek için.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 

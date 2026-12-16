@@ -164,6 +164,12 @@ pub enum Hl {
     Side(PathBuf),
 }
 
+/// Dışarıdan sürüklerken Alt basılı mı. Sürükleme Gezgin'in döngüsünde
+/// sürdüğü için tuş durumu OLE'nin verdiği `keys`ten (MK_ALT) okunur.
+fn alt_drop(keys: u32) -> bool {
+    keys & 0x20 != 0 || alt()
+}
+
 /// Gezgin gibi: Ctrl kopyalar, Shift taşır; tuşsuzken aynı sürücüde taşır,
 /// başka sürücüye kopyalar. Arşive hep kopyalanır.
 fn drop_moves(paths: &[PathBuf], to: &Target, keys: u32) -> bool {
@@ -223,6 +229,8 @@ enum Msg {
     Found { side: usize, gen: u64, items: Vec<Entry>, done: bool },
     Done(Report, After),
     Drives(Vec<Entry>),
+    /// Hızlı Erişim'deki klasörler (dock'la ortak liste).
+    Pins(Vec<PathBuf>),
 }
 
 #[derive(Clone)]
@@ -331,6 +339,9 @@ struct Saved {
     preview: bool,
     #[serde(default)]
     side_w: Option<f32>,
+    /// Eski sabitlemeler dock'un Hızlı Erişim'ine bir kez aktarıldı mı.
+    #[serde(default)]
+    pins_linked: bool,
 }
 
 fn saved_file() -> PathBuf {
@@ -344,8 +355,10 @@ pub struct Ui {
     pub split: bool,
     /// Sağda seçili öğenin önizleme paneli (tek panelde).
     pub preview: bool,
-    /// Hızlı erişime sabitlenen klasörler (sol menü).
+    /// Hızlı erişime sabitlenen klasörler (sol menü). Dock'taki Hızlı Erişim
+    /// yığınıyla aynı liste: `carlui_core::quick_access` klasöründeki kısayollar.
     pub pins: Vec<PathBuf>,
+    pins_linked: bool,
     /// Sol menüdeki sürücüler.
     pub drives: Vec<Entry>,
     pub side_rect: R,
@@ -603,6 +616,7 @@ impl Ui {
             }
             Msg::Done(rep, after) => self.finished(rep, after),
             Msg::Drives(d) => self.drives = d,
+            Msg::Pins(p) => self.pins = p,
         }
     }
 
@@ -1561,16 +1575,83 @@ impl Ui {
         self.focus = Focus::Panel;
     }
 
+    /// Alt ile dışarıdan bırakılanlar yan yana açılır: klasör içine girilir,
+    /// arşiv (zip, rar, 7z…) açılır, dosyanın klasörü açılır. İki öğe
+    /// bırakılırsa biri sola, biri sağa; tek öğe imlecin altındaki panele
+    /// (tek paneldeyken yeni açılan sağ panele).
+    fn open_dropped_beside(&mut self, paths: Vec<PathBuf>, at: (f32, f32)) {
+        let was_split = self.split;
+        self.set_split(true);
+        let sides: Vec<usize> = if paths.len() >= 2 {
+            vec![0, 1]
+        } else if !was_split {
+            vec![1]
+        } else {
+            vec![match self.ext_pick(&paths, at) {
+                Some((Hl::Panel(s, _), _)) => s,
+                _ => self.side,
+            }]
+        };
+        for (&side, p) in sides.iter().zip(paths) {
+            if p.is_dir() {
+                self.navigate(side, Loc::Dir(p));
+            } else {
+                match arc::kind(&p) {
+                    Some(arc::Kind::Zip) => self.navigate(side, Loc::Zip(p, String::new())),
+                    Some(arc::Kind::Other) => self.unpack(side, p),
+                    None => match p.parent() {
+                        Some(d) => self.navigate(side, Loc::Dir(d.to_path_buf())),
+                        None => continue,
+                    },
+                }
+            }
+            self.side = side;
+        }
+        self.focus = Focus::Panel;
+    }
+
     pub fn pinned(&self, p: &Path) -> bool {
         self.pins.iter().any(|q| fsx::same(q, p))
     }
 
+    /// Sabitle / kaldır: sol menü hemen değişir, dock'un Hızlı Erişim'i de
+    /// (kısayol eklenir ya da silinir) arkada güncellenir.
     fn pin(&mut self, p: PathBuf, on: bool) {
         self.pins.retain(|q| !fsx::same(q, &p));
         if on {
-            self.pins.push(p);
+            self.pins.push(p.clone());
         }
         self.save();
+        work(&self.mail, move |m| {
+            use carlui_core::quick_access as qa;
+            if on {
+                if !qa::contains(&p) {
+                    qa::add(&p.display().to_string());
+                }
+            } else {
+                qa::remove(&p);
+            }
+            m.send(Msg::Pins(qa::folders()));
+        });
+    }
+
+    /// Dock'ta eklenen / çıkarılan klasörler sol menüye de yansısın.
+    fn scan_pins(&mut self) {
+        // İlk kez: eski (yalnızca Dosyalar'da duran) sabitlemeler Hızlı Erişim'e taşınır.
+        let old = if self.pins_linked { Vec::new() } else { self.pins.clone() };
+        if !self.pins_linked {
+            self.pins_linked = true;
+            self.save();
+        }
+        work(&self.mail, move |m| {
+            use carlui_core::quick_access as qa;
+            for p in old.iter().filter(|p| p.is_dir()) {
+                if !qa::contains(p) {
+                    qa::add(&p.display().to_string());
+                }
+            }
+            m.send(Msg::Pins(qa::folders()));
+        });
     }
 
     fn scan_drives(&self) {
@@ -1778,7 +1859,7 @@ impl Ui {
             Loc::Zip(f, _) => f.parent().map(Path::to_path_buf),
             _ => None,
         };
-        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone(), preview: self.preview, side_w: Some(self.side_w) };
+        let s = Saved { left: path(0), right: path(1), hidden: show_hidden(), sort: [self.panels[0].sort, self.panels[1].sort], split: self.split, pins: self.pins.clone(), preview: self.preview, side_w: Some(self.side_w), pins_linked: self.pins_linked };
         if let Ok(j) = serde_json::to_string_pretty(&s) {
             let _ = std::fs::write(saved_file(), j);
         }
@@ -2348,6 +2429,7 @@ impl View for Ui {
         self.ticks = self.ticks.wrapping_add(1);
         if self.ticks.is_multiple_of(40) {
             self.scan_drives();
+            self.scan_pins();
         }
         if self.ticks.is_multiple_of(4) {
             self.watch();
@@ -2367,6 +2449,7 @@ impl View for Ui {
         self.load(0);
         self.load(1);
         self.scan_drives();
+        self.scan_pins();
         unsafe {
             // Gezgin'den / masaüstünden bırakılanları kabul et (WM_DROPFILES).
             // Yönetici olarak açıldıysa düşük yetkili Gezgin'in mesajları da geçsin.
@@ -2380,6 +2463,11 @@ impl View for Ui {
 
     fn drop_over(&mut self, paths: &[PathBuf], at: (f32, f32), keys: u32, _ctx: &mut Ctx) -> u32 {
         self.drag_at = at;
+        // Alt: bırakılan klasör ya da arşiv yan yana açılır (kopyalanmaz).
+        if alt_drop(keys) && !paths.is_empty() {
+            self.ext_hl = None;
+            return view::DROP_COPY;
+        }
         match self.ext_pick(paths, at) {
             Some((hl, to)) => {
                 let mv = drop_moves(paths, &to, keys);
@@ -2408,6 +2496,9 @@ impl View for Ui {
         }
         if paths.is_empty() {
             return;
+        }
+        if alt_drop(keys) {
+            return self.open_dropped_beside(paths, at);
         }
         let Some((hl, to)) = self.ext_pick(&paths, at) else {
             self.say(vec![t!("Buraya bırakılamaz.", "Can't drop here.").into()], true);
@@ -2572,6 +2663,7 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         split: saved.split || args.len() >= 2,
         preview: saved.preview,
         pins: saved.pins.clone(),
+        pins_linked: saved.pins_linked,
         drives: Vec::new(),
         side_rect: R::default(),
         side_hits: Vec::new(),

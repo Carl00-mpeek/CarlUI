@@ -188,6 +188,9 @@ pub struct Dock {
     len: f32,
     width: f32,
     region_w: f32,
+    /// Son boyut değişiminden önceki genişlik ve değişimin anı: cam yaylanırken
+    /// kar ikisinin darına oturur, camın dışına taşmaz.
+    resized: (f32, Option<std::time::Instant>),
     hovered: Option<usize>,
     press: Option<(usize, i32, i32)>,
     drag: Option<Drag>,
@@ -366,6 +369,7 @@ impl Dock {
             len,
             width: m.h,
             region_w: 0.0,
+            resized: (m.h, None),
             hovered: None,
             press: None,
             drag: None,

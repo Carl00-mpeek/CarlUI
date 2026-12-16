@@ -47,12 +47,63 @@ static LIVE: Mutex<Option<HashMap<isize, u64>>> = Mutex::new(None);
 
 /// Kullanıcı "küçültürken ve büyütürken pencereleri canlandır" ayarını
 /// kapattıysa ya da CarlUI'de "hareketi azalt" açıksa uçuş da yapılmaz.
+/// Ayar kayıt defterinden okunur: dock, Windows'un animasyonunu oturumluk
+/// kapattığında (`system_anim`) anlık değer kullanıcının tercihini göstermez.
 pub fn enabled() -> bool {
-    if carlui_core::theme::reduced_motion() {
-        return false;
-    }
+    !carlui_core::theme::reduced_motion() && user_min_animate()
+}
+
+/// Kullanıcının kalıcı "küçültürken canlandır" tercihi (kayıt defteri).
+fn user_min_animate() -> bool {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 8];
+    let mut len = (buf.len() * 2) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Control Panel\\Desktop\\WindowMetrics"), w!("MinAnimate"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)) };
+    // Değer yoksa Windows'un varsayılanı: açık.
+    ok.is_err() || buf[0] != u16::from(b'0')
+}
+
+fn system_min_animate() -> bool {
     let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 0 };
     unsafe { SystemParametersInfoW(SPI_GETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_ok() && ai.iMinAnimate != 0 }
+}
+
+/// Bu süreç Windows'un küçülme animasyonunu yönetiyor mu (yalnızca ana dock).
+static MANAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Son uygulanan durum: 0 bilinmiyor, 1 kapalı, 2 kullanıcınınki.
+static SYS_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn manage_system_anim() {
+    MANAGE.store(true, Ordering::SeqCst);
+}
+
+/// Windows'un ayarı değişti (kullanıcı Denetim Masası'ndan açtı/kapattı):
+/// bir sonraki `system_anim` yeniden uygulasın.
+pub fn settings_changed() {
+    SYS_STATE.store(0, Ordering::SeqCst);
+}
+
+/// Dock görünürken Windows'un kendi küçülme/açılma animasyonunu oturumluk
+/// kapatır (kayıt defterine yazılmaz; yeniden başlatınca kendiliğinden döner).
+/// Pencere başına kapatma (`sync_native`) bazı uygulamalarda tutmuyor: Firefox
+/// küçülürken kendi geçişini geri açıyor ve pencerenin bir kopyası görev
+/// çubuğunun yerine doğru da uçuyordu. `off` yanlışsa kullanıcının tercihi döner.
+pub fn system_anim(off: bool) {
+    if !MANAGE.load(Ordering::SeqCst) {
+        return;
+    }
+    let want = if off { 1 } else { 2 };
+    if SYS_STATE.swap(want, Ordering::SeqCst) == want {
+        return;
+    }
+    let target = !off && user_min_animate();
+    if system_min_animate() == target {
+        return;
+    }
+    let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: target as i32 };
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
 }
 
 /// Pencere ile dock simgesi arasında uçuşu başlatır. `minimizing` doğruysa
@@ -124,8 +175,25 @@ pub fn sync_native(windows: &[HWND]) {
     }
 }
 
+/// Geçişi kapatılmış pencerede kapatmayı yeniden uygular. Bazı uygulamalar
+/// (Firefox) pencereyi gösterirken bu ayarı kendileri geri açıyor; o zaman
+/// küçülürken hem uçuş hem Windows'un görev çubuğuna giden animasyonu
+/// görünüyordu. Pencere öne gelince, gösterilince ve açılınca çağrılır.
+pub fn reassert(hwnd: HWND) {
+    let Ok(m) = NATIVE_OFF.lock() else { return };
+    let Some(map) = m.as_ref() else { return };
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    let w = if root.is_invalid() { hwnd } else { root };
+    if map.contains_key(&(w.0 as isize)) {
+        unsafe {
+            set_transitions_off(w, true);
+        }
+    }
+}
+
 /// Dock kapanırken: kapatılan bütün geçişleri geri aç.
 pub fn restore_native() {
+    system_anim(false);
     if let Ok(mut m) = NATIVE_OFF.lock() {
         for (raw, _) in m.take().unwrap_or_default() {
             let w = HWND(raw as _);

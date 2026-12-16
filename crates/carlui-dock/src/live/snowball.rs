@@ -121,11 +121,13 @@ const STACK: usize = 3;
 /// Yığına çekilme mesafesi (iki yarıçap toplamına oranla).
 const MAGNET: f32 = 0.7;
 /// Topun büyüyebileceği en büyük yarıçap (s ile çarpılır).
-pub const GROW_MAX: f32 = 26.0;
+pub const GROW_MAX: f32 = 44.0;
 
 pub struct Snow {
     pub balls: Vec<Ball>,
     pub men: Vec<Man>,
+    /// Tıklanıp yıkılan adamlar (görsel yıkılma efekti için; çizim tarafı boşaltır).
+    pub fallen: Vec<Man>,
     s: f32,
     next_id: u32,
     /// Tutulan topun son konumu ve tahmini hızı (fırlatma için).
@@ -140,7 +142,7 @@ pub struct Snow {
 
 impl Snow {
     pub fn new(s: f32, limit: f32) -> Self {
-        Self { balls: Vec::new(), men: Vec::new(), s: s.max(0.5), next_id: 1, held_from: None, held_v: (0.0, 0.0), grab: (0.0, 0.0), limit }
+        Self { balls: Vec::new(), men: Vec::new(), fallen: Vec::new(), s: s.max(0.5), next_id: 1, held_from: None, held_v: (0.0, 0.0), grab: (0.0, 0.0), limit }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -173,7 +175,8 @@ impl Snow {
     /// `(x, y)`'de bir basış: önce kardan adam, sonra duran/yuvarlanan top.
     pub fn press(&mut self, x: f32, y: f32) -> Press {
         if let Some(i) = self.men.iter().rposition(|m| m.contains(x, y)) {
-            self.men.remove(i);
+            let m = self.men.remove(i);
+            self.fallen.push(m);
             return Press::Man;
         }
         let pad = 2.0 * self.s;
@@ -286,6 +289,7 @@ impl Snow {
     pub fn reset(&mut self) {
         self.balls.clear();
         self.men.clear();
+        self.fallen.clear();
         self.held_from = None;
     }
 

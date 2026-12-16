@@ -49,6 +49,7 @@ mod snowplay;
 mod weather_link;
 mod weather_poll;
 mod window;
+mod wreck;
 
 pub use load::WM_APP_LIVE;
 use pet_hit::WM_APP_PET_CLICK;
@@ -439,6 +440,7 @@ impl Live {
         self.shimmer = None;
         self.frost = None;
         if let Some(l) = self.ledge.as_mut() {
+            l.set_radius(dock.live_radius());
             if let Err(e) = l.settle(gfx, pill) {
                 warn!("canlı dock: kar katmanı çizilemedi: {e}");
                 self.ledge = None;
@@ -455,6 +457,7 @@ impl Live {
         }
         let pill = self.bottom.then_some(rect);
         if let Some(l) = self.ledge.as_mut() {
+            l.set_radius(dock.live_radius());
             if let Err(e) = l.refit(gfx, pill) {
                 warn!("canlı dock: kar katmanı çizilemedi: {e}");
                 self.ledge = None;
@@ -505,6 +508,7 @@ impl Live {
         self.step_fades(now);
         let lpill = self.bottom.then_some(pill);
         if let Some(l) = self.ledge.as_mut() {
+            l.set_radius(dock.live_radius());
             match l.step(gfx, now, lpill) {
                 Ok(()) if l.finished() => self.ledge = None,
                 Ok(()) => {}

@@ -195,11 +195,15 @@ extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
     unsafe {
         match msg {
             WM_COPYDATA => {
-                let r = with_app(|a| {
+                // Bekleyen kopya varken yenisi de sıraya girer: yoksa bir uygulamanın
+                // sil+ekle çifti ters işlenir ("TaskbarCreated" sonrası Discord/Steam)
+                // ve ikon tepsiden kaybolur.
+                let queued = SAVED.with(|s| !s.borrow().is_empty());
+                let r = if queued { None } else { with_app(|a| {
                     let (res, change, fwd) = a.host.copydata(lp);
                     a.apply(change);
                     (res, fwd)
-                });
+                }) };
                 let (own, fwd) = r.unwrap_or_else(|| {
                     // Tam biz meşgulken (iç içe mesaj) geldi: kopyasını sakla, hemen sonra işle.
                     SAVED.with(|s| s.borrow_mut().push(Host::copy_of(lp)));
@@ -326,7 +330,11 @@ extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                         // Önce ön plana biz geçeriz: Chromium/Electron menüleri (Discord)
                         // kendi gizli penceresini öne alamazsa menüyü hiç açmaz; ön
                         // plandaki süreç olarak izni ona kesin devredebiliriz.
-                        let _ = SetForegroundWindow(hwnd);
+                        let fg_ok = SetForegroundWindow(hwnd).as_bool();
+                        if let Some(c) = a.host.icons.get(i) {
+                            let alive = IsWindow(c.hwnd).as_bool();
+                            info!("sağ tık: {} (pid {}, uid {}, sürüm {}, mesaj {}, pencere canlı {alive}, öne geçildi {fg_ok}, ön plan bizde {}, ilk tepsi biz {})", c.name, c.pid, c.uid, c.version, c.callback, GetForegroundWindow() == hwnd, a.host.first_is_us());
+                        }
                         panel::set_menu_pid(a.host.icons.get(i).map(|c| c.pid).unwrap_or(0));
                         a.host.click(i, true, cursor());
                         SetTimer(hwnd, panel::TIMER_MENU, 200, None);

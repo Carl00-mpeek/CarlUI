@@ -398,6 +398,22 @@ fn shutdown(h: &mut Host) {
     corners::stop();
     taskbar::restore();
     pointer::restore();
+    restore_min_animate();
+}
+
+/// Dock, görünürken Windows'un küçülme animasyonunu oturumluk kapatır ve
+/// kapanırken geri açar. Dock zorla kapatıldıysa bu yapılamamış olabilir:
+/// kullanıcının kayıt defterindeki tercihi yeniden uygulanır.
+fn restore_min_animate() {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 8];
+    let mut len = (buf.len() * 2) as u32;
+    unsafe {
+        let ok = RegGetValueW(HKEY_CURRENT_USER, windows::core::w!("Control Panel\\Desktop\\WindowMetrics"), windows::core::w!("MinAnimate"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len));
+        let on = ok.is_err() || buf[0] != u16::from(b'0');
+        let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: on as i32 };
+        let _ = SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

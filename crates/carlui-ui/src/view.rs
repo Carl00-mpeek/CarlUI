@@ -451,6 +451,9 @@ const MK_CONTROL_BIT: u32 = 8;
 struct DropTarget {
     hwnd: HWND,
     paths: RefCell<Vec<std::path::PathBuf>>,
+    /// Kaynak yalnızca kopya istiyor: taşımaya izin vermiyor, "kopyala"yı
+    /// tercih ediyor ya da dosyalar geçici klasörde (arşivden çıkarılmış).
+    copy_only: std::cell::Cell<bool>,
     over: fn(HWND, &[std::path::PathBuf], POINTL, u32) -> Option<u32>,
     leave: fn(HWND),
     drop: fn(HWND, Vec<std::path::PathBuf>, POINTL, u32),
@@ -477,14 +480,64 @@ fn files_of(data: Option<&windows::Win32::System::Com::IDataObject>) -> Vec<std:
     }
 }
 
+/// Kaynağın tercih ettiği bırakma etkisi ("Preferred DropEffect"); yoksa `None`.
+fn preferred_effect(data: Option<&windows::Win32::System::Com::IDataObject>) -> Option<u32> {
+    use windows::Win32::System::{
+        Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL},
+        DataExchange::RegisterClipboardFormatW,
+        Memory::{GlobalLock, GlobalUnlock},
+        Ole::ReleaseStgMedium,
+    };
+    let data = data?;
+    unsafe {
+        let cf = RegisterClipboardFormatW(windows::core::w!("Preferred DropEffect"));
+        if cf == 0 {
+            return None;
+        }
+        let fmt = FORMATETC { cfFormat: cf as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let mut med = data.GetData(&fmt).ok()?;
+        let p = GlobalLock(med.u.hGlobal) as *const u32;
+        let v = if p.is_null() { None } else { Some(p.read_unaligned()) };
+        let _ = GlobalUnlock(med.u.hGlobal);
+        ReleaseStgMedium(&mut med);
+        v
+    }
+}
+
+/// Bırakılan dosyalar geçici klasörde mi? Arşiv programları (7-Zip, WinRAR,
+/// Dosyalar'ın kendisi) sürüklenen öğeleri oraya çıkarır; taşımak onları
+/// arşiv programının elinden alır.
+fn in_temp(paths: &[std::path::PathBuf]) -> bool {
+    let tmp = std::env::temp_dir();
+    let tmp = tmp.to_string_lossy().to_lowercase();
+    let tmp = tmp.trim_end_matches(['\\', '/']);
+    !paths.is_empty() && paths.iter().all(|p| p.to_string_lossy().to_lowercase().starts_with(tmp))
+}
+
+impl DropTarget_Impl {
+    /// Kopya zorunluysa (Shift ile açıkça taşıma istenmediyse) Ctrl basılıymış
+    /// gibi davranılır: görünüm kopyalamayı seçer.
+    fn keys_for(&self, keys: u32) -> u32 {
+        if self.copy_only.get() && keys & MK_SHIFT_BIT == 0 {
+            keys | MK_CONTROL_BIT
+        } else {
+            keys
+        }
+    }
+}
+
 impl windows::Win32::System::Ole::IDropTarget_Impl for DropTarget_Impl {
     fn DragEnter(&self, data: Option<&windows::Win32::System::Com::IDataObject>, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut windows::Win32::System::Ole::DROPEFFECT) -> Result<()> {
-        *self.paths.borrow_mut() = files_of(data);
+        let paths = files_of(data);
+        let allowed = if effect.is_null() { DROP_COPY | DROP_MOVE } else { unsafe { (*effect).0 } };
+        let prefers_copy = preferred_effect(data).is_some_and(|p| p & DROP_MOVE == 0 && p & DROP_COPY != 0);
+        self.copy_only.set(allowed & DROP_MOVE == 0 || prefers_copy || in_temp(&paths));
+        *self.paths.borrow_mut() = paths;
         self.DragOver(keys, pt, effect)
     }
     fn DragOver(&self, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut windows::Win32::System::Ole::DROPEFFECT) -> Result<()> {
         let paths = self.paths.borrow();
-        let e = if paths.is_empty() { None } else { (self.over)(self.hwnd, &paths, *pt, keys.0) };
+        let e = if paths.is_empty() { None } else { (self.over)(self.hwnd, &paths, *pt, self.keys_for(keys.0)) };
         unsafe { *effect = windows::Win32::System::Ole::DROPEFFECT(e.unwrap_or(DROP_NONE)) };
         Ok(())
     }
@@ -498,6 +551,7 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for DropTarget_Impl {
         if paths.is_empty() {
             paths = files_of(data);
         }
+        let keys = windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS(self.keys_for(keys.0));
         let e = if paths.is_empty() { None } else { (self.over)(self.hwnd, &paths, *pt, keys.0) };
         let e = e.unwrap_or(DROP_NONE);
         unsafe { *effect = windows::Win32::System::Ole::DROPEFFECT(e) };
@@ -555,7 +609,7 @@ fn drop_done<V: View>(hwnd: HWND, paths: Vec<std::path::PathBuf>, pt: POINTL, ke
 pub fn accept_drops<V: View>(hwnd: HWND) {
     unsafe {
         windows::Win32::UI::Shell::DragAcceptFiles(hwnd, true);
-        let t: windows::Win32::System::Ole::IDropTarget = DropTarget { hwnd, paths: RefCell::new(Vec::new()), over: drop_over::<V>, leave: drop_leave::<V>, drop: drop_done::<V> }.into();
+        let t: windows::Win32::System::Ole::IDropTarget = DropTarget { hwnd, paths: RefCell::new(Vec::new()), copy_only: std::cell::Cell::new(false), over: drop_over::<V>, leave: drop_leave::<V>, drop: drop_done::<V> }.into();
         if let Err(e) = windows::Win32::System::Ole::RegisterDragDrop(hwnd, &t) {
             carlui_core::warn!("sürükle-bırak hedefi kaydedilemedi: {e}");
         }

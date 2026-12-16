@@ -6,6 +6,10 @@ use super::*;
 /// Dock penceresi: önce asıl işleyici, sonra canlı dock (yalnızca açıksa)
 /// aynı mesaja bakar. Kapalıyken maliyet tek bir `Option` kontrolüdür.
 pub(crate) extern "system" fn dock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // Kullanıcı Windows'un animasyon ayarını değiştirdiyse yeniden uygulansın.
+    if msg == WM_SETTINGCHANGE && wp.0 == SPI_SETANIMATION.0 as usize {
+        fly::settings_changed();
+    }
     let r = dock_proc_inner(hwnd, msg, wp, lp);
     with_app(|a| {
         if let Some(l) = a.live.as_mut() {
@@ -217,6 +221,7 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                         let _ = KillTimer(hwnd, id);
                         a.hide_for_fullscreen();
                     }
+                    TIMER_FS_RESUME => a.wake_from_fullscreen(),
                     TIMER_GRACE => {
                         let _ = KillTimer(hwnd, id);
                         let over_popup = a.popup.mouse_inside && a.popup.mode == Mode::Preview;

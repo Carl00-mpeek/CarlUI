@@ -72,6 +72,10 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
         }
         return;
     }
+    // Uygulama Windows'un küçülme geçişini kendisi geri açmış olabilir (Firefox).
+    if !hwnd.is_invalid() && matches!(event, EVENT_SYSTEM_FOREGROUND | EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED | EVENT_SYSTEM_MINIMIZEEND) {
+        crate::fly::reassert(hwnd);
+    }
     // Küçülme/açılma: dock'a giden/dock'tan gelen uçuş için ayrıca bildirilir.
     if event == EVENT_SYSTEM_MINIMIZESTART || event == EVENT_SYSTEM_MINIMIZEEND {
         let start = (event == EVENT_SYSTEM_MINIMIZESTART) as isize;
