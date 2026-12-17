@@ -311,7 +311,7 @@ impl SnowPlay {
         // Yıkılan adamlar: dağılma efekti (adamın çizildiği katmanda).
         let now = Instant::now();
         self.wrecks.retain(|w| !w.done(now));
-        let fallen: Vec<Man> = self.snow.fallen.drain(..).collect();
+        let fallen: Vec<Man> = std::mem::take(&mut self.snow.fallen);
         if !fallen.is_empty() {
             let brush = self.ball_brush(gfx)?;
             let origin = (self.mon.left as f32, self.mon.top as f32);
