@@ -452,7 +452,9 @@ impl Ledges {
             return 0.0;
         }
         let cx = cx.clamp(x0, x1);
-        let sig = spread.clamp(24.0 * s, (x1 - x0) * 0.5);
+        // Dar kenarda (< 48 px) üst sınır alttan küçük kalır; clamp panik atmasın
+        let hi = (x1 - x0) * 0.5;
+        let sig = if spread.is_finite() { spread.clamp((24.0 * s).min(hi), hi) } else { hi };
         let w: Vec<f32> = (0..l.h.len()).map(|i| (-((l.col_x(i) - cx) / sig).powi(2)).exp()).collect();
         let total: f32 = w.iter().sum::<f32>() * l.col_w;
         if total <= 0.0 {
