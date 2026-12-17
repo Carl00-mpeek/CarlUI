@@ -171,7 +171,10 @@ impl Island {
         } else {
             None
         };
-        if !hv.stats.is_empty() || media.is_none() {
+        // Üst satır yalnızca içi doluysa: tarih gizli ve gösterge yoksa boş
+        // bir şerit bırakmasın, bildirimler en üstten başlasın.
+        let date_on = !super::hub_date().is_empty();
+        if !hv.stats.is_empty() || (media.is_none() && date_on) {
             self.hub_top(gfx, kids, w, &hv.stats)?;
             y += (TOP_H * s).round();
         }
@@ -204,11 +207,16 @@ impl Island {
         }
         // Başlık + hepsini sil.
         let hh = (26.0 * s).round();
-        let line = self.comp.CreateSpriteVisual()?;
-        line.SetSize(v2(w - 2.0 * PAD * s, 1.0))?;
-        line.SetOffset(v3(PAD * s, y))?;
-        line.SetBrush(&self.comp.CreateColorBrushWithColor(color(Rgba(255, 255, 255, 0x1A)))?)?;
-        kids.InsertAtTop(&line)?;
+        // Ayırıcı çizgi yalnızca üstünde bir şey varsa; en üstteyse biraz pay.
+        if y > 0.0 {
+            let line = self.comp.CreateSpriteVisual()?;
+            line.SetSize(v2(w - 2.0 * PAD * s, 1.0))?;
+            line.SetOffset(v3(PAD * s, y))?;
+            line.SetBrush(&self.comp.CreateColorBrushWithColor(color(Rgba(255, 255, 255, 0x1A)))?)?;
+            kids.InsertAtTop(&line)?;
+        } else {
+            y = (6.0 * s).round();
+        }
         let (t, _, th) = self.label(gfx, t!("Bildirimler", "Notifications"), 11.0, true, 200.0 * s, 0.55)?;
         Self::place(&t, PAD * s, y + (hh - th) / 2.0 + 2.0 * s)?;
         kids.InsertAtTop(&t)?;

@@ -12,6 +12,7 @@
 **Düzeltmeler**
 - **Kar:** Önüne gelen bir pencere arkadaki karın tamamını silmiyor, yalnızca örttüğü kısmı gizliyor; kar artık saydam görünmüyor; yuvarlak köşelerden taşmıyor; kar küreme aracı karın içine girmiyor; Windows 11'de araç ile temizlenen kar senkron kalıyor.
 - **Gizli ada:** Ekranın üstünde gizlenen bildirim adası, altındaki pencerenin karını artık silmiyor.
+- **Bildirim paneli:** Tarih ve göstergeler kapalıyken üstte boş şerit kalmıyor; bildirimler en üstten başlıyor.
 - **Tam ekran:** Oyun ve tam ekran uygulamalarda ada ve dock tamamen duruyor; alt-tab ile dönünce kendiliğinden toparlanıyor.
 
 ---
@@ -30,4 +31,5 @@
 **Fixes**
 - **Snow:** A window moving in front no longer wipes the snow behind it, only the part it covers; snow no longer looks see-through; it no longer spills over rounded corners; the snow plow no longer sinks into the snow; on Windows 11 the plow and the snow it clears stay in sync.
 - **Hidden island:** The notification island, when hidden at the top of the screen, no longer erases the snow on the window below it.
+- **Notification panel:** With the date and stats turned off, no empty strip is left at the top; notifications start right at the top.
 - **Fullscreen:** In games and fullscreen apps the island and dock pause completely, and recover on their own after alt-tab.
