@@ -82,7 +82,8 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
 - **Carl Vault (Ctrl+Alt+P):** Şifreli parola ve 2FA kasası. Kasa yalnızca
   bu bilgisayarda durur, ana parolayla (Argon2id + XChaCha20-Poly1305)
   şifrelenir; hiçbir şey buluta gitmez.
-  - Parola, e-posta, kart, not ve 2FA kayıtları; 2FA kodları kasada üretilir.
+  - Parola, e-posta, kart, not ve 2FA kayıtları; 2FA kodları kasada üretilir,
+    tarayıcı eklentisi onları sitenin kod kutusuna kendiliğinden yazar.
   - Güçlü parola üretici ve güç göstergesi.
   - Tarayıcı eklentisiyle giriş sayfalarını doldurur (Ctrl+Shift+L), yeni
     girişte ya da parola değişince kaydetmeyi sorar, kayıt formunda güçlü
@@ -92,6 +93,8 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
     çıkar; basınca yazılır. Masaüstü uygulamalarında (Steam Guard, Epic…)
     adanın düğmesi "Kod 123456" olur ve kodu odaktaki kutuya yazar. Kurulum:
     eklentinin `KURULUM.md` dosyası.
+  - Firefox'ta eklentilerin çalışamadığı Mozilla hesabı 2FA sayfası: sayfa
+    adresi doğrulanınca aynı "Kod 123456" düğmesi kod kutusunun içinde çıkar.
   - Masaüstü uygulamalarında (Steam, Discord…) giriş ekranında "Vault"
     düğmesi çıkar; kayıt seçince giriş bilgisi yazılıp giriş yapılır. Kayıt
     bir dahaki sefer için o uygulamaya bağlanır. Oyunlarda görünmez.

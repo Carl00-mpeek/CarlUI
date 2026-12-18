@@ -73,7 +73,8 @@ impl Category {
             Category::Note => vec![f(t!("Not", "Note"), Multiline)],
             Category::License => vec![f(t!("Ürün", "Product"), Text), f(t!("Lisans anahtarı", "License key"), Secret), f(t!("E-posta", "Email"), Text), f(t!("Not", "Note"), Multiline)],
             // `Totp` alanı anahtarı saklar; düzenleyici kodu ondan üretir (bkz. `totp`).
-            Category::TwoFactor => vec![f(t!("Hesap", "Account"), Text), f(t!("Gizli anahtar", "Secret key"), Totp), f(t!("Yedek kodlar", "Backup codes"), Multiline)],
+            // Adres isteğe bağlıdır: kodun hangi sitede yazılacağı (bkz. `autofill::totp_linked`).
+            Category::TwoFactor => vec![f(t!("Hesap", "Account"), Text), f(t!("Gizli anahtar", "Secret key"), Totp), f(t!("Yedek kodlar", "Backup codes"), Multiline), f(t!("Adres", "Website"), Url)],
             Category::File => vec![f(t!("Not", "Note"), Multiline)],
         }
     }

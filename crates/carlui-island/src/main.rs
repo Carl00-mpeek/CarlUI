@@ -30,6 +30,7 @@ mod listening;
 mod offering;
 mod offer_gear;
 mod offer_fold;
+mod pagecode;
 mod pairing;
 mod downloads;
 mod editor;

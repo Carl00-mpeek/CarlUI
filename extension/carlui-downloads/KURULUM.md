@@ -63,6 +63,23 @@ boyut görünür.
 - Listede passkey'i olan kayıtlarda mor **Passkey** etiketi görünür; kaydı
   düzenlerken passkey'i kaldırabilirsiniz.
 
+## 2FA kodları
+Sitenin 2FA anahtarı kasadaysa kod, doğrulama kutusu boşken kendiliğinden yazılır.
+
+- Kod şu kayıtlardan gelir: 2FA anahtarı olan giriş kaydı; adresi bu site olan
+  2FA kaydı; ya da adı (veya yayıncısı) bu sitenin giriş kaydıyla aynı olan 2FA
+  kaydı (ör. QR'dan eklenen "GitHub" + github.com girişi). Giriş kaydın yoksa
+  2FA kaydını açıp **Adres** alanına siteyi yaz.
+- Aynı sitede birden çok hesap varsa az önce Carl Vault ile giriş yaptığın
+  hesabın kodu yazılır; hangisi olduğu belirsizse kod verilmez.
+- Aynı sekmede 2 dakika içinde ikinci kez yazılmaz (yanlış kodla hesap
+  kilitlenmesin); o sırada ve 2FA istediği belirsiz kutularda **Vault: 123456**
+  düğmesi çıkar, basınca yazılır.
+- Firefox, Mozilla hesabı sayfasında (accounts.firefox.com) hiçbir eklentiyi
+  çalıştırmaz. Orada kod kutusunun içinde CarlUI'nin kendi **Kod 123456**
+  düğmesi çıkar (kasa kilitliyse **Vault**); basınca yazılır. Kaydın adresi
+  `accounts.firefox.com` ya da `firefox.com` olmalı.
+
 ## E-posta kodları (Gmail)
 Site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456**
 çıkar; basınca kod yazılır. Kod kendiliğinden yazılmaz.

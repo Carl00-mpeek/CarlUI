@@ -113,3 +113,18 @@ fn istemci_json_dosyasi() {
     assert!(client_from_json(r#"{"installed":{"client_id":"1.apps.googleusercontent.com"}}"#).is_none());
     assert!(client_from_json("12-ab.apps.googleusercontent.com").is_none());
 }
+
+#[test]
+fn kod_yalnizca_htmldeyse_bulunur() {
+    let plain = crate::passkey::b64("View this message in a browser.".as_bytes());
+    let html = crate::passkey::b64("<p>Enter this code to log in to Spotify</p><h1>481 902</h1>".as_bytes());
+    let v = serde_json::json!({
+        "internalDate": "1764331200000",
+        "payload": { "mimeType": "multipart/alternative", "headers": [{"name": "Subject", "value": "Your Spotify login code"}, {"name": "From", "value": "Spotify <no-reply@alerts.spotify.com>"}],
+            "parts": [{ "mimeType": "text/plain", "body": { "data": plain } }, { "mimeType": "text/html", "body": { "data": html } }] }
+    });
+    let f = parse_message(&v).unwrap();
+    assert_eq!(f.code, "481902");
+    assert!(same_site(&f.domain, "https://accounts.spotify.com/tr/login"));
+    assert!(same_site(&f.domain, "https://challenge.spotify.com/c/x"));
+}

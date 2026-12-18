@@ -217,6 +217,10 @@ impl Editor {
         // Biçimsiz eski kart kaydı: alanlar etiketlerinden biçim alır (kaydedince kalıcı).
         let mut body = body.clone();
         card::upgrade(meta.category, &mut body);
+        // Adres alanı olmayan 2FA kaydı: site yazılabilsin (kod orada girilir).
+        if meta.category == Category::TwoFactor && !body.fields.iter().any(|f| f.kind == FieldKind::Url) {
+            body.fields.push(Field::new(t!("Adres", "Website"), FieldKind::Url));
+        }
         Self { id: Some(id.to_string()), name: TextBox::new(&meta.name, false), category: meta.category, fields: Self::fields_of(&body.fields), file: body.file.clone(), new_file: None, drop_file: false, confirm_delete: false, passkeys: body.passkeys.clone(), snap: [0; 32] }.snapshot()
     }
 

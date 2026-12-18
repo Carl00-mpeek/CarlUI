@@ -4,7 +4,8 @@
 // bağlı Gmail'de son dakikalarda gelen kodu bulursa kutunun yanında
 // "Vault: 123456" çıkar. Sayfanın sitesine ait kayıtta 2FA anahtarı (TOTP)
 // varsa kasa postayı beklemeden o anki kodu verir (`totp`); kod her
-// soruşta tazelenir. Kod yalnızca kullanıcı düğmeye basınca yazılır.
+// soruşta tazelenir ve 2FA istediği belli olan boş kutuya kendiliğinden
+// yazılır (bkz. `autoFill`). E-posta kodu yalnızca düğmeye basınca yazılır.
 // Kasa kilitliyse "Carl Vault kilitli" çıkar; basınca kasa öne gelir.
 // Düğme kapalı gölge DOM'dadır, sayfa içine erişemez.
 
@@ -41,22 +42,95 @@
   const CODE = /otp|one.?time|verif|doğrula|dogrula|onay ?kod|güvenlik ?kod|guvenlik ?kod|security.?code|sms.?code|e-?mail.?code|auth.?code|login.?code|giriş ?kod|\b2fa\b|\bmfa\b|passcode|\bpin\b|token|confirmation|\bcode\b|\bkod(u|unu)?\b/i;
   const NOT = /zip|postal|posta ?kod|promo|coupon|kupon|discount|indirim|captcha|card|kart|cvc|cvv|iban|phone|telefon|tel\b|search|ara\b|referral|davet|gift|hediye/i;
 
-  // Tek haneli kutu dizisi (ör. 6 ayrı kutu): aynı üst öğede yan yana.
+  // 2FA kodunun kendiliğinden yazılabileceği kutular: geniş CODE eşleşmesi
+  // ("token adı", "pin"…) yetmez. E-posta/SMS/yedek kod isteyen kutu da olmaz.
+  const TOTP = /otp|one.?time|\b2.?fa\b|\bmfa\b|two.?factor|(2|two).?step|authenticat(or|ion).?(app|code)|auth.?code|verif\w*.?(code|kod)|doğrulama ?kod|dogrulama ?kod|iki ?(faktör|adım|aşama)|güvenlik ?kod|security.?code/i;
+  const NOT_TOTP = /e-?mail|e-?posta|\bsms\b|backup|yedek|recovery|kurtarma/i;
+
+  // "Enter the code we sent to …" gibi ekranlar e-posta/SMS kodu ister; kutunun
+  // kendisinde bu yazmaz. "SMS ile gönder" gibi başka yol düğmeleri sayılmaz.
+  const SENT = /\b(code|kod\w*)\b[^.!?]{0,60}(\bsent\b|gönder(di|ildi|ilen)|yolla(dı|ndı|nan))|(\bsent\b|gönder(di|ildi|ilen)|yolla(dı|ndı|nan))[^.!?]{0,80}\b(code|kod)|check your (e-?mail|inbox|phone)/i;
+  const APP = /authenticat(or|ion).?app|doğrulama ?uygulama|kimlik ?doğrulayıcı/i;
+
+  // Kutuların çevresindeki yazı (başlık, açıklama).
+  function around(box) {
+    let t = "";
+    for (let e = box.parentElement, i = 0; e && i < 10; e = e.parentElement, i++) {
+      const s = (e.innerText || "").trim();
+      if (s.length > 800) break;
+      t = s;
+    }
+    return t;
+  }
+
+  function wantsTotp(boxes, code) {
+    if (boxes.some((b) => NOT_TOTP.test(label(b)))) return false;
+    const near = around(boxes[0]);
+    if (SENT.test(near) && !APP.test(near)) return false;
+    if (boxes.length > 1) return boxes.length === code.length;
+    const l = label(boxes[0]);
+    if (boxes[0].autocomplete === "one-time-code" || TOTP.test(l)) return true;
+    // Kutuda yalnızca "6 haneli kod" yazar, 2FA olduğunu çevresindeki yazı söyler
+    // ("Check your authenticator app").
+    return APP.test(near) && /\b(code|kod\w*)\b/i.test(l);
+  }
+
+  // Yanlış kod sayfayı yenilerse yazma döngüsüne girip hesabı kilitlemesin:
+  // sekmede site başına 2 dakikada bir kez; arada düğme çıkar.
+  const AUTO_KEY = "__carlVault2fa";
+  const AUTO_GAP_MS = 2 * 60 * 1000;
+  function autoAllowed() {
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(AUTO_KEY) || 0) < AUTO_GAP_MS) return false;
+      sessionStorage.setItem(AUTO_KEY, String(Date.now()));
+      return true;
+    } catch {
+      return false; // depolama kapalı: sınır tutulamaz, düğme kalsın
+    }
+  }
+
+  // Kullanıcı başka bir kutuya yazıyorsa odağı elinden alınmaz.
+  function typingElsewhere(boxes) {
+    const a = document.activeElement;
+    return !!a && !boxes.includes(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !!a.value;
+  }
+
+  function autoFill(boxes, r) {
+    if (!r.totp || !r.same_site || boxes.some((b) => b.value || !b.isConnected || !visible(b))) return false;
+    if (!wantsTotp(boxes, r.code) || typingElsewhere(boxes) || !autoAllowed()) return false;
+    fill(boxes, r.code);
+    return true;
+  }
+
+  // Tek haneli kutu dizisi (ör. 6 ayrı kutu): yakın bir üst öğede, 4–8 tane.
+  // Bazı siteler (ör. Spotify) maxlength koymaz, her kutuya "one-time-code"
+  // yazar; bunlar dar ve aynı satırda olmalı.
   function digitBoxes(inputs) {
-    const ones = inputs.filter((e) => e.maxLength === 1 && ["text", "tel", "number", "password", ""].includes(e.type));
+    const ones = inputs.filter(
+      (e) =>
+        ["text", "tel", "number", "password", ""].includes(e.type) &&
+        (e.maxLength === 1 || (e.autocomplete === "one-time-code" && e.getBoundingClientRect().width <= 90)),
+    );
     for (const first of ones) {
-      const group = ones.filter((e) => e.closest("form, div, fieldset") === first.closest("form, div, fieldset") || e.parentElement?.parentElement === first.parentElement?.parentElement);
-      if (group.length >= 4 && group.length <= 8) return group;
+      for (let up = first.parentElement, i = 0; up && i < 5; up = up.parentElement, i++) {
+        const group = ones.filter((e) => up.contains(e));
+        if (group.length < 4) continue;
+        if (group.length > 8) break;
+        const r = first.getBoundingClientRect();
+        if (group.every((e) => e.maxLength === 1 || Math.abs(e.getBoundingClientRect().top - r.top) < r.height)) return group;
+        break;
+      }
     }
     return null;
   }
 
   function findTarget() {
     const inputs = [...document.querySelectorAll("input")].filter((e) => visible(e) && !done.has(e));
-    const otp = inputs.find((e) => e.autocomplete === "one-time-code");
-    if (otp) return { boxes: [otp] };
+    // Önce dizi: dizideki kutular da "one-time-code" olabilir, ilki tek kutu sanılmasın.
     const boxes = digitBoxes(inputs);
     if (boxes) return { boxes };
+    const otp = inputs.find((e) => e.autocomplete === "one-time-code");
+    if (otp) return { boxes: [otp] };
     const one = inputs.find((e) => {
       if (!["text", "tel", "number", ""].includes(e.type)) return false;
       const l = label(e);
@@ -76,13 +150,26 @@
     e.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function fill(boxes, code) {
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+  async function fill(boxes, code) {
     if (boxes.length === 1) {
       setValue(boxes[0], code);
       return;
     }
-    [...code].slice(0, boxes.length).forEach((c, i) => setValue(boxes[i], c));
-    boxes[Math.min(code.length, boxes.length) - 1]?.focus();
+    const want = code.slice(0, boxes.length);
+    // Sayfa (ör. React) her haneden sonra durumunu yenilesin; ara verilmezse
+    // sonraki hane öncekini siler.
+    for (let i = 0; i < want.length; i++) {
+      if (!boxes[i].isConnected) return; // sayfa ilerledi
+      setValue(boxes[i], want[i]);
+      await pause(15);
+    }
+    await pause(60);
+    const now = boxes.map((b) => b.value.trim()).join("");
+    if (now === want || boxes.some((b) => b.maxLength === 1 || !b.isConnected || !visible(b))) return;
+    // Tutmadı: kodun tamamı ilk kutuya yapıştırılmış gibi yazılır, sayfa dağıtır.
+    setValue(boxes[0], code);
   }
 
   // --- Düğme ---------------------------------------------------------------
@@ -123,7 +210,7 @@
   let armed = 0;
   const used = new Set(); // bu sayfada yazılmış kodlar tekrar önerilmez
   const done = new WeakSet(); // bırakılan kutular yeniden izlenmez
-  let off = false; // Gmail bağlı değil / CarlUI yok: bu sayfada artık sorulmaz
+  let off = ""; // Gmail bağlı değil / CarlUI yok: bu adreste artık sorulmaz (sayfa yenilenmeden adres değişebilir)
 
   function place() {
     const a = target?.boxes[target.boxes.length - 1];
@@ -168,7 +255,7 @@
   }
 
   function stop(forGood) {
-    if (forGood) off = true;
+    if (forGood) off = location.href;
     target?.boxes.forEach((b) => done.add(b));
     clearTimeout(timer);
     timer = 0;
@@ -199,6 +286,9 @@
         used.add(r.code);
         fill(target.boxes, r.code);
         return stop();
+      } else if (r.ok && r.code && !used.has(r.code) && autoFill(target.boxes, r)) {
+        used.add(r.code);
+        return stop();
       } else if (r.ok && r.code && !used.has(r.code)) show({ code: r.code, from: r.from || "", sameSite: !!r.same_site, totp: !!r.totp });
       else if (r.ok) show(null);
       else return stop(true); // Gmail bağlı değil, doldurma kapalı …
@@ -208,7 +298,7 @@
 
   function scan() {
     if (target && target.boxes[0].isConnected && visible(target.boxes[0])) return place();
-    if (off) return;
+    if (off === location.href) return;
     const t = findTarget();
     if (!t) return target && stop();
     target = t;

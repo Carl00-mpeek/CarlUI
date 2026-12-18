@@ -99,6 +99,86 @@ pub fn pick_totp<'a>(candidates: &[&'a str], last: Option<&str>) -> Option<&'a s
     }
 }
 
+/// Ad karşılaştırması: yalnızca harf ve rakam, küçük harf ("Git Hub" → "github").
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Değer bir alan adına benziyorsa ("github.com") site adı ("Github").
+fn domain_name(s: &str) -> Option<String> {
+    let s = s.trim();
+    (s.contains('.') && !s.contains(['@', ' '])).then(|| site_name(&format!("https://{s}")))
+}
+
+/// Alt alanları herkese açık barındırma siteleri: "biri.github.io" girişi
+/// GitHub hesabı değildir, adından 2FA kaydına bağ kurulmaz.
+const SHARED_HOSTS: [&str; 18] = [
+    "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com", "herokuapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "blogspot.com",
+    "wordpress.com", "wixsite.com", "onrender.com", "fly.dev", "glitch.me",
+];
+
+/// Kaydın 2FA anahtarının otpauth adresindeki (yayıncı, hesap).
+fn totp_names(body: &Body) -> (String, String) {
+    totp_of(body).map(|(i, _)| crate::totp::names(&body.fields[i].value)).unwrap_or_default()
+}
+
+/// Adresi olmayan 2FA kaydı (QR ya da içe aktarma) bu giriş kaydının mı.
+/// Yalnızca sayfaya/uygulamaya **sıkı uyan** giriş kaydıyla çağrılır: sayfanın
+/// kendisi hiçbir zaman 2FA kaydının adıyla eşlenmez, yoksa "github.xyz"
+/// oltalama sayfası GitHub kodunu alırdı. Adlar (kayıt adı, yayıncı, site adı)
+/// tam eşit olmalı. Web adresi olan 2FA kaydı yalnızca o adrese uyar.
+pub fn totp_linked(totp_name: &str, totp: &Body, login_name: &str, login: &Body) -> bool {
+    let webs = |b: &Body| b.fields.iter().filter(|f| f.kind == FieldKind::Url).filter_map(|f| parts(&f.value, true)).map(|(_, h, _)| h).collect::<Vec<_>>();
+    if !webs(totp).is_empty() {
+        return false;
+    }
+    let hosts = webs(login);
+    if hosts.iter().any(|h| SHARED_HOSTS.iter().any(|s| h == s || h.ends_with(&format!(".{s}")))) {
+        return false;
+    }
+    let issuer = totp_names(totp).0;
+    let mut ours: Vec<String> = [totp_name, &issuer].into_iter().flat_map(|s| [Some(norm(s)), domain_name(s).map(|d| norm(&d))]).flatten().collect();
+    ours.retain(|s| !s.is_empty());
+    let theirs = hosts.iter().map(|h| site_name(&format!("https://{h}"))).chain(domain_name(login_name)).chain([login_name.to_string()]);
+    theirs.map(|s| norm(&s)).any(|s| ours.contains(&s))
+}
+
+/// 2FA kaydının hesabı: kullanıcı alanı, yoksa otpauth etiketindeki hesap.
+pub fn totp_account(body: &Body) -> String {
+    let user = credentials(body).0;
+    if user.is_empty() { totp_names(body).1 } else { user }
+}
+
+/// 2FA kodu verebilecek kayıt.
+pub struct TotpCandidate<'a> {
+    pub id: &'a str,
+    pub account: String,
+    pub code: String,
+    /// Kayıt sayfaya kendisi uyuyor (giriş kaydı üzerinden bağlanmadı).
+    pub direct: bool,
+}
+
+/// Adaylardan hangisinin kodu verilir (sırası). `last`: az önce giriş bilgisi
+/// verilen kayıt; `user`: biliniyorsa girişi yapılan hesabın kullanıcı adı.
+/// Aynı anahtarın kopyaları (aynı kod) tek sayılır; belirsizse kod verilmez.
+pub fn choose_totp(list: &[TotpCandidate], last: Option<&str>, user: Option<&str>) -> Option<usize> {
+    let ids: Vec<&str> = list.iter().map(|c| c.id).collect();
+    if let Some(i) = last.and_then(|l| ids.iter().position(|id| *id == l)) {
+        return Some(i);
+    }
+    let only = |keep: &dyn Fn(&TotpCandidate) -> bool| {
+        let mut of = list.iter().enumerate().filter(|(_, c)| keep(c));
+        let (i, first) = of.next()?;
+        of.all(|(_, c)| c.code == first.code).then_some(i)
+    };
+    let user = user.map(|u| u.trim().to_lowercase()).filter(|u| !u.is_empty());
+    user.and_then(|u| only(&|c| c.account.trim().to_lowercase() == u)).or_else(|| only(&|_| true)).or_else(|| {
+        let direct: Vec<&str> = list.iter().filter(|c| c.direct).map(|c| c.id).collect();
+        let id = pick_totp(&direct, None)?;
+        ids.iter().position(|i| *i == id)
+    })
+}
+
 /// E-posta sağlayıcısının giriş sayfaları. Bunlara ait girişler "E-posta"
 /// kategorisine girer (alt alanlar da uyar: "accounts.google.com" → Google).
 const MAIL_SITES: [&str; 22] = [
@@ -332,6 +412,44 @@ mod tests {
         assert_eq!(pick_totp(&["a", "b"], Some("b")), Some("b"), "az önce doldurulan kayıt");
         assert_eq!(pick_totp(&["a", "b"], Some("c")), None);
         assert_eq!(pick_totp(&[], Some("a")), None, "doldurulan kayıt sayfaya uymuyorsa verilmez");
+    }
+
+    #[test]
+    fn totp_links_through_login() {
+        let f = |label: &str, value: &str, kind| Field { label: label.into(), value: value.into(), kind, fmt: Default::default() };
+        let login = |url: &str| Body { fields: vec![f("Kullanıcı adı", "carl", FieldKind::Text), f("Parola", "x", FieldKind::Secret), f("Adres", url, FieldKind::Url)], file: None, passkeys: Vec::new() };
+        let otp = |uri: &str, url: &str| Body { fields: vec![f("Hesap", "", FieldKind::Text), f("Gizli anahtar", uri, FieldKind::Totp), f("Adres", url, FieldKind::Url)], file: None, passkeys: Vec::new() };
+        let uri = "otpauth://totp/GitHub:carl?secret=JBSWY3DPEHPK3PXP&issuer=GitHub";
+        let gh = login("https://github.com");
+
+        assert!(totp_linked("GitHub", &otp(uri, ""), "Github", &gh));
+        assert!(totp_linked("İş hesabım", &otp(uri, ""), "Kod deposu", &gh), "yayıncı = site adı");
+        assert!(totp_linked("github.com", &otp("JBSWY3DPEHPK3PXP", ""), "İş", &gh), "alan adı yazılmış kayıt");
+        assert!(!totp_linked("Discord", &otp("JBSWY3DPEHPK3PXP", ""), "Github", &gh));
+        assert!(!totp_linked("Git", &otp("JBSWY3DPEHPK3PXP", ""), "Github", &gh), "parça eşleşmesi yok");
+        assert!(!totp_linked("GitHub", &otp(uri, "https://github.example"), "Github", &gh), "adresi olan kayıt yalnızca adresine uyar");
+        assert!(!totp_linked("GitHub", &otp(uri, ""), "Github", &login("https://biri.github.io")), "paylaşılan barındırma");
+        assert!(!totp_linked("", &otp("JBSWY3DPEHPK3PXP", ""), "", &login("")), "boş adlar eşleşmez");
+        assert!(totp_linked("Steam", &otp(uri, ""), "Steam", &login("app://steam")), "uygulamaya bağlı giriş");
+        // Oltalama: giriş kaydı sayfaya uymadığından bağ hiç sorulmaz.
+        for page in ["https://github.xyz/login", "https://github.com.evil.io/", "https://githuh.com/"] {
+            assert!(!body_matches(&gh, page));
+        }
+        assert_eq!(totp_account(&otp(uri, "")), "carl");
+    }
+
+    #[test]
+    fn chooses_account() {
+        let c = |id, account: &str, code: &str, direct| TotpCandidate { id, account: account.into(), code: code.into(), direct };
+        let two = [c("a", "carl@x.com", "111111", false), c("b", "is@x.com", "222222", false)];
+        assert_eq!(choose_totp(&[], None, None), None);
+        assert_eq!(choose_totp(&two[..1], None, Some("baska")), Some(0), "tek aday");
+        assert_eq!(choose_totp(&two, None, None), None, "hangi hesap belirsiz");
+        assert_eq!(choose_totp(&two, None, Some("IS@x.com ")), Some(1), "girişi yapılan hesap");
+        assert_eq!(choose_totp(&two, None, Some("baska")), None);
+        assert_eq!(choose_totp(&two, Some("a"), Some("is@x.com")), Some(0), "az önce doldurulan kayıt");
+        assert_eq!(choose_totp(&[c("a", "x", "111111", true), c("b", "y", "111111", false)], None, None), Some(0), "aynı anahtarın kopyası");
+        assert_eq!(choose_totp(&[c("a", "x", "111111", false), c("b", "y", "222222", true)], None, None), Some(1), "sayfaya kendisi uyan öne geçer");
     }
 
     #[test]

@@ -45,7 +45,7 @@ impl App {
             return self.app_mail_code(hwnd, since, client_pid);
         }
         let passkey = matches!(req, Request::PasskeyCreate { .. } | Request::PasskeyGet { .. } | Request::PasskeyWait { .. });
-        if (passkey || matches!(req, Request::Find { .. } | Request::Fill { .. } | Request::Open { .. } | Request::Save { .. } | Request::MailCode { .. })) && !self.cfg.vault.browser_fill {
+        if (passkey || matches!(req, Request::Find { .. } | Request::Fill { .. } | Request::Open { .. } | Request::Save { .. } | Request::MailCode { .. } | Request::SiteTotp { .. })) && !self.cfg.vault.browser_fill {
             return Reply::fallback(t!("Tarayıcıda doldurma Ayarlar'da kapalı.", "Browser filling is turned off in Settings."));
         }
         if let Request::Open { back } = req {
@@ -59,7 +59,7 @@ impl App {
         }
         // Kod kaynağı (Gmail ya da 2FA anahtarlı kayıt) yoksa kilitliyken de
         // "kilitli" denmez (eklenti düğme göstermesin).
-        if matches!(req, Request::MailCode { .. }) && !self.has_code_source() {
+        if matches!(req, Request::MailCode { .. } | Request::SiteTotp { .. }) && !self.has_code_source() {
             return Reply::no(t!("Carl Vault'ta Gmail bağlı değil, 2FA anahtarlı kayıt da yok.", "Carl Vault has no Gmail connected and no item with a 2FA key."));
         }
         if !self.is_open() {
@@ -72,6 +72,7 @@ impl App {
             Request::Fill { url, id } => self.fill_login(&url, &id),
             Request::Save { url, user, password, commit, name } => self.save_login(&url, Zeroizing::new(user), Zeroizing::new(password), commit, &name),
             Request::MailCode { url, since } => self.mail_code(&url, since),
+            Request::SiteTotp { url } => self.site_totp(&url),
             Request::ImportTotp { .. } | Request::AppFill { .. } | Request::AppMailCode { .. } | Request::Open { .. } | Request::PasskeyCreate { .. } | Request::PasskeyGet { .. } | Request::PasskeyWait { .. } => unreachable!(),
         }
     }

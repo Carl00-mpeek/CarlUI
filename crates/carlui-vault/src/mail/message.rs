@@ -45,7 +45,8 @@ pub fn parse_message(v: &serde_json::Value) -> Option<Found> {
     collect(payload, &mut plain, &mut html, 0);
     // Bazı siteler (ör. Roblox) "düz metin" kısmına da etiket koyar: "<b>074316</b>".
     let text = if plain.trim().is_empty() { html_text(&html) } else if plain.contains("</") || plain.contains("<br") { html_text(&plain) } else { plain };
-    let code = find_code(subject, &text)?;
+    // Düz metin kısmı bazen yalnızca "HTML görüntüle" der; kod HTML'dedir.
+    let code = find_code(subject, &text).or_else(|| find_code(subject, &html_text(&html)))?;
     let at_ms = v.get("internalDate").and_then(|d| d.as_str()).and_then(|d| d.parse().ok()).unwrap_or(0);
     Some(Found { code, from: from.chars().take(80).collect(), domain: sender_domain(from), at_ms })
 }

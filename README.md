@@ -77,7 +77,8 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   on this PC only, encrypted with your master password (Argon2id +
   XChaCha20-Poly1305); nothing goes to the cloud.
   - Passwords, emails, cards, notes and 2FA entries; 2FA codes are generated
-    in the vault.
+    in the vault, and the browser extension types them into the site's code
+    box for you.
   - Strong password generator and strength meter.
   - With the browser extension it fills login pages (Ctrl+Shift+L), offers to
     save new logins and changed passwords, and suggests a strong password on
@@ -87,6 +88,9 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
     press it to fill. In desktop apps (Steam Guard, Epic…) the island's button
     turns into "Code 123456" and types the code into the focused box. Setup:
     the extension's `KURULUM.md`.
+  - Mozilla account 2FA page in Firefox, where extensions can't run: the same
+    "Code 123456" button appears inside the code box after the page address is
+    verified.
   - In desktop apps (Steam, Discord…) a "Vault" button appears on the sign-in
     screen; pick an item and the login is typed and submitted. The item is
     linked to that app for next time. Never shown over games.

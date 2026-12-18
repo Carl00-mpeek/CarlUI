@@ -133,6 +133,11 @@ pub enum Request {
         #[serde(default)]
         since: i64,
     },
+    /// Adanın tarayıcı düğmesi (`carlui-island::pagecode`): eklentilerin
+    /// çalışamadığı bir sayfada (accounts.firefox.com) kod kutusu var. Yalnızca
+    /// `url`'ye uyan kaydın 2FA kodu döner, postaya bakılmaz; kayıt yoksa yanıt
+    /// olumlu ama boştur.
+    SiteTotp { url: String },
 }
 
 /// Bir sayfaya uyan kayıt (yalnızca ad ve kullanıcı adı; parola yok).
@@ -396,6 +401,10 @@ mod tests {
         let r = Request::AppMailCode { hwnd: 9, since: 5 };
         let j = serde_json::to_string(&r).unwrap();
         assert!(j.contains("\"op\":\"app-mail-code\""), "{j}");
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+        let r = Request::SiteTotp { url: "https://accounts.firefox.com/".into() };
+        let j = serde_json::to_string(&r).unwrap();
+        assert!(j.contains("\"op\":\"site-totp\""), "{j}");
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
         let reply = Reply::no("x");
         let j = serde_json::to_string(&reply).unwrap();

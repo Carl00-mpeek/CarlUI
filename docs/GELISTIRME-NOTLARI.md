@@ -134,11 +134,11 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
+| 1.7.5 (2026-12-19) | 2FA kodu siteye kendiliğinden yazılıyor (adressiz 2FA kaydı giriş kaydına bağlanır), Firefox'ta Mozilla 2FA sayfasına adanın kendi düğmesi (`pagecode`), Vault/Kod düğmesinin başlık kuralları sıkılaştı; eklenti 1.9.0 |
 | 1.7.4 (2026-12-18) | Her monitöre ayrı parlaklık kaydırıcısı, Ayarlar → Ekranlar (karşıtlık, keskinlik, ses, renk modu); hızlı kurulum için `fast` profili |
 | 1.7.3 (2026-12-18) | Oyundan çıkınca dock hemen dönüyor; Windows 10 Alt+Tab ekranı tam ekran sayılmıyor |
 | 1.7.2 (2026-12-18) | Kar küreme aracı yarıda kalmıyor, pencerelerin arkasından geçiyor, dock'taki karı döküyor |
 | 1.7.1 (2026-12-17) | Dar pencere kenarına dökülen kar dock'u çökertmiyor |
-| 1.7.0 (2026-12-17) | Yıkılan kardan adam, gerçekçi kar, tam ekranda duran ada ve dock, ortak Hızlı Erişim |
 
 ## Performans kuralları (yeni modül yazarken)
 
