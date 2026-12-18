@@ -60,7 +60,7 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   düzenleme, şifreleri gizleme ve kendiliğinden silme. Tam ekran oyunda da
   oyunu küçültmeden açılır.
 - **Kontrol merkezi:** Tepsi ikonları, ses (çıkış aygıtı ve uygulama başına
-  ses), Wi-Fi (kabloyla bağlıyken Ethernet), Bluetooth, parlaklık.
+  ses), Wi-Fi (kabloyla bağlıyken Ethernet), Bluetooth, parlaklık (her monitöre ayrı kaydırıcı).
 - **Uyarılar:** CPU, GPU ya da SSD belirlediğin sıcaklığı geçince veya bir
   sürücü dolmak üzereyken bildirim gelir. Sınırlar **Ayarlar → Ada ve
   bildirimler → Uyarılar** bölümünde.

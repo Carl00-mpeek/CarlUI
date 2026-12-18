@@ -210,7 +210,7 @@ impl Panel {
         if !crate::radio_watch::running() {
             quick::query_radios(self.hwnd.0 as isize, WM_APP_RADIOS);
         }
-        quick::query_brightness(self.hwnd.0 as isize, WM_APP_BRIGHT);
+        quick::query_displays(self.hwnd.0 as isize, WM_APP_BRIGHT);
         Ok(())
     }
 
@@ -254,9 +254,6 @@ impl Panel {
         }
         self.state = State::Closing;
         self.unhook();
-        if self.dragging == Hit::Bright {
-            self.apply_brightness_now();
-        }
         self.dragging = Hit::None;
         let (Some(glass), Some(content), Some(accent), Some(chevron)) = (&self.glass, &self.content, &self.accent, &self.chevron) else {
             self.finish_close();

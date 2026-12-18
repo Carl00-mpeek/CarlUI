@@ -32,6 +32,9 @@ pub fn run(app: &mut App, dir: &Path) -> Result<()> {
             continue;
         }
         app.act(Act::Page(pg));
+        if pg == Page::Display {
+            crate::pages::display::wait(std::time::Duration::from_secs(20));
+        }
         shot(app, &dir.join(format!("set-{}.bmp", pg.arg())))?;
     }
     Ok(())

@@ -14,7 +14,7 @@ impl Panel {
         self.wifi = None;
         self.bt = None;
         self.vol = None;
-        self.bright = None;
+        self.bright.clear();
         self.audio_btn = None;
         self.devices.clear();
         self.device_rows.clear();
@@ -45,8 +45,8 @@ impl Panel {
                         top = true;
                     }
                 }
-                if self.brightness.is_some() {
-                    y = self.bright_row(gfx, content, y)?;
+                if !self.displays.is_empty() {
+                    y = self.bright_rows(gfx, content, y)?;
                     top = true;
                 }
                 if top {
@@ -57,7 +57,7 @@ impl Panel {
                 y = self.tiles(gfx, content, y)?;
                 y = self.toggles(gfx, content, y)?;
                 y = self.volume_row(gfx, content, y, true)?;
-                y = self.bright_row(gfx, content, y)?;
+                y = self.bright_rows(gfx, content, y)?;
                 if self.audio_open {
                     y = self.build_mixer(gfx, content, y)?;
                 }
@@ -130,11 +130,24 @@ impl Panel {
         Ok(y + (36.0 * self.s).round())
     }
 
-    /// Parlaklık kaydırıcısı (destekleniyorsa).
-    fn bright_row(&mut self, gfx: &Gfx, content: &ContainerVisual, y: f32) -> Result<f32> {
-        let Some(b) = self.brightness else { return Ok(y) };
-        self.bright = Some(self.slider(gfx, content, '\u{E706}', y, b, false)?);
-        Ok(y + (36.0 * self.s).round())
+    /// Parlaklığı ayarlanabilen her ekran için bir kaydırıcı. Birden çok ekran
+    /// varsa hangisinin ayarlandığı, kaydırıcının üstünde küçük yazıyla görünür.
+    fn bright_rows(&mut self, gfx: &Gfx, content: &ContainerVisual, mut y: f32) -> Result<f32> {
+        let s = self.s;
+        let pad = (16.0 * s).round();
+        for i in 0..self.displays.len() {
+            if self.many_displays {
+                let x = pad + 36.0 * s;
+                let t = self.text.render(gfx, &self.displays[i].name, 11.5 * s, false, self.width - x - pad, 0.7)?;
+                content.Children()?.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, x, y + (4.0 * s).round())?)?;
+                y += (14.0 * s).round();
+            }
+            let v = self.displays[i].brightness.unwrap_or(0.0);
+            let sl = self.slider(gfx, content, '\u{E706}', y, v, false)?;
+            self.bright.push(sl);
+            y += (36.0 * s).round();
+        }
+        Ok(y)
     }
 
     fn separator(&mut self, content: &ContainerVisual, y: f32) -> Result<f32> {
@@ -298,7 +311,7 @@ impl Panel {
         let comp = self.comp.clone();
         let sl = match which {
             Hit::Volume => self.vol.as_mut(),
-            Hit::Bright => self.bright.as_mut(),
+            Hit::Bright(i) => self.bright.get_mut(i),
             Hit::AppVol(i) => self.app_sliders.get_mut(i),
             _ => None,
         };
@@ -330,21 +343,15 @@ impl Panel {
                 }
                 self.set_app_muted_look(i);
             }
-            // DDC/CI yavaş: sürüklerken seyrek, bırakınca kesin uygula.
-            Hit::Bright => unsafe {
-                SetTimer(self.hwnd, TIMER_BRIGHT, 150, None);
-            },
+            // DDC/CI yavaş: değer sıraya girer, monitöre yetişebildiği kadarı
+            // ve mutlaka sonuncusu gider; kaydırıcı hiç beklemez.
+            Hit::Bright(i) => {
+                if let Some(d) = self.displays.get_mut(i) {
+                    d.brightness = Some(v);
+                    displays::set(&d.id, displays::BRIGHTNESS, displays::Level::Part(v));
+                }
+            }
             _ => {}
-        }
-    }
-
-    pub fn apply_brightness_now(&self) {
-        unsafe {
-            let _ = KillTimer(self.hwnd, TIMER_BRIGHT);
-        }
-        if let Some(b) = &self.bright {
-            let v = b.value;
-            std::thread::spawn(move || quick::brightness_set(v));
         }
     }
 }

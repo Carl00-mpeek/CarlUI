@@ -1,8 +1,8 @@
-﻿# Geliştirme: target\release'deki değişen exe'leri kurulu CarlUI'nin üstüne
+﻿# Geliştirme: target\fast'taki değişen exe'leri kurulu CarlUI'nin üstüne
 # kopyalar ve yalnızca değişen modülleri yeniden başlatır.
 #
 #   .\tools\hot-install.ps1           # yalnızca kopyala
-#   .\tools\hot-install.ps1 -Build    # önce cargo build --release --workspace
+#   .\tools\hot-install.ps1 -Build    # önce hızlı derleme (`fast` profili, kurucu hariç)
 #
 # Kilitli exe (çalışan program) silinemez ama yeniden adlandırılabilir: eskisi
 # `<ad>.exe.tN` olur, yenisi yerine konur. carlui.exe (gözetmen) ASLA
@@ -14,14 +14,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$src = Join-Path $root 'target\release'
+$src = Join-Path $root 'target\fast'
 
 if ($Build) {
     Push-Location $root
     # cargo ilerlemeyi stderr'e yazar; 'Stop' altında yönlendirilince PS 5.1
     # bunu ölümcül hata sayar. Derleme süresince gevşetilir, sonuç çıkış kodundan.
     $ErrorActionPreference = 'Continue'
-    try { cargo build --release --workspace; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
+    try { cargo build --profile fast --workspace --exclude carlui-setup; if ($LASTEXITCODE) { throw "derleme başarısız" } } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 }
 if (-not (Test-Path $Dest)) { throw "kurulum yok: $Dest" }
 

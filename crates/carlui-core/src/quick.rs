@@ -126,15 +126,8 @@ fn with_primary_physical<R>(f: impl Fn(HANDLE) -> Option<R>) -> Option<R> {
     }
 }
 
-/// Ana monitörün parlaklığı 0..1 (DDC/CI desteklenmiyorsa None).
-pub fn brightness_get() -> Option<f32> {
-    with_primary_physical(|h| unsafe {
-        let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
-        (GetMonitorBrightness(h, &mut min, &mut cur, &mut max) != 0 && max > min).then(|| (cur - min) as f32 / (max - min) as f32)
-    })
-}
-
-/// Parlaklığı ayarlar; monitör DDC/CI desteklemiyorsa false.
+/// Ana ekranın parlaklığını ayarlar; monitör DDC/CI desteklemiyorsa false.
+/// Öbür ekranlar için bkz. `displays`.
 pub fn brightness_set(v: f32) -> bool {
     with_primary_physical(|h| unsafe {
         let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);

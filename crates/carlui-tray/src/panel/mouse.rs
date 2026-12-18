@@ -47,10 +47,8 @@ impl Panel {
                 return Hit::VolumeIcon;
             }
         }
-        if let Some(sl) = &self.bright {
-            if contains(&sl.hit, lx, ly) {
-                return Hit::Bright;
-            }
+        if let Some(i) = self.bright.iter().position(|sl| contains(&sl.hit, lx, ly)) {
+            return Hit::Bright(i);
         }
         self.cells.iter().position(|c| contains(&c.rect, lx, ly)).map(Hit::Cell).unwrap_or(Hit::None)
     }
@@ -59,7 +57,7 @@ impl Panel {
         if self.state != State::Open {
             return;
         }
-        if matches!(self.dragging, Hit::Volume | Hit::Bright | Hit::AppVol(_)) {
+        if matches!(self.dragging, Hit::Volume | Hit::Bright(_) | Hit::AppVol(_)) {
             self.set_slider_from_x(self.dragging, x, false);
             return;
         }
@@ -90,7 +88,7 @@ impl Panel {
         self.pressed = h;
         match h {
             Hit::Button => return true,
-            Hit::Volume | Hit::Bright | Hit::AppVol(_) => {
+            Hit::Volume | Hit::Bright(_) | Hit::AppVol(_) => {
                 self.dragging = h;
                 unsafe {
                     SetCapture(self.hwnd);
@@ -114,9 +112,6 @@ impl Panel {
         if self.dragging != Hit::None {
             unsafe {
                 let _ = ReleaseCapture();
-            }
-            if self.dragging == Hit::Bright {
-                self.apply_brightness_now();
             }
             self.dragging = Hit::None;
             return None;

@@ -12,6 +12,7 @@ pub mod ai;
 pub mod bus;
 pub mod config;
 pub mod crash;
+pub mod displays;
 pub mod dpapi;
 pub mod filedlg;
 pub mod folders;

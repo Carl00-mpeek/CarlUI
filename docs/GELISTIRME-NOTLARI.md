@@ -3,22 +3,38 @@
 Windows 11 için Rust ile yazılmış masaüstü kabuğu: yüzen dock, tray paneli,
 üst bildirim alanı, başlatıcı. Tasarım dili: OneUI + Liquid Glass.
 
-## Mimari (hibrit)
+## Mimari
 
 | Parça | Teknoloji | Neden |
 |---|---|---|
 | Sürekli ekranda olanlar (dock, tray paneli, bildirimler) | Rust + Windows.UI.Composition | Animasyonlar Windows'un compositor'ünde çalışır, boşta CPU ≈ 0 |
-| Ayarlar penceresi | Tauri + React | Zengin form ekranı; sadece açıkken çalışır |
+| Ayarlar ve uygulama pencereleri (Dosyalar, Fotoğraflar, Vault, Görev Yöneticisi…) | Rust + Direct2D | Aynı cam görünüm; sadece açıkken çalışır |
 
 ```
 crates/
-  carlui-core   ortak çekirdek: ayar servisi, tema, log, olay yolu
-  carlui-ui     ortak görsel parçalar: cam yüzey, spring animasyon, ikonlar
-  carlui        ana süreç: görev çubuğu, koruyucu, modül denetleyici, tam ekran algılama
-  carlui-dock   dock modülü
-  carlui-tray   tepsi ikonları + kontrol merkezi paneli
-  carlui-island üstteki ada: saat, bildirimler, medya kontrolleri, arama
-  carlui-launcher arama mantığı (kütüphane): uygulama listesi, hesap, döviz, dosya, eylemler
+  Çekirdek ve ortak kütüphaneler
+    carlui-core      ayar servisi, tema, log, olay yolu, ekranlar (DDC/CI)
+    carlui-ui        cam yüzey, cam menü, spring animasyon, ikonlar
+    carlui-sys       donanım bilgisi (ada ve görev yöneticisi ortak kullanır)
+    carlui-launcher  arama mantığı: uygulama listesi, hesap, döviz, dosya, eylemler
+    carlui-clip      pano geçmişi
+    carlui-dl        indirme motoru
+    carlui-spotify   Spotify Web API
+    carlui-ai        bilgisayarda çalışan yapay zekâ modelleri
+  Sürekli çalışanlar
+    carlui           ana süreç: görev çubuğu, koruyucu, modül denetleyici, tam ekran algılama
+    carlui-dock      dock, canlı sahneler (kar, yağmur, gece)
+    carlui-tray      tepsi ikonları + kontrol merkezi
+    carlui-island    ada: saat, bildirim, medya, arama, pano, ekran görüntüsü
+    carlui-start     Win menüsü
+    carlui-expand    metin genişletici
+    carlui-sensors   CPU sıcaklığı (yetkili yardımcı)
+  Pencereler ve araçlar
+    carlui-settings, carlui-files, carlui-photos, carlui-vault, carlui-taskmgr,
+    carlui-office, carlui-calendar, carlui-clock, carlui-downloads,
+    carlui-convert, carlui-remover, carlui-replay, carlui-tools
+  Kurulum
+    carlui-setup     tek dosyalık kurucu (CarlUI-Setup.exe)
 ```
 
 Her modül ayrı bir süreçtir. Biri çökerse diğerleri çalışmaya devam eder,
@@ -82,6 +98,47 @@ GitHub Actions (`release.yml`) kurucuyu derler ve sürümü yayınlar.
 ```powershell
 .\target\release\carlui.exe --restore-taskbar
 ```
+
+## Çalışma şekli
+
+Değişiklikten yayına giden yol:
+
+| Adım | Komut | Not |
+|---|---|---|
+| 1. Kendi bilgisayarında dene | `tools\hot-install.ps1 -Build` | `fast` profiliyle derler (`target\fast`), yalnızca değişen modülleri yeniden başlatır. `-Build` olmadan çalıştırma: klasörde kalmış eski exe'leri kurar |
+| 2. Denetle | `tools\check.ps1` | CI'ın yaptığını yapar: testler + clippy (`-D warnings`). Tek crate için `-Crate carlui-dock` |
+| 3. Sürüm notunu yaz | `docs/release-notes.md` | Türkçe ve İngilizce, "CarlUI X.Y.Z" geçmeli |
+| 4. Yayınla | `tools\release.ps1` | Temiz çalışma klasörü ister (önce commit); testleri kendisi çalıştırır |
+
+- **Aynı anda tek derleme.** İki `cargo` birlikte çalışınca bellek ~15 GB'a
+  çıkıyor ve bilgisayar donuyor.
+- **Dağıtılan sürüm `release` ile derlenir**, `fast` yalnızca kendi bilgisayarın içindir.
+- **`target\` yedek değil, derleme çıktısıdır** ve zamanla onlarca GB olur.
+  Silinebilir; sonraki derleme baştan yapılır ve uzun sürer.
+
+### Büyük dosyaları bölme
+
+Bir dosya ~800 satırı geçince konusuna göre alt dosyalara ayrılır:
+`ui/draw.rs` → `ui/draw/bars.rs`, `ui/draw/list.rs`, …
+
+- Ana dosyada tipler, durum ve alt dosyaları anlatan "Dosyalar:" listesi kalır.
+  Bir şeyi ararken önce bu listeye bak.
+- Alt dosya kısa bir `//!` açıklaması ve `use super::*;` ile başlar, kendi
+  `impl` bloğunu taşır.
+- Taşınan özel öğeler `pub(super)` olur, daha genişi değil.
+- Bölme ile davranış değişikliği aynı commit'e girmez.
+
+## Son gelişmeler
+
+Ayrıntılar GitHub'daki sürüm notlarında.
+
+| Sürüm | Öne çıkan |
+|---|---|
+| 1.7.4 (2026-12-18) | Her monitöre ayrı parlaklık kaydırıcısı, Ayarlar → Ekranlar (karşıtlık, keskinlik, ses, renk modu); hızlı kurulum için `fast` profili |
+| 1.7.3 (2026-12-18) | Oyundan çıkınca dock hemen dönüyor; Windows 10 Alt+Tab ekranı tam ekran sayılmıyor |
+| 1.7.2 (2026-12-18) | Kar küreme aracı yarıda kalmıyor, pencerelerin arkasından geçiyor, dock'taki karı döküyor |
+| 1.7.1 (2026-12-17) | Dar pencere kenarına dökülen kar dock'u çökertmiyor |
+| 1.7.0 (2026-12-17) | Yıkılan kardan adam, gerçekçi kar, tam ekranda duran ada ve dock, ortak Hızlı Erişim |
 
 ## Performans kuralları (yeni modül yazarken)
 
@@ -224,7 +281,7 @@ Notlar:
 | 6 | Panel açıkken boş bir yere tıkla | Panel kapanır |
 | 7 | Ses kaydırıcısını sürükle / ikonuna tıkla | Sistem sesi değişir / sessize alınır |
 | 8 | Wi-Fi / Bluetooth kutucuğu | Radyoyu açar/kapatır (cihazda yoksa kutucuk soluk görünür) |
-| 9 | Parlaklık kaydırıcısı | DDC/CI destekleyen monitörde parlaklık değişir; desteklemiyorsa kaydırıcı gizlenir |
+| 9 | Parlaklık kaydırıcısı | DDC/CI destekleyen her monitörün kendi kaydırıcısı var ve yalnızca onu değiştirir; desteklemeyen için kaydırıcı gizlenir. Ayarlar → Ekranlar: ek ayarlar (karşıtlık, keskinlik, ses, renk modu) yalnızca monitör destekliyorsa görünür |
 | 10 | Panel açıkken tam ekrana geç | Panel kendiliğinden kapanır |
 | 11 | Görev Yöneticisi → `carlui-tray.exe` → sonlandır | Bir saniye içinde geri gelir; uygulamalar ikonlarını birkaç saniye içinde (her biri kendi hızında) yeniden gönderir |
 
@@ -442,5 +499,5 @@ hold_notes = true           # oyunda gelen bildirimleri sakla, çıkınca göste
 5. ✅ Arama (adada) + hızlı başlangıç + ayarlanabilir kısayollar + kapak rengi
 6. ✅ Pano (Win+V, resim görüntüleyici, yerinde metin düzenleme, silme onayı + geri al, gizli kayıtlar, eski Pano'dan içeri aktarma)
 7. ✅ Oyun modu (arayüz gizlenir, oyunda gelen bildirimler sonraya saklanır)
-8. Ayarlar ekranı (Tauri + React)
-9. Yükleyici
+8. ✅ Ayarlar ekranı (Rust, `carlui-settings`)
+9. ✅ Yükleyici (`carlui-setup`)

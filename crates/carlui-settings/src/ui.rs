@@ -354,20 +354,31 @@ impl Flow {
     /// Sayısal ayar: `min..max`, `step` adımla; `fmt` değerin yazısı.
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, p: &mut P, label: &str, info: &str, value: f32, min: f32, max: f32, step: f32, fmt: impl Fn(f32) -> String, set: impl Fn(&mut Config, f32) + 'static) {
-        let r = self.row(p, label, info, 300.0);
-        let tr = R::new(r.right() - 16.0 - 200.0, r.y + r.h / 2.0 - 2.0, 200.0, 4.0);
-        let frac = ((value - min) / (max - min)).clamp(0.0, 1.0);
-        p.text(&fmt(value), R::new(tr.x - 96.0, r.y, 84.0, r.h), 13.0, false, TEXT, 0.75, Align::Right);
-        let hot = p.hover(R::new(tr.x - 8.0, r.y, tr.w + 16.0, r.h));
-        p.bar(tr, frac, p.accent);
-        let kx = tr.x + tr.w * frac;
-        let k = if hot { 9.0 } else { 8.0 };
-        p.knob(kx, tr.y + 2.0, k);
+        let (tr, hit) = self.track(p, label, info, (value - min) / (max - min), &fmt(value));
         let setter = move |c: &mut Config, f: f32| {
             let v = min + f.clamp(0.0, 1.0) * (max - min);
             set(c, ((v / step).round() * step).clamp(min, max));
         };
-        p.hit(R::new(tr.x - 10.0, r.y, tr.w + 20.0, r.h), Act::Slider(Rc::new(setter), tr));
+        p.hit(hit, Act::Slider(Rc::new(setter), tr));
+    }
+
+    /// `slider` gibi; ama değer (0..1) ayar dosyasına değil `set`e gider
+    /// (ör. monitörün kendi ayarı). Bırakınca dosya kaydedilmez.
+    pub fn slider_live(&mut self, p: &mut P, label: &str, info: &str, frac: f32, text: &str, set: impl Fn(f32) + 'static) {
+        let (tr, hit) = self.track(p, label, info, frac, text);
+        p.hit(hit, Act::Live(Rc::new(move |f: f32| set(f.clamp(0.0, 1.0))), tr));
+    }
+
+    /// Kaydırıcı satırını çizer; dönen: (iz, tıklanabilir alan).
+    fn track(&mut self, p: &mut P, label: &str, info: &str, frac: f32, text: &str) -> (R, R) {
+        let r = self.row(p, label, info, 300.0);
+        let tr = R::new(r.right() - 16.0 - 200.0, r.y + r.h / 2.0 - 2.0, 200.0, 4.0);
+        let frac = frac.clamp(0.0, 1.0);
+        p.text(text, R::new(tr.x - 96.0, r.y, 84.0, r.h), 13.0, false, TEXT, 0.75, Align::Right);
+        let hot = p.hover(R::new(tr.x - 8.0, r.y, tr.w + 16.0, r.h));
+        p.bar(tr, frac, p.accent);
+        p.knob(tr.x + tr.w * frac, tr.y + 2.0, if hot { 9.0 } else { 8.0 });
+        (tr, R::new(tr.x - 10.0, r.y, tr.w + 20.0, r.h))
     }
 
     /// Birkaç seçenekten biri (bölümlü seçici).

@@ -66,6 +66,10 @@ pub enum Act {
     Edit(Rc<dyn Fn(&mut Config)>),
     /// Kaydırıcı: değer = fare konumunun izdeki oranı (0..1).
     Slider(Rc<dyn Fn(&mut Config, f32)>, R),
+    /// `Slider` gibi; ama ayar dosyasını değiştirmez (ör. monitörün kendi ayarı).
+    Live(Rc<dyn Fn(f32)>, R),
+    /// Ekranlar: monitörün renk modunu seç.
+    ColorMode(String, u8),
     Record(Key),
     OpenFile,
     /// Tarayıcı eklentisi: 0 klasörü aç, 1 Firefox eklenti sayfası, 2 Chrome/Edge eklenti sayfası.
@@ -134,6 +138,8 @@ pub struct App {
     scroll: HashMap<Page, f32>,
     max_scroll: HashMap<Page, f32>,
     drag: Option<(Rc<dyn Fn(&mut Config, f32)>, R)>,
+    /// Sürüklenen kaydırıcı ayar dosyasını değiştirmiyor (`Act::Live`).
+    drag_live: bool,
     reload: Arc<Mutex<Option<Config>>>,
     saved: Option<Instant>,
     /// Açık metin formu (arama motoru ekleme).
@@ -191,6 +197,13 @@ impl App {
         self.saved = Some(Instant::now());
         unsafe {
             SetTimer(self.hwnd, 1, 1600, None);
+        }
+    }
+
+    /// Ekranlar sayfası açıksa monitör değerlerini yeniden okur.
+    fn refresh_displays(&self, full: bool) {
+        if self.page == Page::Display {
+            pages::display::load(self.hwnd, full);
         }
     }
 
@@ -267,6 +280,9 @@ impl App {
                 }
                 self.page = pg;
                 self.error = None;
+                if pg == Page::Display {
+                    pages::display::load(self.hwnd, true);
+                }
             }
             Act::Edit(f) => {
                 f(&mut self.cfg);
@@ -276,10 +292,16 @@ impl App {
             Act::Slider(f, track) => {
                 f(&mut self.cfg, (self.mouse.0 - track.x) / track.w);
                 self.drag = Some((f, track));
+                self.drag_live = false;
                 unsafe {
                     SetCapture(self.hwnd);
                 }
             }
+            Act::Live(f, track) => {
+                self.act(Act::Slider(Rc::new(move |_, v| f(v)), track));
+                self.drag_live = true;
+            }
+            Act::ColorMode(id, mode) => pages::display::set_mode(self.hwnd, &id, mode),
             Act::Record(k) => {
                 if self.recording == Some(k) {
                     self.stop_recording();
@@ -823,7 +845,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             with_app(|a| {
                 if a.drag.take().is_some() {
                     let _ = ReleaseCapture();
-                    a.save();
+                    if !std::mem::take(&mut a.drag_live) {
+                        a.save();
+                    }
                     a.invalidate();
                 }
             });
@@ -891,7 +915,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     a.stop_recording();
                     a.invalidate();
                 });
+            } else {
+                // Parlaklık bu arada dock panelinden değişmiş olabilir.
+                with_app(|a| a.refresh_displays(false));
             }
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_DISPLAYCHANGE => {
+            with_app(|a| a.refresh_displays(true));
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_DPICHANGED => {
@@ -1026,6 +1057,7 @@ fn main() -> Result<()> {
             scroll: HashMap::new(),
             max_scroll: HashMap::new(),
             drag: None,
+            drag_live: false,
             reload,
             saved: None,
             input: None,
@@ -1067,6 +1099,8 @@ fn main() -> Result<()> {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        // Son kaydırıcı değeri monitöre ulaşmadan süreç bitmesin.
+        carlui_core::displays::finish(std::time::Duration::from_millis(500));
         // Direct2D hedefi (ve D3D aygıtı) süreç kapanmadan bırakılır; ana iş
         // parçacığının thread_local'i çıkışta düşürülmez. Açık kalınca Windows
         // 10'da (ör. NVIDIA sürücüsüyle) kapanış takılıp 0x87A (2170) hatası

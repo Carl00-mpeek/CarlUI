@@ -54,7 +54,7 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   editing, hidden passwords that delete themselves. Opens over fullscreen
   games without minimizing them.
 - **Control center:** Tray icons, volume (output device and per-app volume),
-  Wi-Fi (Ethernet when wired), Bluetooth, brightness.
+  Wi-Fi (Ethernet when wired), Bluetooth, brightness (one slider per monitor).
 - **Alerts:** A notification when the CPU, GPU or an SSD passes the
   temperature you set, or when a drive is almost full. Limits are in
   **Settings → Island and notifications → Alerts**.

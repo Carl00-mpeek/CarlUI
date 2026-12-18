@@ -27,7 +27,10 @@ use crate::{
     host::Host,
     quick::{self, Radios, Volume},
 };
-use carlui_core::theme::Theme;
+use carlui_core::{
+    displays::{self, Display},
+    theme::Theme,
+};
 use carlui_ui::{
     gfx::Gfx,
     glass::{color, v2, v3, Glass},
@@ -60,7 +63,6 @@ pub const WM_APP_OUTSIDE: u32 = WM_APP + 32;
 /// Ağ taraması bitti (ağ panelinin listesi yenilenir).
 pub const WM_APP_NETS: u32 = WM_APP + 33;
 pub const TIMER_HIDE: usize = 41;
-pub const TIMER_BRIGHT: usize = 42;
 pub const TIMER_REGION: usize = 43;
 /// Sağ tıkla açılan uygulama menüsü izlenir (seçilen komut pencere açarsa panel çekilir).
 pub const TIMER_MENU: usize = 44;
@@ -111,7 +113,8 @@ enum Hit {
     Bluetooth,
     VolumeIcon,
     Volume,
-    Bright,
+    /// Parlaklık kaydırıcısı (`displays` sırası).
+    Bright(usize),
     Button,
     /// Ses kaydırıcısının yanındaki ses bölümü düğmesi.
     AudioBtn,
@@ -238,7 +241,7 @@ pub fn app_window_in_front() -> bool {
 }
 
 pub fn query_brightness_at_start(panel: HWND) {
-    quick::query_brightness(panel.0 as isize, WM_APP_BRIGHT);
+    quick::query_displays(panel.0 as isize, WM_APP_BRIGHT);
 }
 
 fn contains(r: &RECT, x: i32, y: i32) -> bool {
@@ -278,10 +281,14 @@ pub struct Panel {
     wifi: Option<Tile>,
     bt: Option<Tile>,
     vol: Option<Slider>,
-    bright: Option<Slider>,
+    /// `displays` ile aynı sırada.
+    bright: Vec<Slider>,
     radios: Radios,
     volume: Option<Volume>,
-    brightness: Option<f32>,
+    /// Parlaklığı ayarlanabilen ekranlar, soldan sağa.
+    displays: Vec<Display>,
+    /// Birden çok ekran bağlı: kaydırıcıların üstünde ekran adı yazar.
+    many_displays: bool,
     dragging: Hit,
     icon_cache: HashMap<(isize, u32), CompositionDrawingSurface>,
     hook: HHOOK,
@@ -356,10 +363,11 @@ impl Panel {
             wifi: None,
             bt: None,
             vol: None,
-            bright: None,
+            bright: Vec::new(),
             radios: Radios::default(),
             volume: Volume::new(),
-            brightness: None,
+            displays: Vec::new(),
+            many_displays: false,
             dragging: Hit::None,
             icon_cache: HashMap::new(),
             hook: HHOOK::default(),
@@ -472,12 +480,28 @@ impl Panel {
         }
     }
 
-    pub fn has_brightness(&self) -> bool {
-        self.brightness.is_some()
-    }
-
-    pub fn set_brightness_known(&mut self, v: Option<f32>) {
-        self.brightness = v;
+    /// Yeni okunan ekranları alır. Aynı ekranlarsa kaydırıcılar yerinde yeni
+    /// değerlerine kayar; dönüş: ekranlar değişti, içerik yeniden kurulmalı.
+    pub fn set_displays(&mut self, all: Vec<Display>) -> bool {
+        if matches!(self.dragging, Hit::Bright(_)) {
+            return false;
+        }
+        let many = all.len() > 1;
+        let list: Vec<Display> = all.into_iter().filter(|d| d.brightness.is_some()).collect();
+        let face = |l: &[Display]| l.iter().map(|d| (d.id.clone(), d.name.clone())).collect::<Vec<_>>();
+        let changed = many != self.many_displays || face(&list) != face(&self.displays);
+        self.many_displays = many;
+        self.displays = list;
+        if !changed {
+            let comp = self.comp.clone();
+            for (sl, d) in self.bright.iter_mut().zip(&self.displays) {
+                let v = d.brightness.unwrap_or(sl.value);
+                if (v - sl.value).abs() > 0.004 && (self.motion.speed <= 0.0 || Self::glide_slider(&comp, sl, v, SLIDER_GLIDE_MS).is_err()) {
+                    Self::apply_slider(sl, v);
+                }
+            }
+        }
+        changed
     }
 }
 

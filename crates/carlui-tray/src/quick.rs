@@ -1,7 +1,7 @@
 //! Bu modül kontrol merkezinin hızlı ayarlarını çözüyor:
 //! - **Ses:** Varsayılan çıkış aygıtının ana ses seviyesi (WASAPI).
-//! - **Parlaklık:** Harici monitörlerde DDC/CI üzerinden. Desteklemeyen
-//!   monitörde kaydırıcı hiç gösterilmez.
+//! - **Parlaklık:** Harici monitörlerde DDC/CI üzerinden, her ekran için ayrı
+//!   (`carlui_core::displays`). Desteklemeyen monitörde kaydırıcı hiç gösterilmez.
 //! - **Wi-Fi / Bluetooth:** Windows'un radyo API'si (ayarlar uygulamasındaki
 //!   anahtarlarla aynı).
 //!
@@ -9,7 +9,9 @@
 //! radyo çağrıları yavaş olabildiği (50–300 ms) için burada arka plan iş
 //! parçacığında yapılır; sonuç panele mesajla döner.
 
-pub use carlui_core::quick::{brightness_set, Volume};
+pub use carlui_core::quick::Volume;
+use carlui_core::displays::{self, Display};
+use std::sync::Mutex;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     System::WinRT::*,
@@ -89,12 +91,24 @@ pub fn set_radio(bluetooth: bool, on: bool, notify: isize, msg: u32) {
     });
 }
 
-/// Parlaklığı arka planda okur; wParam = 0..1000 (yoksa usize::MAX).
-pub fn query_brightness(notify: isize, msg: u32) {
+/// Son okunan ekran listesi; mesajı alan pencere [`take_displays`] ile alır.
+static DISPLAYS: Mutex<Option<Vec<Display>>> = Mutex::new(None);
+
+/// Ekranları ve parlaklıklarını arka planda okur, bitince `msg` gönderir.
+pub fn query_displays(notify: isize, msg: u32) {
     std::thread::spawn(move || {
-        let v = carlui_core::quick::brightness_get().map(|b| (b * 1000.0) as usize).unwrap_or(usize::MAX);
-        post(notify, msg, v);
+        let before = displays::writes();
+        let list = displays::list();
+        // Okurken kaydırıcı oynatıldıysa değerler eskidir.
+        if displays::writes() == before {
+            *DISPLAYS.lock().unwrap_or_else(|e| e.into_inner()) = Some(list);
+            post(notify, msg, 0);
+        }
     });
+}
+
+pub fn take_displays() -> Option<Vec<Display>> {
+    DISPLAYS.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 #[cfg(test)]

@@ -127,6 +127,14 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Geliştirme: kendi bilgisayarına hızlı kurulum (tools\hot-install.ps1).
+# Dağıtılan sürüm her zaman `release` ile derlenir.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 # CI clippy'yi `-D warnings` ile çalıştırır. Aşağıdakiler bilinçli tercih ya
 # da bu kod tabanında yanlış alarm veren biçem kuralları.
 [workspace.lints.clippy]

@@ -9,6 +9,7 @@ mod applist;
 mod clipboard;
 mod contacts;
 mod cursor;
+pub mod display;
 mod dock;
 mod dock_live;
 mod downloads;
@@ -43,6 +44,7 @@ use crate::{ui::Flow, ui::P, App};
 pub enum Page {
     General,
     Look,
+    Display,
     Dock,
     Island,
     Downloads,
@@ -57,12 +59,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 13] = [Page::General, Page::Look, Page::Dock, Page::Island, Page::Downloads, Page::Search, Page::Clipboard, Page::Tools, Page::Ai, Page::Game, Page::Vault, Page::Shortcuts, Page::Update];
+    pub const ALL: [Page; 14] = [Page::General, Page::Look, Page::Display, Page::Dock, Page::Island, Page::Downloads, Page::Search, Page::Clipboard, Page::Tools, Page::Ai, Page::Game, Page::Vault, Page::Shortcuts, Page::Update];
 
     pub fn title(self) -> &'static str {
         match self {
             Page::General => carlui_core::t!("Genel", "General"),
             Page::Look => carlui_core::t!("Görünüm", "Appearance"),
+            Page::Display => carlui_core::t!("Ekranlar", "Displays"),
             Page::Dock => "Dock",
             Page::Island => carlui_core::t!("Ada ve bildirimler", "Island and notifications"),
             Page::Downloads => carlui_core::t!("İndirmeler", "Downloads"),
@@ -81,6 +84,7 @@ impl Page {
         match self {
             Page::General => '\u{E713}',
             Page::Look => '\u{E790}',
+            Page::Display => '\u{E7F4}',
             Page::Dock => '\u{E75B}',
             Page::Island => '\u{EA8F}',
             Page::Downloads => '\u{E896}',
@@ -100,6 +104,7 @@ impl Page {
         match self {
             Page::General => "general",
             Page::Look => "look",
+            Page::Display => "display",
             Page::Dock => "dock",
             Page::Island => "island",
             Page::Downloads => "downloads",
@@ -119,6 +124,7 @@ impl Page {
         Some(match s.to_lowercase().as_str() {
             "general" | "genel" => Page::General,
             "look" | "theme" | "gorunum" | "görünüm" => Page::Look,
+            "display" | "displays" | "ekran" | "ekranlar" | "brightness" | "parlaklik" | "parlaklık" => Page::Display,
             "dock" => Page::Dock,
             "island" | "ada" | "sensors" | "sicaklik" | "sıcaklık" => Page::Island,
             "downloads" | "indirmeler" | "indirme" => Page::Downloads,
@@ -147,6 +153,7 @@ pub fn paint_page(app: &App, page: Page, p: &mut P, f: &mut Flow) {
     match page {
         Page::General => general::paint(app, p, f),
         Page::Look => look::paint(app, p, f),
+        Page::Display => display::paint(app, p, f),
         Page::Dock => dock::paint(app, p, f),
         Page::Island => island::paint(app, p, f),
         Page::Downloads => downloads::paint(app, p, f),

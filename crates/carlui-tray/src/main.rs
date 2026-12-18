@@ -345,7 +345,6 @@ extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_TIMER => {
                 with_app(|a| match wp.0 {
                     panel::TIMER_HIDE => a.panel.finish_close(),
-                    panel::TIMER_BRIGHT => a.panel.apply_brightness_now(),
                     panel::TIMER_REGION => {
                         let App { gfx, host, panel, .. } = a;
                         panel.opening_done(gfx, host);
@@ -394,12 +393,10 @@ extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 LRESULT(0)
             }
             panel::WM_APP_BRIGHT => {
-                let v = (wp.0 != usize::MAX).then(|| wp.0 as f32 / 1000.0);
                 with_app(|a| {
-                    let known_before = a.panel.has_brightness();
-                    a.panel.set_brightness_known(v);
-                    // Parlaklık desteği ilk kez öğrenildiyse kaydırıcıyı eklemek için yenile.
-                    if v.is_some() != known_before {
+                    let Some(list) = quick::take_displays() else { return };
+                    // Ekran eklendi/çıktı (ya da ilk kez öğrenildi): kaydırıcılar yeniden kurulur.
+                    if a.panel.set_displays(list) {
                         let App { gfx, host, panel, .. } = a;
                         panel.refresh(gfx, host);
                     }
