@@ -12,9 +12,10 @@ use windows::Win32::{
 };
 
 /// CarlUI.Shot: ekran görüntüsü düzenleyicisi tüm ekranı kaplar ama oyun değildir.
-/// XamlExplorerHostIslandWindow (Alt+Tab / görev görünümü), Shell_SystemDim (UAC
+/// XamlExplorerHostIslandWindow (Alt+Tab / görev görünümü; Windows 10'da
+/// MultitaskingViewFrame), Shell_SystemDim (UAC
 /// karartması) ve ForegroundStaging (pencere geçişi) de monitörü kaplayan kabuk yüzeyleridir.
-const SHELL_CLASSES: [&str; 9] = [
+const SHELL_CLASSES: [&str; 10] = [
     "Progman",
     "WorkerW",
     "Shell_TrayWnd",
@@ -22,6 +23,7 @@ const SHELL_CLASSES: [&str; 9] = [
     "CarlUI.Host",
     "CarlUI.Shot",
     "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
     "Shell_SystemDim",
     "ForegroundStaging",
 ];

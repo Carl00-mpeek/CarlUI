@@ -57,7 +57,7 @@ impl App {
                 // Windows görev çubuğu gibi: yalnızca kendi monitöründeki tam ekranda gizlen.
                 let active = active && carlui_core::win::fullscreen_here(self.hwnd, &monitor);
                 if active {
-                    // Bekleyen uyanış iptal: oyuna 5 sn dolmadan geri dönüldü.
+                    // Bekleyen uyanış iptal: süre dolmadan oyuna geri dönüldü.
                     unsafe {
                         let _ = KillTimer(self.hwnd, TIMER_FS_RESUME);
                     }
@@ -71,7 +71,7 @@ impl App {
                     // gelir: tıklama/sağ tık menüsü bitmeden dock'u gizleme.
                     self.hide_for_fullscreen();
                 } else if self.fullscreen {
-                    // Çıkışta hemen dönülmez: 5 sn sonra wake_from_fullscreen uyandırır.
+                    // Odak olayları yatışınca (FS_RESUME_MS) wake_from_fullscreen uyandırır.
                     unsafe {
                         SetTimer(self.hwnd, TIMER_FS_RESUME, FS_RESUME_MS, None);
                     }

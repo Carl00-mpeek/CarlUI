@@ -78,10 +78,11 @@ const DISPLAY_SETTLE_MS: u32 = 600;
 /// gizleme ertelenir; bu zamanlayıcı iş bitince yeniden bakar.
 const TIMER_FS_HIDE: usize = 36;
 const FS_HIDE_RECHECK_MS: u32 = 400;
-/// Tam ekrandan çıkınca dock hemen dönmez: oyundan alt-tab/çözünürlük değişimi
-/// sırasında art arda gelen olaylar yatışsın, sonra tek seferde uyanılır.
+/// Tam ekrandan çıkınca art arda gelen odak olayları tek uyanışa insin diye çok
+/// kısa beklenir; göze gecikme gibi gelmemeli. Çözünürlük değişimini ayrıca
+/// TIMER_DISPLAY toparlar, oyuna dönülürse dock yeniden gizlenir.
 const TIMER_FS_RESUME: usize = 37;
-const FS_RESUME_MS: u32 = 5000;
+const FS_RESUME_MS: u32 = 250;
 
 struct App {
     gfx: Gfx,
@@ -366,7 +367,7 @@ impl App {
         self.dock.set_suppressed(true);
     }
 
-    /// Tam ekrandan çıkıştan 5 sn sonra: dock'u geri getir, kancaları aç,
+    /// Tam ekrandan çıkıştan hemen sonra (FS_RESUME_MS): dock'u geri getir, kancaları aç,
     /// ekran değiştiyse yeniden kur, canlı sahneyi sürdür.
     fn wake_from_fullscreen(&mut self) {
         unsafe {

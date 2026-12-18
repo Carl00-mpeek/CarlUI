@@ -307,6 +307,11 @@ unsafe extern "system" fn on_explorer_show(_: HWINEVENTHOOK, _: u32, hwnd: HWND,
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     with_host(|h| {
         check_fullscreen(h);
+        // Oyun kapanırken Windows bir an daha "tam ekran" diyebilir: 1,5 sn'lik
+        // yoklamayı beklemeden bir kez daha bak ki dock gecikmesin.
+        if h.fullscreen.active {
+            SetTimer(h.hwnd, TIMER_FS_SOON, 300, None);
+        }
         hotkey::sync_rename(h.hwnd, &h.cfg);
         if fullscreen::desktop_is_foreground() {
             h.bus.publish(&Event::ShowDesktop);
