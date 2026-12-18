@@ -1,17 +1,21 @@
 ## Türkçe
 
-**CarlUI 1.7.3: oyundan çıkınca dock hemen geliyor.**
+**CarlUI 1.7.4: her monitörün kendi parlaklık ayarı var.**
 
-**Düzeltmeler**
-- **Oyundan çıkış:** Oyun ya da tam ekran video kapanınca dock artık 5 saniye beklemiyor, hemen geri geliyor.
-- **Alt+Tab:** Windows 10'da Alt+Tab ekranı tam ekran uygulama sanılmıyor; bu yüzden dock kaybolmuyor.
+**Yenilikler**
+- **Birden çok ekran:** Dock'taki ok panelinde her monitör için adı yazan ayrı bir parlaklık kaydırıcısı var.
+- **Ayarlar → Ekranlar:** Yeni sayfada parlaklığın yanında, monitör destekliyorsa karşıtlık, keskinlik, monitör sesi ve renk modu da ayarlanıyor. Değerler monitörün kendisinde saklanıyor.
+
+Monitörün DDC/CI desteklemesi gerekir; kaydırıcı çıkmıyorsa monitörün kendi menüsünden DDC/CI'ı aç.
 
 ---
 
 ## English
 
-**CarlUI 1.7.3: the dock comes back right after a game.**
+**CarlUI 1.7.4: each monitor has its own brightness control.**
 
-**Fixes**
-- **Leaving a game:** When a game or fullscreen video closes, the dock no longer waits 5 seconds. It comes back right away.
-- **Alt+Tab:** On Windows 10, the Alt+Tab screen is no longer mistaken for a fullscreen app, so it doesn't make the dock disappear.
+**New**
+- **Multiple displays:** The dock's arrow panel has a separate, named brightness slider for each monitor.
+- **Settings → Displays:** Besides brightness, the new page adjusts contrast, sharpness, monitor volume and color mode when the monitor supports them. The values are stored in the monitor itself.
+
+The monitor must support DDC/CI. If a slider is missing, turn on DDC/CI in the monitor's own menu.
