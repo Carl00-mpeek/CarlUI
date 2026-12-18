@@ -8,6 +8,10 @@
 //! çizilmez (`ledge::visible`). Her yüzeyin kendi küçük çizim yüzeyi vardır ve
 //! yalnızca kar gözle görülür değiştiğinde yeniden çizilir; karelerde yalnızca
 //! ışığın konumu/saydamlığı gönderilir.
+//!
+//! Dosyalar:
+//! - `geom`: Kenar ölçüleri: pencere çerçevesi, yuvarlak köşe ve karın düştüğü yer
+//! - `draw`: Kar ve ıslaklığın Direct2D çizimi
 
 use super::{
     ledge::{max_height, overlapping, visible, Edge, Ledge, Ledges, Shed, R4, ROUGH},
@@ -43,6 +47,11 @@ use windows::{
     },
     UI::Composition::{Desktop::DesktopWindowTarget, *},
 };
+
+mod draw;
+mod geom;
+use draw::*;
+use geom::*;
 
 /// Hangi hava.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,41 +94,6 @@ const DRIFT_DEPTH: f32 = 2.6;
 const _: () = assert!(DRIFT_DEPTH <= PEAK, "alt birikinti ayrılan yüksekliğe sığmalı");
 
 type C = (u8, u8, u8);
-
-fn col(c: C, a: f32) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.0 as f32 / 255.0, g: c.1 as f32 / 255.0, b: c.2 as f32 / 255.0, a }
-}
-
-fn pt(x: f32, y: f32) -> D2D_POINT_2F {
-    D2D_POINT_2F { x, y }
-}
-
-/// Sabit karışım: aynı sütun her çizimde aynı kararı versin (titreme yok).
-fn hash(a: u32, b: u32) -> u32 {
-    let mut x = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x2C1B_3C6D);
-    x ^ (x >> 12)
-}
-
-unsafe fn linear(dc: &ID2D1DeviceContext, y0: f32, y1: f32, c0: D2D1_COLOR_F, c1: D2D1_COLOR_F) -> Result<ID2D1LinearGradientBrush> {
-    let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: c0 }, D2D1_GRADIENT_STOP { position: 1.0, color: c1 }];
-    let rt: &ID2D1RenderTarget = dc;
-    let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-    let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, y0), endPoint: pt(0.0, y1) };
-    dc.CreateLinearGradientBrush(&props, None, &coll)
-}
-
-/// Yağmur ışığının bitmap'i: yatay, yumuşak beyaz parıltı.
-unsafe fn draw_glint(dc: &ID2D1DeviceContext) -> Result<()> {
-    let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: col((255, 255, 255), 0.95) }, D2D1_GRADIENT_STOP { position: 1.0, color: col((235, 245, 255), 0.0) }];
-    let rt: &ID2D1RenderTarget = dc;
-    let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: pt(32.0, 4.0), gradientOriginOffset: pt(0.0, 0.0), radiusX: 32.0, radiusY: 4.0 };
-    let b = dc.CreateRadialGradientBrush(&props, None, &coll)?;
-    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(32.0, 4.0), radiusX: 32.0, radiusY: 4.0 }, &b);
-    Ok(())
-}
 
 /// Bir yüzeyin görselleri.
 struct Slot {
@@ -923,221 +897,4 @@ impl Drop for LedgeView {
             let _ = DestroyWindow(self.hwnd);
         }
     }
-}
-
-/// Kenarın kendisinin örtülü sayıldığı ince şerit (kenarın hemen altı).
-fn edge_band(s: f32) -> i32 {
-    (2.0 * s).ceil() as i32
-}
-
-/// Windows 11 mi (bir kez okunur).
-fn win11() -> bool {
-    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V.get_or_init(carlui_core::os::is_win11)
-}
-
-/// `(x, y)` noktasından düşen kar nereye iner: altındaki, o x'te görünen en
-/// yakın yüzey ve karının üstünün ekran y'si.
-fn landing(list: &[Ledge], x: f32, y: f32) -> Option<(isize, f32)> {
-    list.iter()
-        .filter(|l| l.edge.y as f32 > y + 1.0 && l.edge.spans.iter().any(|&(a, b)| x >= a as f32 && x <= b as f32))
-        .min_by_key(|l| l.edge.y)
-        .map(|l| (l.edge.key, l.edge.y as f32 - l.height_at(x)))
-}
-
-/// Gölgesiz görünen pencere çerçevesi (DWM), yoksa pencere dikdörtgeni.
-unsafe fn frame_rect(h: HWND) -> Option<RECT> {
-    let mut r = RECT::default();
-    if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_ok() && r.right > r.left {
-        return Some(r);
-    }
-    GetWindowRect(h, &mut r).ok().map(|_| r)
-}
-
-/// Adanın görünen kısmı: pencere bölgesinin kutusu (bölge yoksa pencerenin tamamı).
-unsafe fn island_rect(h: HWND) -> Option<RECT> {
-    let mut w = RECT::default();
-    GetWindowRect(h, &mut w).ok()?;
-    let mut b = RECT::default();
-    let kind: GDI_REGION_TYPE = GetWindowRgnBox(h, &mut b);
-    // 1 = NULLREGION: ada gizli (bölgesi boş), hiçbir şeyi örtmez; altındaki
-    // pencerenin karı silinmesin. 2 = SIMPLEREGION, 3 = COMPLEXREGION.
-    // 0 (bölge yok) ise pencerenin tamamı görünür sayılır.
-    match kind.0 {
-        1 => None,
-        2 | 3 if b.right > b.left && b.bottom > b.top => {
-            Some(RECT { left: w.left + b.left, top: w.top + b.top, right: w.left + b.right, bottom: w.top + b.bottom })
-        }
-        2 | 3 => None,
-        _ => Some(w),
-    }
-}
-
-/// Yüzeyin yuvarlak köşeleri: üst kenarın uçlarında yayın ne kadar aşağı indiği.
-#[derive(Clone, Copy)]
-struct Corner {
-    x0: f32,
-    x1: f32,
-    r: f32,
-}
-
-impl Corner {
-    fn new(x0: f32, x1: f32, r: f32) -> Self {
-        Self { x0, x1, r: r.clamp(0.0, (x1 - x0).max(0.0) * 0.5) }
-    }
-
-    /// `x`'te yayın üst kenardan aşağı inişi (düz kısımda 0).
-    fn drop(&self, x: f32) -> f32 {
-        let d = (x - self.x0).min(self.x1 - x).max(0.0);
-        if d >= self.r {
-            return 0.0;
-        }
-        let u = self.r - d;
-        self.r - (self.r * self.r - u * u).max(0.0).sqrt()
-    }
-
-    /// Yayın `depth` kadar indiği noktanın uca uzaklığı.
-    fn inset(&self, depth: f32) -> f32 {
-        if depth >= self.r {
-            return 0.0;
-        }
-        let v = self.r - depth;
-        self.r - (self.r * self.r - v * v).max(0.0).sqrt()
-    }
-
-    /// Aralığı uçlardan `inset` kadar kırpar; boş kalırsa `None`.
-    fn clip(&self, a: f32, b: f32, inset: f32) -> Option<(f32, f32)> {
-        let (a, b) = (a.max(self.x0 + inset), b.min(self.x1 - inset));
-        (b - a > 0.5).then_some((a, b))
-    }
-}
-
-/// Öndeki pencerelerin karın üstüne bindiği kısmı siler: kar onların arkasında
-/// kalır (kenar görünür kaldıkça kar bütünüyle kaybolmaz).
-unsafe fn erase(dc: &ID2D1DeviceContext, l: &Ledge, ha: i32) -> Result<()> {
-    if l.edge.hide.is_empty() {
-        return Ok(());
-    }
-    let (ox, oy) = (l.edge.x0, l.edge.y - ha);
-    let clear = dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
-    dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-    for &(a, t, b, bt) in &l.edge.hide {
-        dc.FillRectangle(&D2D_RECT_F { left: (a - ox) as f32, top: (t - oy) as f32, right: (b - ox) as f32, bottom: (bt - oy) as f32 }, &clear);
-    }
-    dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-    Ok(())
-}
-
-/// Bir yüzeyin karını ve ıslaklığını çizer. Kenar `ha` yüksekliğindedir.
-unsafe fn paint(dc: &ID2D1DeviceContext, l: &Ledge, ha: f32, hb: f32, s: f32, sheen: f32) -> Result<()> {
-    let x0 = l.edge.x0 as f32;
-    let max = max_height(1.0, s);
-    let seed = l.edge.key as u32;
-    // Köşe yayı: yuvarlak köşede kar tabanı yaya oturur, yay yüzeyin altına
-    // fazla indiği uçta kar hiç çizilmez (saydam köşenin üstünde asılı kalmasın).
-    let arc = Corner::new(l.edge.x0 as f32, l.edge.x1 as f32, l.edge.radius as f32);
-    let deep = arc.inset((hb - 2.0 * s).clamp(0.0, 5.0 * s));
-    let flat = arc.inset(0.5 * s);
-    // Islaklık: kenarda ince parlak çizgi, altında sönen ıslak şerit, birkaç boncuk.
-    if sheen > 0.0 {
-        let line = dc.CreateSolidColorBrush(&col((235, 245, 255), 0.45 * sheen), None)?;
-        let wet = linear(dc, ha + 0.8 * s, ha + hb, col((200, 220, 245), 0.18 * sheen), col((200, 220, 245), 0.0))?;
-        let bead = dc.CreateSolidColorBrush(&col((225, 238, 255), 0.55 * sheen), None)?;
-        let spark = dc.CreateSolidColorBrush(&col((255, 255, 255), 0.8 * sheen), None)?;
-        for &(a, b) in &l.edge.spans {
-            let Some((a, b)) = arc.clip(a as f32, b as f32, flat) else { continue };
-            let (a, b) = (a - x0, b - x0);
-            dc.FillRectangle(&D2D_RECT_F { left: a, top: ha - 0.5 * s, right: b, bottom: ha + 0.8 * s }, &line);
-            dc.FillRectangle(&D2D_RECT_F { left: a, top: ha + 0.8 * s, right: b, bottom: ha + hb }, &wet);
-            let step = 26.0 * s;
-            let mut k = (a / step).ceil() as i32;
-            while (k as f32) * step < b - 4.0 * s {
-                let hsh = hash(seed, k as u32);
-                if hsh.is_multiple_of(3) {
-                    let x = k as f32 * step + (hsh >> 8) as f32 % step * 0.5;
-                    let y = ha + 1.6 * s + ((hsh >> 16) % 3) as f32 * 0.6 * s;
-                    let r = (1.0 + ((hsh >> 20) % 3) as f32 * 0.3) * s;
-                    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(x, y), radiusX: r, radiusY: r * 1.15 }, &bead);
-                    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(x - 0.3 * r, y - 0.35 * r), radiusX: 0.35 * r, radiusY: 0.35 * r }, &spark);
-                }
-                k += 1;
-            }
-        }
-    }
-    if l.bare() {
-        return Ok(());
-    }
-    // Kar: sütun tepelerinden geçen dolu şekil, beyazdan buz mavisine.
-    let f = dc.GetFactory()?;
-    let fill = linear(dc, ha - max, ha, col((247, 250, 254), 0.97), col((216, 226, 241), 0.95))?;
-    // Tanecikler: buz mavisi gölgeli ve beyaz noktalar, karı pürüzlü gösterir.
-    let grain_dark = dc.CreateSolidColorBrush(&col((190, 205, 228), 0.55), None)?;
-    let grain_lite = dc.CreateSolidColorBrush(&col((255, 255, 255), 0.9), None)?;
-    let shade = linear(dc, ha, ha + 3.0 * s, col((20, 30, 50), 0.2), col((20, 30, 50), 0.0))?;
-    let glitter = dc.CreateSolidColorBrush(&col((255, 255, 255), 1.0), None)?;
-    for &(a, b) in &l.edge.spans {
-        let Some((sa, sb)) = arc.clip(a as f32, b as f32, deep) else { continue };
-        // Kar tabanı: düz kenarda `ha`, köşede yay boyunca aşağı.
-        let base = |x: f32| ha + 0.5 * s + arc.drop(x);
-        // Aralıkta ortalama kalınlık: altındaki gölge onunla koyulaşır.
-        let mut sum = 0.0;
-        let mut n = 0.0;
-        let g = f.CreatePathGeometry()?;
-        let sink = g.Open()?;
-        sink.BeginFigure(pt(sa - x0, base(sa)), D2D1_FIGURE_BEGIN_FILLED);
-        let mut x = sa;
-        loop {
-            let h = l.height_at(x);
-            sum += h;
-            n += 1.0;
-            // Tepede küçük topaklar: kar düz değil, pütürlü.
-            let bump = if h > 0.3 * s { ((hash(seed ^ 0x9e37, (x / (2.0 * s)) as u32) % 100) as f32 / 100.0 - 0.4) * 1.3 * s * (h / (3.0 * s)).min(1.0) } else { 0.0 };
-            sink.AddLine(pt(x - x0, base(x) - (h + bump).max(0.0)));
-            if x >= sb {
-                break;
-            }
-            x = (x + l.col_w * 0.5).min(sb);
-        }
-        // Alt kenar yay boyunca geri döner (düz kısımda tek çizgi yeter).
-        sink.AddLine(pt(sb - x0, base(sb)));
-        let mut x = sb;
-        while x > sa {
-            x = (x - l.col_w * 0.5).max(sa);
-            if arc.drop(x) > 0.0 || x <= sa {
-                sink.AddLine(pt(x - x0, base(x)));
-            }
-        }
-        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        sink.Close()?;
-        let avg = sum / n;
-        if avg < 0.05 {
-            continue;
-        }
-        shade.SetOpacity((avg / (3.0 * s)).min(1.0));
-        if let Some((fa, fb)) = arc.clip(sa, sb, flat) {
-            dc.FillRectangle(&D2D_RECT_F { left: fa - x0, top: ha + 0.5 * s, right: fb - x0, bottom: ha + 3.5 * s }, &shade);
-        }
-        dc.FillGeometry(&g, &fill, None);
-        // Tanecikler ve seyrek ışıltılar.
-        for i in 0..l.h.len() {
-            let cx = l.col_x(i);
-            let hi = l.h[i];
-            if cx >= sa && cx <= sb && hi > 1.2 * s {
-                for k in 0..3u32 {
-                    let r = hash(seed.wrapping_add(k * 7919), i as u32);
-                    let gx = cx - x0 + ((r % 100) as f32 / 100.0 - 0.5) * l.col_w;
-                    let gy = base(cx) - hi * ((r >> 8) % 100) as f32 / 100.0;
-                    let gr = (0.35 + ((r >> 16) % 46) as f32 / 100.0) * s;
-                    let b = if (r >> 24).is_multiple_of(3) { &grain_dark } else { &grain_lite };
-                    dc.FillEllipse(&D2D1_ELLIPSE { point: pt(gx, gy.max(base(cx) - hi + gr)), radiusX: gr, radiusY: gr }, b);
-                }
-            }
-            if cx < sa + 2.0 * s || cx > sb - 2.0 * s || hi < 2.0 * s || !hash(seed, i as u32).is_multiple_of(9) {
-                continue;
-            }
-            let y = base(cx) - l.h[i] + 1.2 * s;
-            dc.FillEllipse(&D2D1_ELLIPSE { point: pt(cx - x0, y), radiusX: 0.7 * s, radiusY: 0.7 * s }, &glitter);
-        }
-    }
-    Ok(())
 }

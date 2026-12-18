@@ -6,6 +6,11 @@
 //!
 //! Pencere en büyük görünüm kadar şeffaf bir alandır; tıklamalar yalnızca
 //! hapın üstünde alınır (pencere bölgesi), geri kalanı alttaki pencerelere geçer.
+//!
+//! Dosyalar:
+//! - `timefmt`: Saat, tarih ve süre yazıları
+//! - `bars`: Süre ve ses çubukları: akış, sürükleme ve tıklanan yere süzülme
+//! - `swipe`: Adayı kaydırarak kapatma hareketi
 
 use crate::{media::Snap, notify::Note};
 use carlui_core::{
@@ -55,6 +60,10 @@ mod wave;
 mod lyricview;
 mod views;
 mod visuals;
+mod bars;
+mod swipe;
+mod timefmt;
+pub use timefmt::*;
 
 pub use clipview::panel_size as clip_panel_size;
 pub use fx::{scene_from, TIMER_FX};
@@ -198,59 +207,6 @@ struct Bar {
 const GLIDE_MS: i64 = 320;
 /// Sürüklerken imleci izleme yumuşatması (ms): kısa, gecikme hissettirmez.
 const FOLLOW_MS: i64 = 70;
-
-const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
-const DAYS: [&str; 7] = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
-const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS_EN: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-const DAYS_SHORT: [&str; 7] = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
-
-/// Saat ve tarih biçimleri; ayar değişince `set_date_format` ile güncellenir.
-static CLOCK_FMT: std::sync::Mutex<(HourFormat, DateFormat, DateFormat)> = std::sync::Mutex::new((HourFormat::H24, DateFormat::Long, DateFormat::Long));
-
-fn clock_fmt() -> (HourFormat, DateFormat, DateFormat) {
-    *CLOCK_FMT.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn set_date_format(c: &carlui_core::config::ClockConfig) {
-    *CLOCK_FMT.lock().unwrap_or_else(|e| e.into_inner()) = (c.hour, c.date, c.hub_date);
-}
-
-/// Tarih gizli mi (saate tıklayınca tarih görünümü açılmaz).
-pub fn date_hidden() -> bool {
-    clock_fmt().1 == DateFormat::Hidden
-}
-
-fn fmt_date(t: &windows::Win32::Foundation::SYSTEMTIME, f: DateFormat) -> String {
-    let (m, d) = ((t.wMonth as usize).clamp(1, 12) - 1, t.wDayOfWeek as usize % 7);
-    match f {
-        DateFormat::Long => t!(format!("{} {} {}", t.wDay, MONTHS[m], DAYS[d]), format!("{}, {} {}", DAYS_EN[d], MONTHS_EN[m], t.wDay)),
-        DateFormat::Full => t!(format!("{} {} {} {}", t.wDay, MONTHS[m], t.wYear, DAYS[d]), format!("{}, {} {}, {}", DAYS_EN[d], MONTHS_EN[m], t.wDay, t.wYear)),
-        DateFormat::Short => t!(format!("{} {:02}.{:02}", DAYS_SHORT[d], t.wDay, t.wMonth), format!("{} {:02}/{:02}", &DAYS_EN[d][..3], t.wMonth, t.wDay)),
-        DateFormat::Numeric => t!(format!("{:02}.{:02}.{}", t.wDay, t.wMonth, t.wYear), format!("{:02}/{:02}/{}", t.wMonth, t.wDay, t.wYear)),
-        DateFormat::Iso => format!("{}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
-        DateFormat::Hidden => String::new(),
-    }
-}
-
-/// (dakika, saniye, saat yazısı, saate tıklayınca görünen tarih)
-pub fn now_hm() -> (u16, u16, String, String) {
-    let t = unsafe { GetLocalTime() };
-    let (hour, date, _) = clock_fmt();
-    (t.wMinute, t.wSecond, hour.time(t.wHour, t.wMinute), fmt_date(&t, date))
-}
-
-/// Fare üstüne gelince açılan kısımdaki tarih.
-pub fn hub_date() -> String {
-    let t = unsafe { GetLocalTime() };
-    fmt_date(&t, clock_fmt().2)
-}
-
-pub fn fmt_time(sec: f64) -> String {
-    let s = sec.max(0.0) as u64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
-}
 
 fn decode(gfx: &Gfx, bytes: &[u8]) -> Option<(IWICFormatConverter, u32, u32)> {
     unsafe {
@@ -524,153 +480,6 @@ impl Island {
         c.StartAnimation(h!("Offset"), &follow)
     }
 
-    /// İlerleme çubuğunu şimdiki konumdan sona doğru doğrusal olarak akıt.
-    pub fn run_progress(&self, snap: &Snap) {
-        let Some(b) = &self.progress else { return };
-        if snap.end <= 0.0 {
-            return;
-        }
-        let pos = snap.position();
-        let frac = (pos / snap.end).clamp(0.0, 1.0) as f32;
-        let remain = snap.end - pos;
-        let moving = snap.playing && remain > 0.2;
-        // Tıklama kayması sürüyorsa kesilmez: önce yerine kayar, sonra akar.
-        if let Some(g) = self.glide_left(Hit::Seek) {
-            let run = || -> Result<()> {
-                if !moving {
-                    return self.glide_to(b, frac, g);
-                }
-                let total = g + (remain * 1000.0) as i64;
-                // Ekranda görünen yerden başlar (bkz. `Tween`).
-                let from = b.tw.get().now();
-                b.tw.set(carlui_ui::motion::Tween::new(from, frac, g as f32, true));
-                let a = self.comp.CreateVector2KeyFrameAnimation()?;
-                a.InsertKeyFrameWithEasingFunction(0.0, v2((b.w * from).max(0.01), b.th), &self.comp.CreateLinearEasingFunction()?)?;
-                a.InsertKeyFrameWithEasingFunction(g as f32 / total as f32, v2((b.w * frac).max(0.01), b.th), &self.glide_ease()?)?;
-                a.InsertKeyFrameWithEasingFunction(1.0, v2(b.w, b.th), &self.comp.CreateLinearEasingFunction()?)?;
-                a.SetDuration(ts(total))?;
-                b.geom.StartAnimation(h!("Size"), &a)
-            };
-            if run().is_ok() {
-                return;
-            }
-        }
-        Self::set_bar(b, frac);
-        if !moving {
-            return;
-        }
-        let run = || -> Result<()> {
-            let a = self.comp.CreateVector2KeyFrameAnimation()?;
-            let lin = self.comp.CreateLinearEasingFunction()?;
-            a.InsertKeyFrameWithEasingFunction(0.0, v2((b.w * frac).max(0.01), b.th), &lin)?;
-            a.InsertKeyFrameWithEasingFunction(1.0, v2(b.w, b.th), &lin)?;
-            a.SetDuration(ts((remain * 1000.0) as i64))?;
-            b.geom.StartAnimation(h!("Size"), &a)?;
-            b.tw.set(carlui_ui::motion::Tween::new(frac, 1.0, (remain * 1000.0) as f32, false));
-            Ok(())
-        };
-        let _ = run();
-    }
-
-    /// Geçen süre etiketini yeniler (panel açıkken saniyede bir).
-    pub fn tick_elapsed(&mut self, gfx: &Gfx, snap: &Snap) {
-        let Some((v, _)) = &self.elapsed else { return };
-        let Ok(t) = self.text.render(gfx, &fmt_time(snap.position()), 11.0 * self.s, false, 42.0 * self.s, 0.6) else { return };
-        if let Ok(b) = self.comp.CreateSurfaceBrushWithSurface(&t.surface) {
-            let _ = b.SetStretch(CompositionStretch::Fill);
-            let _ = v.SetBrush(&b);
-            let _ = v.SetSize(v2(t.width, t.height));
-        }
-    }
-
-    fn bar_at(&self, which: Hit, x: i32) -> Option<(&Bar, f32)> {
-        let b = match which {
-            Hit::Seek => self.progress.as_ref()?,
-            Hit::Volume => self.volume.as_ref()?,
-            _ => return None,
-        };
-        Some((b, ((x as f32 - self.ox() - b.x0) / b.w).clamp(0.0, 1.0)))
-    }
-
-    /// Sürüklerken çubuk imleci kısa bir yumuşatmayla izler (her harekette
-    /// kaldığı yerden yeniden hedeflenir); 0..1 değeri döndürür. Tıklama
-    /// kayması sürüyorsa o kesilmez, kalan süresiyle yeni hedefe döner.
-    pub fn drag_bar(&self, which: Hit, x: i32) -> Option<f32> {
-        let (b, v) = self.bar_at(which, x)?;
-        // Tıklama kayması sürerken farenin bir iki piksel oynaması onu kesmez.
-        if let (Some(ms), Some((_, _, to))) = (self.glide_left(which), self.glide.get()) {
-            if ms > FOLLOW_MS && (v - to).abs() < 0.015 {
-                return Some(to);
-            }
-        }
-        // Doğrusal, kısa takip: her harekette kaldığı yerden yeniden hedeflenir;
-        // hız sıfırlanmadığı için takılmadan, akarak izler.
-        if self.motion.speed <= 0.0 || self.move_bar(b, v, FOLLOW_MS, false).is_err() {
-            Self::set_bar(b, v);
-            return Some(v);
-        }
-        // Bırakınca ilerleme akışı bu yumuşatmanın sonundan başlar (bkz. `run_progress`).
-        self.glide.set(Some((which, std::time::Instant::now() + std::time::Duration::from_millis(FOLLOW_MS as u64), v)));
-        Some(v)
-    }
-
-    /// Çubuğa tıklandı: dolu kısım (ve tutamaç) tıklanan yere kayarak gider.
-    pub fn press_bar(&self, which: Hit, x: i32) -> Option<f32> {
-        let (b, v) = self.bar_at(which, x)?;
-        if self.motion.speed <= 0.0 || self.glide_to(b, v, GLIDE_MS).is_err() {
-            Self::set_bar(b, v);
-            return Some(v);
-        }
-        self.glide.set(Some((which, std::time::Instant::now() + std::time::Duration::from_millis(GLIDE_MS as u64), v)));
-        Some(v)
-    }
-
-    /// Bu çubukta süren tıklama kaymasının kalan süresi (ms).
-    fn glide_left(&self, which: Hit) -> Option<i64> {
-        let (h, until, _) = self.glide.get()?;
-        let left = until.checked_duration_since(std::time::Instant::now())?.as_millis() as i64;
-        (h == which && left > 0).then_some(left)
-    }
-
-    /// Dolu kısmı `v`'ye yavaşlayarak kaydırır.
-    fn glide_to(&self, b: &Bar, v: f32, ms: i64) -> Result<()> {
-        self.move_bar(b, v, ms, true)
-    }
-
-    /// `ease`: yavaşlayarak durur (tıklama); kapalıyken doğrusal (sürükleme).
-    fn move_bar(&self, b: &Bar, v: f32, ms: i64, ease: bool) -> Result<()> {
-        let v = v.clamp(0.0, 1.0);
-        // Kompozitör süren animasyonun anlık değerini vermez: yeni animasyon
-        // eski sabit değerden başlayıp geri sıçramasın diye ilk kare (0)
-        // ekranda şu an görünen değer olarak açıkça verilir.
-        let mut tw = b.tw.get();
-        let from = tw.retarget(v, ms as f32, ease);
-        b.tw.set(tw);
-        let fw = (b.w * v).max(0.01);
-        let f0 = (b.w * from).max(0.01);
-        let lin = self.comp.CreateLinearEasingFunction()?;
-        let ease: CompositionEasingFunction = if ease { self.glide_ease()?.cast()? } else { lin.cast()? };
-        let a = self.comp.CreateVector2KeyFrameAnimation()?;
-        a.InsertKeyFrameWithEasingFunction(0.0, v2(f0, b.th), &lin)?;
-        a.InsertKeyFrameWithEasingFunction(1.0, v2(fw, b.th), &ease)?;
-        a.SetDuration(ts(ms))?;
-        b.geom.StartAnimation(h!("Size"), &a)?;
-        if let Some((k, r, _)) = &b.knob {
-            let a = self.comp.CreateScalarKeyFrameAnimation()?;
-            a.InsertKeyFrameWithEasingFunction(0.0, b.x0 + f0 - r, &lin)?;
-            a.InsertKeyFrameWithEasingFunction(1.0, b.x0 + fw - r, &ease)?;
-            a.SetDuration(ts(ms))?;
-            k.StartAnimation(h!("Offset.X"), &a)?;
-        }
-        Ok(())
-    }
-
-    /// Hızlı başlayıp yumuşakça duran eğri.
-    fn glide_ease(&self) -> Result<CubicBezierEasingFunction> {
-        let ((x1, y1), (x2, y2)) = carlui_ui::motion::GLIDE_CURVE;
-        self.comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2))
-    }
-
     /// Pencere koordinatındaki nokta neye denk geliyor?
     pub fn hit(&self, x: i32, y: i32) -> Hit {
         if self.view == View::Hidden || self.slid_up {
@@ -690,21 +499,6 @@ impl Island {
             .find(|(_, r)| lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom)
             .map(|(h, _)| *h)
             .unwrap_or(Hit::Pill)
-    }
-
-    /// Buraya basılınca medya kartı kaydırılabilir mi? Küçük ve büyük medya
-    /// kartında her yer; hub'da (üstüne gelince açılan büyük ada) yalnızca
-    /// medya paneli, bildirim satırları kaymaz.
-    pub fn swipe_zone(&self, x: i32, y: i32) -> bool {
-        match self.view {
-            View::Media | View::MediaFull => true,
-            View::Hub => self.hub_media.is_some_and(|(top, bottom)| {
-                let ly = y - self.top as i32;
-                let lx = x - self.ox() as i32;
-                lx >= 0 && lx < self.size.0 as i32 && ly >= top && ly < bottom
-            }),
-            _ => false,
-        }
     }
 
     /// Hapın pencere içindeki sol kenarı.
@@ -974,115 +768,6 @@ impl Island {
     pub fn press(&self, down: bool) {
         let target = if down { 0.97 } else { 1.0 };
         let _ = self.motion.scale(&self.glass.root, target, 0.6, 35, 0);
-    }
-
-    /// Medya kartı kaydırılırken içerik parmağı çekildiği eksende izler;
-    /// uzaklaştıkça direnir, hafifçe küçülür ve solar. `(dx, dy)`: basılan
-    /// yerden uzaklık (piksel); yalnızca baskın eksen kullanılır.
-    pub fn swipe_drag(&self, dx: f32, dy: f32) {
-        let max = 70.0 * self.s;
-        let d = if dx.abs() >= dy.abs() { dx } else { dy };
-        let off = d.signum() * max * (1.0 - (-d.abs() / max).exp());
-        let frac = off.abs() / max;
-        if dx.abs() >= dy.abs() {
-            self.swipe_set(off, 0.0);
-        } else {
-            self.swipe_set(0.0, off);
-        }
-        self.center_content();
-        let _ = self.glass.content.StopAnimation(h!("Opacity"));
-        let _ = self.glass.content.SetOpacity(1.0 - 0.35 * frac);
-        let _ = self.glass.content.StopAnimation(h!("Scale"));
-        let k = 1.0 - 0.06 * frac;
-        let _ = self.glass.content.SetScale(Vector3 { X: k, Y: k, Z: 1.0 });
-    }
-
-    /// Bırakıldı, kaynak değişiyor: kart çekildiği yöne (`dir`: x, y; biri
-    /// ±1) kayarak küçülür ve söner. Yeni kart gelince (`set_view`) aynı
-    /// taraftan yükselerek girer; gelmezse yerine döner.
-    pub fn swipe_out(&mut self, dir: (f32, f32)) {
-        self.swipe_in = dir;
-        let (w, h) = self.size;
-        let ease_in = (0.5, 0.0, 0.9, 0.6);
-        let _ = self.swipe_key("Dx", dir.0 * w * 0.45, 200, ease_in);
-        let _ = self.swipe_key("Dy", dir.1 * h * 0.6, 200, ease_in);
-        self.center_content();
-        let _ = self.content_scale(0.86, 200, ease_in);
-        let _ = self.motion.fade(&self.glass.content, h!("Opacity"), 0.0, 170, 20);
-        unsafe {
-            SetTimer(self.hwnd, TIMER_SWIPE, 800, None);
-        }
-    }
-
-    /// Kart yerine döner (kısa sürükleme, tek kaynak ya da yeni kart gelmedi).
-    pub fn swipe_back(&mut self) {
-        self.swipe_in = (0.0, 0.0);
-        unsafe {
-            let _ = KillTimer(self.hwnd, TIMER_SWIPE);
-        }
-        let back = (0.2, 0.0, 0.0, 1.0);
-        let _ = self.swipe_key("Dx", 0.0, 300, back);
-        let _ = self.swipe_key("Dy", 0.0, 300, back);
-        let _ = self.content_scale(1.0, 300, back);
-        let _ = self.motion.fade(&self.glass.content, h!("Opacity"), 1.0, 160, 0);
-    }
-
-    /// Yeni kaynağın kartı kurulduysa: eskinin gittiği taraftan yükselerek,
-    /// küçükten büyüyerek gelir (biraz esneyerek yerine oturur).
-    fn swipe_land(&mut self) {
-        if self.swipe_in == (0.0, 0.0) {
-            return;
-        }
-        let dir = std::mem::replace(&mut self.swipe_in, (0.0, 0.0));
-        unsafe {
-            let _ = KillTimer(self.hwnd, TIMER_SWIPE);
-        }
-        let (w, h) = self.size;
-        self.swipe_set(dir.0 * w * 0.35, dir.1 * h * 0.5);
-        self.center_content();
-        let _ = self.glass.content.StopAnimation(h!("Scale"));
-        let _ = self.glass.content.SetScale(Vector3 { X: 0.9, Y: 0.9, Z: 1.0 });
-        let _ = self.glass.content.StopAnimation(h!("Opacity"));
-        let _ = self.glass.content.SetOpacity(0.0);
-        // Hafif taşıp geri oturan bir eğri: yay gibi yerine yerleşir.
-        let settle = (0.25, 1.0, 0.35, 1.08);
-        let _ = self.swipe_key("Dx", 0.0, 380, settle);
-        let _ = self.swipe_key("Dy", 0.0, 380, settle);
-        let _ = self.content_scale(1.0, 380, settle);
-        let _ = self.motion.fade(&self.glass.content, h!("Opacity"), 1.0, 220, 30);
-    }
-
-    /// Kaymayı animasyonsuz ayarlar (sürerken durdurur).
-    fn swipe_set(&self, dx: f32, dy: f32) {
-        let _ = self.swipe.StopAnimation(h!("Dx"));
-        let _ = self.swipe.StopAnimation(h!("Dy"));
-        let _ = self.swipe.InsertScalar(h!("Dx"), dx);
-        let _ = self.swipe.InsertScalar(h!("Dy"), dy);
-    }
-
-    /// Küçülme kartın ortasına göre olsun (çentikte taşan kısım hariç).
-    fn center_content(&self) {
-        let (w, h) = self.size;
-        let gw = self.glass.root.Size().map(|s| s.X).unwrap_or(w);
-        let _ = self.glass.content.SetCenterPoint(Vector3 { X: gw / 2.0, Y: self.lift + h / 2.0, Z: 0.0 });
-    }
-
-    /// Kaydırma kaymasını verilen eğriyle `to`ya götürür.
-    fn swipe_key(&self, prop: &str, to: f32, ms: i64, e: (f32, f32, f32, f32)) -> Result<()> {
-        let a = self.comp.CreateScalarKeyFrameAnimation()?;
-        let ease = self.comp.CreateCubicBezierEasingFunction(v2(e.0, e.1), v2(e.2, e.3))?;
-        a.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
-        a.SetDuration(ts(ms.max(1)))?;
-        self.swipe.StartAnimation(&HSTRING::from(prop), &a)
-    }
-
-    /// Kart içeriğinin ölçeğini verilen eğriyle `k`ya götürür.
-    fn content_scale(&self, k: f32, ms: i64, e: (f32, f32, f32, f32)) -> Result<()> {
-        let a = self.comp.CreateVector3KeyFrameAnimation()?;
-        let ease = self.comp.CreateCubicBezierEasingFunction(v2(e.0, e.1), v2(e.2, e.3))?;
-        a.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: k, Y: k, Z: 1.0 }, &ease)?;
-        a.SetDuration(ts(ms.max(1)))?;
-        self.glass.content.StartAnimation(h!("Scale"), &a)
     }
 }
 

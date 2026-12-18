@@ -57,6 +57,8 @@ mod viewer;
 mod bus_events;
 mod clicks;
 mod wndproc;
+mod noting;
+mod screening;
 
 use carlui_core::{
     bus::{BusClient, Event},
@@ -495,95 +497,6 @@ impl App {
         }
     }
 
-    fn show_next_note(&mut self) {
-        unsafe {
-            let _ = KillTimer(self.island.hwnd, TIMER_NOTE);
-        }
-        self.note = self.pending.pop_front();
-        self.note_open = false;
-        if self.note.is_some() {
-            self.expanded = false;
-            self.date = false;
-            unsafe {
-                SetTimer(self.island.hwnd, TIMER_NOTE, self.cfg.notify.duration_ms.clamp(1500, 15000), None);
-            }
-        }
-        // Bildirimden bildirime geçerken de içerik yenilensin.
-        self.refresh(true);
-    }
-
-    /// Oyun bitti: oyundayken gelen bildirimleri göster. Çoksa önce bir özet,
-    /// ardından son üçü.
-    fn show_missed(&mut self) {
-        if self.fullscreen || self.missed.is_empty() {
-            return;
-        }
-        let all: Vec<Note> = self.missed.drain(..).collect();
-        if all.len() > 3 {
-            let mut apps: Vec<&str> = Vec::new();
-            for n in &all {
-                if !n.app.is_empty() && !apps.contains(&n.app.as_str()) {
-                    apps.push(&n.app);
-                }
-            }
-            let body = apps.iter().take(4).copied().collect::<Vec<_>>().join(", ");
-            let summary = Note { app: "CarlUI".into(), aumid: String::new(), title: t!(format!("Oyundayken {} bildirim geldi", all.len()), format!("{} notifications arrived while gaming", all.len())), body, ..Default::default() };
-            self.pending.push_back(summary);
-        }
-        let skip = all.len().saturating_sub(3);
-        self.pending.extend(all.into_iter().skip(skip));
-        info!("oyun bitti: {} bildirim gösteriliyor", self.pending.len());
-        if self.note.is_none() && !self.spot.open && !self.clip.open {
-            self.show_next_note();
-        }
-    }
-
-    fn push_note(&mut self, n: Note) {
-        if !self.cfg.notify.enabled || self.cfg.notify.is_blocked(&n.app, &n.aumid) {
-            return;
-        }
-        self.deliver(n, false);
-    }
-
-    /// `own`: kullanıcının kendi kurduğu hatırlatma, alarm ya da sayaç. Bildirim
-    /// ayarlarıyla susturulmaz, oyundayken her zaman saklanır; sesini çağıran çalar.
-    pub(crate) fn deliver(&mut self, n: Note, own: bool) {
-        let key = format!("{}|{}", n.title, n.body);
-        self.recent.retain(|(_, t)| t.elapsed() < Duration::from_secs(8));
-        if !own && self.recent.iter().any(|(k, _)| *k == key) {
-            return;
-        }
-        self.recent.push_back((key, Instant::now()));
-        if self.fullscreen {
-            // Oyun bölünmesin: sakla, çıkınca göster.
-            if own || self.cfg.game.hold_notes {
-                info!("bildirim oyun bitince gösterilecek: {} — {}", n.app, n.title);
-                self.missed.push_back(n);
-                while self.missed.len() > MISSED_MAX {
-                    self.missed.pop_front();
-                }
-            }
-            return;
-        }
-        if self.dnd && !own {
-            info!("bildirim sessizce saklandı (rahatsız etme): {}", n.app);
-            self.archive(n);
-            self.refresh(true);
-            return;
-        }
-        info!("bildirim: {} — {}", n.app, n.title);
-        // Dock'taki hayvan adaya baksın: yalnızca olay adı, içerik yok.
-        self.bus.send(&pet_signal::note());
-        if !own && self.cfg.notify.sound == NotifySound::File {
-            timing::play_file(&self.cfg.notify.sound_file);
-        }
-        self.pending.push_back(n);
-        // Arama açıkken bildirimler sıraya girer, kapanınca gösterilir.
-        if self.note.is_none() && !self.spot.open && !self.clip.open {
-            self.show_next_note();
-        }
-    }
-
     fn on_media(&mut self) {
         let mut new = self.media_slot.lock().ok().and_then(|g| g.clone());
         // Spotify sesi sürüklenirken izleyiciden gelen eski değer çubuğu geri atmasın.
@@ -678,100 +591,6 @@ impl App {
             }
         }
         self.refresh(true);
-    }
-
-    fn check_foreground(&mut self) {
-        unsafe {
-            let fg = GetForegroundWindow();
-            let class = carlui_core::win::class_name(fg);
-            let desktop = fg.is_invalid() || matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd");
-            let mut covered = false;
-            if !desktop && !fg.is_invalid() && IsZoomed(fg).as_bool() {
-                let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
-                let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-                covered = GetMonitorInfoW(mon, &mut info).as_bool() && info.rcMonitor == self.mon;
-            }
-            // Maksimize takibi için yalnızca öndeki uygulamanın konum olaylarını dinle.
-            if self.cfg.island.hide_over_maximized {
-                let mut pid = 0;
-                GetWindowThreadProcessId(fg, Some(&mut pid));
-                if pid != self.loc_pid {
-                    if !self.loc_hook.is_invalid() {
-                        let _ = UnhookWinEvent(self.loc_hook);
-                    }
-                    self.loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(win_event), pid, 0, WINEVENT_OUTOFCONTEXT);
-                    self.loc_pid = pid;
-                }
-            } else if !self.loc_hook.is_invalid() {
-                let _ = UnhookWinEvent(self.loc_hook);
-                self.loc_hook = HWINEVENTHOOK::default();
-                self.loc_pid = 0;
-            }
-            if desktop != self.desktop_fg || covered != self.covered {
-                self.desktop_fg = desktop;
-                self.covered = covered;
-                self.refresh(false);
-            }
-        }
-    }
-
-    /// Tam ekran bu monitörde başladı: ada gizlenir ve arkada hiçbir şey
-    /// dönmez (söz yoklaması, süre sayacı, ekolayzır ölçümü, kare efektleri).
-    fn sleep_for_fullscreen(&mut self) {
-        let hwnd = self.island.hwnd;
-        unsafe {
-            let _ = KillTimer(hwnd, TIMER_RESUME);
-            let _ = KillTimer(hwnd, TIMER_TICK);
-        }
-        self.island.lyric_stop();
-        meter::want(None);
-    }
-
-    /// Tam ekrandan çıkıldı, bekleme bitti: konum, medya, sözler ve görünüm
-    /// baştan eşitlenip ada geri gelir.
-    fn wake_from_fullscreen(&mut self) {
-        unsafe {
-            let _ = KillTimer(self.island.hwnd, TIMER_RESUME);
-        }
-        if !self.fullscreen {
-            return;
-        }
-        self.fullscreen = false;
-        // Oyun çözünürlüğü değiştirdiyse pencere eski ölçüde kalmasın.
-        if self.osd.is_none() {
-            self.place_window();
-        }
-        self.check_foreground();
-        // Medya durumu oyunda da izlendi (`on_media`); yalnızca ölçüm durmuştu.
-        // Kart her durumda yeniden kurulur: sözler yeni alanla, şarkıyla eşit.
-        meter::want(self.media.as_ref().filter(|m| m.playing).map(|m| m.app.clone()));
-        self.set_hotkey();
-        self.refresh(true);
-        if !self.missed.is_empty() {
-            unsafe {
-                SetTimer(self.island.hwnd, TIMER_MISSED, 1200, None);
-            }
-        }
-    }
-
-    fn place_window(&mut self) {
-        self.move_to(pick_monitor(&self.cfg));
-    }
-
-    /// Ada gösterge için başka monitöre taşındıysa yerine döner.
-    fn restore_monitor(&mut self) {
-        if self.mon != pick_monitor(&self.cfg) {
-            self.place_window();
-        }
-    }
-
-    fn move_to(&mut self, mon: RECT) {
-        self.mon = mon;
-        let (w, h) = self.island.window_size();
-        let x = self.mon.left + ((self.mon.right - self.mon.left) - w) / 2;
-        unsafe {
-            let _ = SetWindowPos(self.island.hwnd, HWND_TOPMOST, x, self.mon.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        }
     }
 }
 
