@@ -71,6 +71,10 @@ const DRIFT_KEY: isize = -2;
 use super::ledge::NUB_KEY;
 /// Panel açılınca çıkıntıda kalan kar payı.
 const NUB_KEEP: f32 = 0.25;
+/// Dock'un üst kenarı.
+const DOCK_KEY: isize = -1;
+/// Küreme aracı dock'un altından geçerken dock sarsılır; karın bu payı kalır.
+const DOCK_KEEP: f32 = 0.1;
 /// Dock'taki kar: daha kalın, bir yerde tepecik yapar.
 const DOCK_DEPTH: f32 = 1.5;
 const DOCK_MOUND: f32 = 0.8;
@@ -167,6 +171,8 @@ pub struct LedgeView {
     next_plow: Instant,
     /// Dock menüsünden çağrıldı: bir sonraki karede gelir.
     plow_asked: bool,
+    /// Yoldaki araç dock'un altından geçti (dock karı silkelendi).
+    plow_dock: bool,
     /// Son pencere taşıması.
     moving: Option<Instant>,
     /// Taşınan pencereden dökülen kar.
@@ -239,6 +245,7 @@ impl LedgeView {
             plow: None,
             next_plow: now + Duration::from_secs(75),
             plow_asked: false,
+            plow_dock: false,
             moving: None,
             spill: None,
             pours: Vec::new(),
@@ -290,7 +297,7 @@ impl LedgeView {
         if let Some(p) = pill {
             if p.right - p.left > 20 {
                 edges.push(Edge {
-                    key: -1,
+                    key: DOCK_KEY,
                     x0: p.left,
                     x1: p.right,
                     y: p.top,
@@ -469,6 +476,28 @@ impl LedgeView {
         Ok(())
     }
 
+    /// Alt kenarı örten pencerelerin katman-x aralıkları (küreme aracı bunların
+    /// arkasında kalır).
+    fn drift_covers(&self) -> Vec<(f32, f32)> {
+        let left = self.mon.left;
+        self.model
+            .list
+            .iter()
+            .filter(|l| l.edge.key == DRIFT_KEY)
+            .flat_map(|l| l.edge.hide.iter().map(move |r| ((r.0 - left) as f32, (r.2 - left) as f32)))
+            .collect()
+    }
+
+    /// Alt kenarın açıkta kalan payı (0..1); birikinti yoksa 0.
+    fn drift_open(&self) -> f32 {
+        let w = (self.mon.right - self.mon.left).max(1) as f32;
+        self.model
+            .list
+            .iter()
+            .find(|l| l.edge.key == DRIFT_KEY)
+            .map_or(0.0, |l| l.edge.spans.iter().map(|&(a, b)| (b - a).max(0) as f32).sum::<f32>() / w)
+    }
+
     /// Yağmur ışıkları: her yüzeyde en uzun görünür aralık boyunca kayar.
     fn glints(&mut self, dt: f32, animate: bool) -> Result<()> {
         let (s, sheen, ha) = (self.s, self.sheen, self.above() as f32);
@@ -645,24 +674,66 @@ impl LedgeView {
             }
         }
         if self.plow.is_none() && (self.plow_asked || now >= self.next_plow) {
-            if std::mem::take(&mut self.plow_asked) || self.model.fullness(DRIFT_KEY, level) > 0.6 {
+            // Alt kenarın çoğu pencerelerin arkasındaysa araç kendiliğinden gelmez:
+            // geçişinin büyük kısmı görünmez olurdu.
+            let open = self.drift_open();
+            if std::mem::take(&mut self.plow_asked) || (open >= 0.5 && self.model.fullness(DRIFT_KEY, level) > 0.6) {
                 self.plow = Some(Plow::new(gfx, &self.root, w, h, self.s)?);
+                self.plow_dock = false;
                 self.next_plow = now + Duration::from_secs_f32(self.rng.range(90.0, 180.0));
             } else {
                 self.next_plow = now + Duration::from_secs(20);
             }
         }
+        let covers = self.drift_covers();
         if let Some(p) = self.plow.as_mut() {
-            match p.advance(now)? {
+            match p.advance(now, &covers)? {
                 Some((a, b)) => {
                     let left = self.mon.left as f32;
                     self.model.clear(DRIFT_KEY, a + left, b + left);
                     self.play.snow.clear(DRIFT_KEY, a + left, b + left);
+                    // Araç dock'un ortasının altına varınca dock sarsılır, karı dökülür.
+                    if !self.plow_dock && self.dock_mid().is_some_and(|m| a + left <= m) {
+                        self.plow_dock = true;
+                        self.shake_dock(Some(gfx))?;
+                    }
                 }
                 None => self.plow = None,
             }
         }
         Ok(())
+    }
+
+    /// Dock karının ortası (ekran x'i); dock altta değilse `None`.
+    fn dock_mid(&self) -> Option<f32> {
+        self.model.list.iter().find(|l| l.edge.key == DOCK_KEY).map(|l| (l.edge.x0 + l.edge.x1) as f32 * 0.5)
+    }
+
+    /// Dock ve pil çıkıntısı silkelenir; `gfx` varsa düşen taneler görünür.
+    fn shake_dock(&mut self, gfx: Option<&Gfx>) -> Result<()> {
+        let shed: Vec<Shed> = [DOCK_KEY, NUB_KEY].into_iter().filter_map(|k| self.model.shake(k, DOCK_KEEP)).collect();
+        match gfx {
+            Some(gfx) if !shed.is_empty() => self.spill_shed(gfx, &shed),
+            _ => Ok(()),
+        }
+    }
+
+    /// Dock duraklıyor (tam ekran uygulama, gizlenme, kilit, pil): kareler
+    /// durur. Yoldaki küreme aracı ekranda donup kalmasın ve birikinti yarıda
+    /// kesik kalmasın diye işini hemen bitirir: yolunun kalanı temizlenir,
+    /// dock'un altına varmadıysa dock da silkelenir, araç kalkar.
+    pub fn pause(&mut self) -> Result<()> {
+        self.plow_asked = false;
+        let Some(p) = self.plow.take() else { return Ok(()) };
+        let (a, b) = p.rest();
+        drop(p);
+        let left = self.mon.left as f32;
+        self.model.clear(DRIFT_KEY, a + left, b + left);
+        self.play.snow.clear(DRIFT_KEY, a + left, b + left);
+        if !std::mem::replace(&mut self.plow_dock, true) {
+            self.shake_dock(None)?;
+        }
+        self.redraw(false)
     }
 
     /// Duraklatılmışken yüzeyler değişti (dock büyüdü/küçüldü): kar yeni

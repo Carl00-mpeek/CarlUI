@@ -381,6 +381,13 @@ impl Live {
             // Duraklayınca/gizlenince parlaklık da durur (animasyon boşa dönmesin).
             self.shimmer = None;
             self.frost = None;
+            // Kareler duruyor: küreme aracı yolda donup kalmasın, işini bitirsin.
+            if let Some(l) = self.ledge.as_mut() {
+                if let Err(e) = l.pause() {
+                    warn!("canlı dock: kar katmanı çizilemedi: {e}");
+                    self.ledge = None;
+                }
+            }
         }
         match st {
             State::Running => {

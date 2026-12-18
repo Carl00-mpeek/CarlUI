@@ -307,7 +307,39 @@ pub struct Plow {
     start: Option<Instant>,
     /// Önceki karede temizlenen aralığın sağ ucu (atlanan karede boşluk kalmasın).
     rear: f32,
+    /// Süre doldu ve yolun kalanı bir kez temizlendi.
+    ended: bool,
+    /// Önündeki pencerelerin altında kalan kısmı kesen kırpma.
+    clip: InsetClip,
+    /// Son verilen (sol, sağ) kırpma payı; değişmedikçe yeniden yazılmaz.
+    inset: (f32, f32),
+    pw: f32,
     s: f32,
+}
+
+/// `[x0, x1]` aralığından örtülen parçalar çıkınca kalan en uzun görünür
+/// parça. Araç tek sprite olduğundan yalnız bir parçası gösterilebilir.
+pub fn visible_part(x0: f32, x1: f32, covers: &[(f32, f32)]) -> Option<(f32, f32)> {
+    let mut parts = vec![(x0, x1)];
+    for &(c0, c1) in covers {
+        if c1 <= c0 {
+            continue;
+        }
+        parts = parts
+            .into_iter()
+            .flat_map(|(a, b)| {
+                if c1 <= a || c0 >= b {
+                    vec![(a, b)]
+                } else {
+                    [(a, c0.min(b)), (c1.max(a), b)].into_iter().filter(|p| p.1 > p.0).collect()
+                }
+            })
+            .collect();
+    }
+    parts
+        .into_iter()
+        .filter(|p| p.1 - p.0 > 0.5)
+        .max_by(|p, q| (p.1 - p.0).total_cmp(&(q.1 - q.0)))
 }
 
 /// Küreme aracının `t` saniyedeki x'i (tek saat: araç ve temizlik aynı değerden).
@@ -328,25 +360,75 @@ impl Plow {
         let y = h - ph;
         let run = (x_from - x_to) / (PLOW_SPEED * s);
         vis.SetOffset(v3(x_from, y))?;
+        let clip = gfx.comp.CreateInsetClip()?;
+        vis.SetClip(&clip)?;
         parent.Children()?.InsertAtTop(&vis)?;
-        Ok(Self { parent: parent.clone(), vis, x_from, x_to, y, run, start: None, rear: f32::MIN, s })
+        Ok(Self {
+            parent: parent.clone(),
+            vis,
+            x_from,
+            x_to,
+            y,
+            run,
+            start: None,
+            rear: f32::MIN,
+            ended: false,
+            clip,
+            inset: (0.0, 0.0),
+            pw,
+            s,
+        })
+    }
+
+    /// Yolun henüz temizlenmemiş kısmı (katman-x): ekranın solundan bıçağın
+    /// en son geçtiği yerin arkasına dek. Araç hiç yürümediyse yolun tamamı.
+    pub fn rest(&self) -> (f32, f32) {
+        let to = if self.rear == f32::MIN { self.x_from + (PLOW_W + 30.0) * self.s } else { self.rear };
+        (self.x_to, to)
     }
 
     /// Aracı `now` anındaki yerine koyar; bıçağın arkasında temizlenmesi
     /// gereken katman-x aralığını verir. Bitti ise `None`.
-    pub fn advance(&mut self, now: Instant) -> Result<Option<(f32, f32)>> {
+    ///
+    /// Kareler bir süre gelmezse (dock duraklayınca, takılınca) süre araç
+    /// yoldayken dolabilir: o zaman son kare yolun kalanını birden temizler,
+    /// birikinti yarıda kesik kalmaz.
+    ///
+    /// `covers` katman-x cinsinden önündeki pencerelerin kapladığı aralıklar:
+    /// aracın o kısmı kırpılır, araç pencerelerin arkasından geçiyormuş gibi
+    /// görünür (tam ekran bir yayının ya da Discord'un üstünde çıkmaz).
+    pub fn advance(&mut self, now: Instant, covers: &[(f32, f32)]) -> Result<Option<(f32, f32)>> {
         let start = *self.start.get_or_insert(now);
         let t = now.saturating_duration_since(start).as_secs_f32();
         if t >= self.run {
-            return Ok(None);
+            if std::mem::replace(&mut self.ended, true) {
+                return Ok(None);
+            }
+            self.vis.SetOffset(v3(self.x_to, self.y))?;
+            return Ok(Some(self.rest()));
         }
         let x = plow_x(self.x_from, self.x_to, self.run, t);
         self.vis.SetOffset(v3(x, self.y))?;
+        self.clip_to(x, covers)?;
         let blade = x + PLOW_BLADE * self.s;
         let rear = blade + (PLOW_W - PLOW_BLADE + 30.0) * self.s;
         let to = rear.max(self.rear);
         self.rear = rear;
         Ok(Some((blade, to)))
+    }
+
+    /// `x`'teki aracın pencerelerin altında kalan kısmını kırpar.
+    fn clip_to(&mut self, x: f32, covers: &[(f32, f32)]) -> Result<()> {
+        let inset = match visible_part(x, x + self.pw, covers) {
+            Some((a, b)) => ((a - x).max(0.0), (x + self.pw - b).max(0.0)),
+            None => (self.pw, 0.0),
+        };
+        if inset != self.inset {
+            self.inset = inset;
+            self.clip.SetLeftInset(inset.0)?;
+            self.clip.SetRightInset(inset.1)?;
+        }
+        Ok(())
     }
 
     /// Aracı en üste alır: sonradan kurulan kar katmanları onu örtmesin.
@@ -541,6 +623,19 @@ impl Drop for Spill {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arac_pencerenin_arkasinda_kalir() {
+        assert_eq!(visible_part(0.0, 100.0, &[]), Some((0.0, 100.0)));
+        // Sağ yarısı örtülü.
+        assert_eq!(visible_part(0.0, 100.0, &[(50.0, 300.0)]), Some((0.0, 50.0)));
+        // Tamamı örtülü (tam ekran pencere).
+        assert_eq!(visible_part(0.0, 100.0, &[(-10.0, 2000.0)]), None);
+        // Ortası örtülü: uzun olan parça.
+        assert_eq!(visible_part(0.0, 100.0, &[(20.0, 40.0)]), Some((40.0, 100.0)));
+        // Değmeyen ve boş örtüler bir şey değiştirmez.
+        assert_eq!(visible_part(0.0, 100.0, &[(200.0, 300.0), (60.0, 60.0)]), Some((0.0, 100.0)));
+    }
 
     #[test]
     fn tane_sayisi_sinirli() {
