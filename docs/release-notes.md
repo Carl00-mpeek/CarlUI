@@ -1,19 +1,15 @@
 ## Türkçe
 
-**CarlUI 1.7.6: Görev Yöneticisi en düşük ve en yüksek sıcaklığı gösteriyor.**
+**CarlUI 1.7.7: Discord dock'tan sessiz ve takılmadan açılıyor.**
 
-**Yenilikler**
-- **En düşük ve en yüksek sıcaklık:** Görev Yöneticisi'nin CPU ve GPU sayfalarındaki Sıcaklık kartında, anlık değerin yanında görülen en düşük (min) ve en yüksek (max) sıcaklık da yazıyor. Değerler Görev Yöneticisi açıldığından beri ölçülenlerdir.
-
-Sıcaklık okunamıyorsa min ve max da görünmez. İşlemci sıcaklığı için gereken sürücüyü Ayarlar → Ada → Sensörler bölümünden kurabilirsin.
+**Düzeltmeler**
+- **Dock'tan açılan küçültülmüş pencereler:** Simge durumundaki Discord'a dock'tan basınca Windows uyarı sesi çıkıyor ve pencere takılarak açılıyordu. Dock artık pencereyi önce büyütüyor, açıldıktan sonra öne getiriyor. Aynı yol dock'tan açılan bütün küçültülmüş pencerelerde kullanılıyor.
 
 ---
 
 ## English
 
-**CarlUI 1.7.6: Task Manager shows the lowest and highest temperature.**
+**CarlUI 1.7.7: Discord opens from the dock silently and without stuttering.**
 
-**New**
-- **Lowest and highest temperature:** On Task Manager's CPU and GPU pages, the Temperature card now shows the lowest (min) and highest (max) temperature seen next to the current one. The values cover the time since Task Manager was opened.
-
-If a temperature can't be read, min and max don't appear either. You can install the driver needed for the CPU temperature in Settings → Island → Sensors.
+**Fixes**
+- **Minimized windows opened from the dock:** Clicking a minimized Discord in the dock played a Windows alert sound and the window stuttered open. The dock now restores the window first and brings it to the front once it is open. The same path is used for every minimized window opened from the dock.

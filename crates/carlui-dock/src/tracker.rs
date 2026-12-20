@@ -304,30 +304,49 @@ pub fn is_minimized(hwnd: HWND) -> bool {
 /// Windows, son girdiyi alan süreç olarak ön plan değiştirmemize izin verir.
 pub fn activate(hwnd: HWND) {
     unsafe {
-        if IsIconic(hwnd).as_bool() {
-            // Küçültülmüş pencere: Alt+Tab'ın yolu. Pencere küçültülmeden önce
-            // ekranı kaplıyorsa ekranı kaplayarak açılır.
-            //
-            // Hemen ardından ikinci bir geri yükleme gönderilmez: SwitchToThisWindow
-            // geri yüklemeyi kuyruğa koyar, ikinci istek pencere çoktan büyümüşken
-            // işlenirse (Chrome, Edge) "geri yükle" boyutuna küçültür. Yönetici
-            // olarak çalışan pencereye (çoğu oyun istemcisi) istek ulaşmazsa
-            // pencere simge durumunda kalmasın diye kısa süre sonra bir kez daha
-            // denenir; ağır yük altındaki oyun geç işlese de istek kuyrukta bekler.
-            SwitchToThisWindow(hwnd, true);
-            let raw = hwnd.0 as isize;
-            std::thread::spawn(move || {
-                let hwnd = HWND(raw as _);
-                for _ in 0..10 {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    if !IsWindow(hwnd).as_bool() || !IsIconic(hwnd).as_bool() {
-                        return;
-                    }
-                }
-                // Simge durumundaki pencerede SW_RESTORE büyütülmüş hâli de korur.
-                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-            });
+        if !IsIconic(hwnd).as_bool() {
+            return to_front(hwnd);
         }
+        // Küçültülmüş pencere önce büyür, sonra öne alınır. SwitchToThisWindow
+        // tersini yapar: pencere daha küçükken öne geçer, Discord'da her açılışta
+        // Windows'un uyarı sesi çalar. SW_RESTORE büyütülmüş hâli de korur.
+        //
+        // Öne geçme izni pencerenin kendi sürecine de verilir; büyürken çoğu
+        // zaman kendisi öne geçer.
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let _ = AllowSetForegroundWindow(pid);
+        let before = GetForegroundWindow().0 as isize;
+        let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        // Büyümesi ayrı iş parçacığında beklenir, dock takılmaz.
+        let raw = hwnd.0 as isize;
+        std::thread::spawn(move || {
+            let hwnd = HWND(raw as _);
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                if !IsWindow(hwnd).as_bool() {
+                    return;
+                }
+                if !IsIconic(hwnd).as_bool() {
+                    // Kullanıcı bu arada başka pencereye geçtiyse araya girilmez.
+                    let fg = GetForegroundWindow();
+                    if fg.is_invalid() || fg.0 as isize == before || fg == hwnd {
+                        to_front(hwnd);
+                    }
+                    return;
+                }
+            }
+            // İstek ulaşmadıysa (yönetici olarak çalışan pencere) Alt+Tab'ın yolu.
+            // Daha erken denenmez: ikinci istek pencere çoktan büyümüşken
+            // işlenirse (Chrome, Edge) "geri yükle" boyutuna küçültür.
+            SwitchToThisWindow(hwnd, true);
+        });
+    }
+}
+
+/// Açık pencereyi öne alır.
+fn to_front(hwnd: HWND) {
+    unsafe {
         // Pencerenin açık bir iletişim kutusu varsa o öne gelsin (giriş ekranı vb.).
         let popup = GetLastActivePopup(hwnd);
         let target = if !popup.is_invalid() && popup != hwnd && IsWindowVisible(popup).as_bool() { popup } else { hwnd };

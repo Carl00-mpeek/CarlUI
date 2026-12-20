@@ -134,6 +134,7 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
+| 1.7.7 (2026-12-20) | Dock küçültülmüş pencereyi önce geri yüklüyor, simgeden çıkınca öne alıyor (`tracker::activate`); Discord'daki uyarı sesi ve takılma giderildi |
 | 1.7.6 (2026-12-20) | Görev Yöneticisi'nde işlemci ve ekran kartının gördüğü en düşük ve en yüksek sıcaklık |
 | 1.7.5 (2026-12-19) | 2FA kodu siteye kendiliğinden yazılıyor (adressiz 2FA kaydı giriş kaydına bağlanır), Firefox'ta Mozilla 2FA sayfasına adanın kendi düğmesi (`pagecode`), Vault/Kod düğmesinin başlık kuralları sıkılaştı; eklenti 1.9.0 |
 | 1.7.4 (2026-12-18) | Her monitöre ayrı parlaklık kaydırıcısı, Ayarlar → Ekranlar (karşıtlık, keskinlik, ses, renk modu); hızlı kurulum için `fast` profili |
