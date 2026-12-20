@@ -129,8 +129,9 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   speed (from the Windows kernel's network events; nothing leaves the PC).
   Every startup item. A **Performance** page shows CPU, memory, each disk,
   network and GPU with small live graphs on one screen, like Windows; click
-  one for its details (per-core CPU, temperatures, disk health, receive/send
-  speed). A **Run as administrator** button for processes that need it.
+  one for its details (per-core CPU, temperatures with the lowest and highest
+  seen, disk health, receive/send speed). A **Run as administrator** button for
+  processes that need it.
 - **Screenshot (Alt+X):** All monitors freeze; select an area, draw, type,
   erase, undo, copy or save. **Ctrl+T** reads the text in the selection and
   copies it (OCR); QR codes in the selection are read, and a 2FA QR goes to

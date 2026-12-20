@@ -2,7 +2,7 @@
 //! ayrıntılı görünümde her mantıksal çekirdeğin kendi grafiği, türü (P/E),
 //! frekansı ve fiziksel çekirdeğinin sıcaklığı.
 
-use super::{stat, stat_row, title};
+use super::{stat, stat_row, temp_range, title};
 use crate::{
     draw::{Align, Painter, GREEN, ORANGE, R, RED, TEXT},
     Act, App,
@@ -49,6 +49,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
             Some((t, src)) => stat(p, cards[2], t!("Sıcaklık", "Temperature"), &format!("{t:.0} °C"), src, Some(temp_color(t))),
             None => stat(p, cards[2], t!("Sıcaklık", "Temperature"), "—", t!("okunamıyor", "not available"), None),
         }
+        temp_range(p, cards[2], sm.cpu_range.current());
         let cards = stat_row(area, g.bottom() + 106.0, 3, 82.0);
         let cores = if e_cores.is_empty() { format!("{}", p_cores.len()) } else { format!("{}P + {}E", p_cores.len(), e_cores.len()) };
         stat(p, cards[0], t!("Çekirdekler", "Cores"), &cores, &t!(format!("{} mantıksal işlemci", sm.now.cores.len()), format!("{} logical processors", sm.now.cores.len())), None);

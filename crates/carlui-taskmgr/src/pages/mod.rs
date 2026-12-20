@@ -48,6 +48,15 @@ pub fn stat(p: &Painter, r: R, label: &str, value: &str, sub: &str, color: Optio
     }
 }
 
+/// Sıcaklık kartında değerin sağına, görev yöneticisi açıldığından beri görülen
+/// en yüksek ve en düşük sıcaklık. Hiç okunamadıysa bir şey çizilmez.
+pub fn temp_range(p: &Painter, r: R, range: crate::sample::Range) {
+    let Some((lo, hi)) = range.0 else { return };
+    for (y, label, t) in [(24.0, "max", hi), (40.0, "min", lo)] {
+        p.text(&format!("{label} {t:.0}°"), R::new(r.x + 14.0, r.y + y, r.w - 28.0, 18.0), 12.0, false, cpu::temp_color(t), 0.85, Align::Right);
+    }
+}
+
 /// Kart dizisi: `n` kart yan yana, eşit genişlikte.
 pub fn stat_row(area: R, y: f32, n: usize, h: f32) -> Vec<R> {
     let gap = 10.0;

@@ -28,6 +28,45 @@ impl History {
     }
 }
 
+/// Görülen en düşük ve en yüksek sıcaklık (°C).
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Range(pub Option<(f32, f32)>);
+
+impl Range {
+    /// 0 ve altı "okunamadı" demektir, aralığa girmez.
+    pub fn add(&mut self, t: f32) {
+        if t > 0.0 {
+            self.0 = Some(self.0.map_or((t, t), |(lo, hi)| (lo.min(t), hi.max(t))));
+        }
+    }
+}
+
+/// CPU'nun sıcaklık aralığı, kaynak başına ayrı: okuyucu bir an susup yaklaşık
+/// ACPI değerine düşülürse gerçek en düşük/en yüksek bozulmaz.
+#[derive(Default)]
+pub struct CpuRange {
+    seen: Vec<(temp::Source, Range)>,
+    last: temp::Source,
+}
+
+impl CpuRange {
+    pub fn add(&mut self, source: temp::Source, t: f32) {
+        if t <= 0.0 {
+            return;
+        }
+        self.last = source;
+        match self.seen.iter_mut().find(|(s, _)| *s == source) {
+            Some((_, r)) => r.add(t),
+            None => self.seen.push((source, Range(Some((t, t))))),
+        }
+    }
+
+    /// Son okunan kaynağın aralığı.
+    pub fn current(&self) -> Range {
+        self.seen.iter().find(|(s, _)| *s == self.last).map(|(_, r)| *r).unwrap_or_default()
+    }
+}
+
 pub struct Sampler {
     cpu: cpu::Cpu,
     meter: disk::Meter,
@@ -38,6 +77,9 @@ pub struct Sampler {
     pub cpu_hist: History,
     pub core_hist: Vec<History>,
     pub temps: Option<temp::Temps>,
+    /// Görev yöneticisi açıldığından beri görülen sıcaklık aralıkları.
+    pub cpu_range: CpuRange,
+    pub gpu_range: Range,
     pub gpu: Option<gpu::Gpu>,
     pub gpu_hist: History,
     pub vram_hist: History,
@@ -68,6 +110,8 @@ impl Sampler {
             cpu_hist: History::default(),
             core_hist: Vec::new(),
             temps: None,
+            cpu_range: CpuRange::default(),
+            gpu_range: Range::default(),
             gpu: None,
             gpu_hist: History::default(),
             vram_hist: History::default(),
@@ -94,8 +138,12 @@ impl Sampler {
             h.push(c.usage);
         }
         self.temps = temp::read();
+        if let Some(t) = &self.temps {
+            self.cpu_range.add(t.source, t.package);
+        }
         self.gpu = gpu::read();
         if let Some(g) = &self.gpu {
+            self.gpu_range.add(g.temp);
             self.gpu_hist.push(g.load);
             self.vram_hist.push(if g.vram_total > 0.0 { (g.vram_used / g.vram_total * 100.0) as f32 } else { 0.0 });
         }
@@ -154,6 +202,30 @@ pub fn span_label() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_tracks_min_and_max() {
+        let mut r = Range::default();
+        r.add(0.0);
+        assert_eq!(r.0, None, "okunamayan değer sayılmaz");
+        for t in [50.0, 42.0, 71.0, 0.0, 60.0] {
+            r.add(t);
+        }
+        assert_eq!(r.0, Some((42.0, 71.0)));
+    }
+
+    #[test]
+    fn cpu_range_keeps_sources_apart() {
+        use temp::Source;
+        let mut r = CpuRange::default();
+        assert_eq!(r.current().0, None);
+        r.add(Source::Msr, 45.0);
+        r.add(Source::Msr, 80.0);
+        r.add(Source::Acpi, 28.0);
+        assert_eq!(r.current().0, Some((28.0, 28.0)));
+        r.add(Source::Msr, 60.0);
+        assert_eq!(r.current().0, Some((45.0, 80.0)), "ACPI değeri karışmaz");
+    }
 
     #[test]
     fn history_keeps_last_n() {

@@ -132,9 +132,9 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   hızı (Windows çekirdeğinin ağ olaylarından; hiçbir veri dışarı çıkmaz).
   Tüm başlangıç öğeleri. **Performans** sayfası Windows'taki gibi CPU, bellek,
   her disk, ağ ve GPU'yu küçük canlı grafiklerle tek ekranda gösterir;
-  birine tıklayınca ayrıntısı açılır (çekirdek başına CPU, sıcaklıklar, disk
-  sağlığı, alma/gönderme hızı). Yetki isteyen süreçler için **Yönetici olarak
-  çalıştır** düğmesi var.
+  birine tıklayınca ayrıntısı açılır (çekirdek başına CPU, görülen en düşük ve
+  en yüksek değerle sıcaklıklar, disk sağlığı, alma/gönderme hızı). Yetki
+  isteyen süreçler için **Yönetici olarak çalıştır** düğmesi var.
 - **Ekran görüntüsü (Alt+X):** Tüm monitörler donar; alan seç, çiz, yaz, sil,
   geri al, kopyala ya da kaydet. **Ctrl+T** seçimdeki yazıyı okuyup panoya
   koyar (OCR); seçimdeki QR kodu okunur, 2FA QR'ı tek düğmeyle Carl Vault'a

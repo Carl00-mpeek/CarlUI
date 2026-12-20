@@ -1,6 +1,6 @@
 //! GPU: yük ve VRAM grafikleri, sıcaklık, saat hızları, güç ve fan.
 
-use super::{stat, stat_row, title};
+use super::{stat, stat_row, temp_range, title};
 use crate::{
     draw::{bytes, Align, Painter, GREEN, R, TEXT},
     pages::cpu::temp_color,
@@ -32,6 +32,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     } else {
         stat(p, cards[2], t!("Sıcaklık", "Temperature"), "—", "", None);
     }
+    temp_range(p, cards[2], sm.gpu_range);
     let fan = g.fan.map(|f| format!(" · fan {}", carlui_core::lang::pct(f as f32))).unwrap_or_default();
     stat(p, cards[3], t!("Güç", "Power"), &if g.power_w > 0.0 { format!("{:.0} W", g.power_w) } else { "—".into() }, fan.trim_start_matches(" · "), None);
     let cards = stat_row(area, y + 96.0, 4, 82.0);
