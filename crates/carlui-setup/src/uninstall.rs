@@ -116,6 +116,7 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
     // Klasörler Carl Dosyalar'a yönlendirildiyse Gezgin'e geri ver.
     carlui_core::folders::set_default(std::path::Path::new(""), false);
     carlui_core::folders::set_archives(std::path::Path::new(""), false);
+    carlui_core::folders::set_compress_menu(std::path::Path::new(""), false);
     office::unregister();
     shell::reg_delete_key(shell::UNINSTALL_KEY);
 

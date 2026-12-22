@@ -133,6 +133,6 @@ impl View for Layouts {
 
 pub fn run() -> Result<()> {
     let v = Layouts { store: Store::load(), name: Field::new(""), scroll: 0, message: None };
-    view::run(v, Opts { title: t!("Pencere düzenleri", "Window layouts").into(), w: 480.0, h: 420.0, ..Default::default() })?;
+    view::run(v, Opts { title: t!("Pencere düzenleri", "Window layouts").into(), w: 480.0, h: 420.0, place: "layouts", ..Default::default() })?;
     Ok(())
 }

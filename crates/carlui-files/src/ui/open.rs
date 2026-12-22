@@ -134,18 +134,39 @@ impl Ui {
                 return;
             }
         }
+        self.launch_entry(side, e, false);
+    }
+
+    /// Dosyayı uygulamasında ya da Not Defteri'nde açar; zip içindekini önce
+    /// geçici klasöre çıkarır (kaydedilince arşive geri yazılır, bkz. `edits`).
+    pub(super) fn launch_entry(&mut self, side: usize, e: Entry, notepad: bool) {
+        let p = &self.panels[side];
         if let Loc::Zip(f, _) = &p.loc {
             let (f, inner) = (f.clone(), e.path.to_string_lossy().into_owned());
+            if let Some(temp) = self.open_copy(&f, &inner) {
+                return self.launch_copy(f, inner, temp, notepad);
+            }
             self.start(t!(format!("“{}” açılıyor", e.name), format!("Opening “{}”", e.name)), move |prog| match arc::zip_take(&f, &inner, prog) {
-                Ok(p) => (Report::default(), After::Launch(p)),
+                Ok(temp) => (Report::default(), After::Launch { zip: f, inner, temp, notepad }),
                 Err(err) => {
                     let mut r = Report::default();
                     r.failed.push(err);
-                    (r, After::Launch(PathBuf::new()))
+                    (r, After::Launch { zip: f, inner, temp: PathBuf::new(), notepad })
                 }
             });
         } else {
-            fsx::open(&e.path);
+            if p.unpacked.is_some() {
+                self.say(vec![t!("Bu arşiv türü salt okunur; dosyada yapacağınız değişiklik arşive kaydedilmez.", "This archive type is read-only; changes to the file won't be saved into it.").into()], false);
+            }
+            if notepad {
+                if let Some(h) = fsx::notepad(&e.path) {
+                    unsafe {
+                        let _ = CloseHandle(h);
+                    }
+                }
+            } else {
+                fsx::open(&e.path);
+            }
         }
     }
 
@@ -170,10 +191,13 @@ impl Ui {
         let p = &self.panels[side];
         let Some(dir) = p.writable_dir().map(Path::to_path_buf) else { return };
         let paths: Vec<PathBuf> = p.picked().into_iter().map(|e| e.path).collect();
-        let Some(first) = paths.first() else { return };
-        let stem = if paths.len() == 1 { first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() } else { dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "arsiv".into()) };
-        let out = fsx::unique(&dir.join(format!("{stem}.{ext}")));
-        let zip = ext == "zip";
-        self.start(t!("Sıkıştırılıyor", "Compressing").into(), move |prog| (if zip { arc::create_zip(&out, &paths, prog) } else { arc::create_with_tar(&out, &paths, prog) }, After::Refresh));
+        if paths.is_empty() {
+            return;
+        }
+        if ext == "rar" && carlui_core::folders::rar_exe().is_none() {
+            return self.say(vec![arc::no_rar().into()], true);
+        }
+        let out = arc::new_name(&dir, &paths, ext);
+        self.start(t!("Sıkıştırılıyor", "Compressing").into(), move |prog| (arc::create(&out, &paths, prog), After::Refresh));
     }
 }

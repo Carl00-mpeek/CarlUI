@@ -83,7 +83,7 @@ fn tile(app: &App, p: &P, r: R, item: &Item, alpha: f32) {
 
 fn icon_button(p: &mut P, r: R, g: char, act: Act) {
     if p.hover(r) {
-        p.round(r, 7.0, 0xFFFFFF, 0.10);
+        p.row(r, 1.0);
     }
     p.glyph(g, r, 15.0, TEXT, 0.9);
     p.hit(r, act);
@@ -152,7 +152,7 @@ fn header(app: &App, p: &mut P) {
                 }
                 None => {
                     if p.hover(nr) {
-                        p.round(nr, 6.0, 0xFFFFFF, 0.06);
+                        p.row(nr, 1.0);
                     }
                     p.text(&name, R::new(nr.x + 10.0, nr.y, nr.w - 16.0, nr.h), 14.5, true, TEXT, 0.95, Align::Left);
                     p.hit(nr, Act::Rename);
@@ -184,7 +184,7 @@ fn grid(app: &App, p: &mut P, items: &[Item], folder: Option<usize>) -> f32 {
         }
         let ghost = drag == Some(i);
         if !ghost && drag.is_none() && p.hover(r) && clip.contains(p.mouse) {
-            p.round(r.inset(3.0), 10.0, 0xFFFFFF, 0.08);
+            p.row(r.inset(3.0), 1.0);
         }
         // Ana listede uygulamayı başka öğenin üstüne bırakmak: klasör yap / içine koy.
         let merge = folder.is_none() && matches!(target, Some((_, Some(o))) if o == i) && !ghost && matches!(drag.map(|d| &items[d]), Some(Item::App(_)));
@@ -210,7 +210,7 @@ fn grid(app: &App, p: &mut P, items: &[Item], folder: Option<usize>) -> f32 {
             if r.y < clip.bottom() {
                 let ic = R::new(r.x + (r.w - 44.0) / 2.0, r.y + 10.0, 44.0, 44.0);
                 let hot = p.hover(r) && clip.contains(p.mouse);
-                p.round(ic, 12.0, 0xFFFFFF, if hot { 0.10 } else { 0.04 });
+                p.round(ic, 12.0, if hot { p.accent } else { 0xFFFFFF }, if hot { 0.26 } else { 0.04 });
                 p.outline(ic, 12.0, 0xFFFFFF, 0.16);
                 p.glyph('\u{E710}', ic, 16.0, TEXT, 0.75);
                 p.text(t!("Ekle", "Add"), R::new(r.x + 4.0, r.y + 60.0, r.w - 8.0, 22.0), 12.0, false, TEXT, 0.6, Align::Center);
@@ -234,7 +234,7 @@ fn list(app: &App, p: &mut P, target: Option<usize>) -> f32 {
             continue;
         }
         if p.hover(r) && clip.contains(p.mouse) {
-            p.round(r.inset(2.0), 8.0, 0xFFFFFF, 0.08);
+            p.row(r.inset(2.0), 1.0);
         }
         app_icon(app, p, &a.launch_path(), R::new(r.x + 10.0, r.y + 9.0, 26.0, 26.0), 1.0);
         p.text(&a.name, R::new(r.x + 48.0, r.y, r.w - 100.0, r.h), 13.5, false, TEXT, 0.92, Align::Left);

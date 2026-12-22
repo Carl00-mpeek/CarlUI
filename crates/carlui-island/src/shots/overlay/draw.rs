@@ -1,6 +1,7 @@
 //! Düzenleyicinin çizimi: kare, işaretler, araç çubuğu ve QR düğmeleri.
 
 use super::*;
+use carlui_core::corner;
 
 impl Overlay {
     pub fn redraw(&mut self) {
@@ -187,7 +188,7 @@ impl Overlay {
         for (w, on) in tm.words.iter().zip(&chosen) {
             let (l, t) = self.to_win(w.r.0 - 2.0, w.r.1 - 2.0);
             let (r, b) = self.to_win(w.r.2 + 2.0, w.r.3 + 2.0);
-            let rr = D2D1_ROUNDED_RECT { rect: rect(l, t, r, b), radiusX: 3.0 * s, radiusY: 3.0 * s };
+            let rr = D2D1_ROUNDED_RECT { rect: rect(l, t, r, b), radiusX: corner::SMALL * s, radiusY: corner::SMALL * s };
             rt.FillRoundedRectangle(&rr, if *on { &accent } else { &faint });
         }
         if let Some((a, b, c, d)) = tm.rect {
@@ -228,7 +229,7 @@ impl Overlay {
         let (pw, ph) = (r + 26.0 * s, b + 12.0 * s);
         let bg = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.1, g: 0.1, b: 0.12, a: 0.88 }, None)?;
         let box_ = rect(cx - pw / 2.0, cy - ph / 2.0, cx + pw / 2.0, cy + ph / 2.0);
-        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: box_, radiusX: ph / 2.0, radiusY: ph / 2.0 }, &bg);
+        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: box_, radiusX: corner::at(pw, ph, s), radiusY: corner::at(pw, ph, s) }, &bg);
         let fg = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.95 }, None)?;
         rt.DrawText(&wide(text), &fmt, &rect(box_.left + 13.0 * s, box_.top + 6.0 * s, box_.right, box_.bottom), &fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         Ok(())
@@ -281,8 +282,8 @@ impl Overlay {
         let bg = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.11, g: 0.11, b: 0.13, a: 0.94 }, None)?;
         let edge = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.12 }, None)?;
         let bar = rect(x, y, x + tw, y + th);
-        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: th / 2.0, radiusY: th / 2.0 }, &bg);
-        rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: th / 2.0, radiusY: th / 2.0 }, &edge, 1.0, None);
+        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: corner::at(tw, th, s), radiusY: corner::at(tw, th, s) }, &bg);
+        rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: corner::at(tw, th, s), radiusY: corner::at(tw, th, s) }, &edge, 1.0, None);
         let icons = self
             .dw
             .CreateTextFormat(carlui_core::os::icon_font_w(), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 16.0 * s, w!("tr-tr"))
@@ -309,7 +310,7 @@ impl Overlay {
             }
             let br = rect(x + ox, y, x + ox + bs, y + bs);
             let active = matches!(btn, Btn::Tool(t) if *t == self.tool) || matches!(btn, Btn::Color(c) if *c == self.color);
-            let rr = D2D1_ROUNDED_RECT { rect: br, radiusX: bs / 2.0, radiusY: bs / 2.0 };
+            let rr = D2D1_ROUNDED_RECT { rect: br, radiusX: corner::CONTROL * s, radiusY: corner::CONTROL * s };
             if active && !matches!(btn, Btn::Color(_)) {
                 rt.FillRoundedRectangle(&rr, &on);
             } else if self.hover == Some(*btn) && w >= 1.0 {
@@ -402,7 +403,7 @@ impl Overlay {
             let total = 12.0 * s + 22.0 * s + 8.0 * s + tw + 14.0 * s + widths.iter().map(|w| w + gap).sum::<f32>();
             let x = ((bar.left + bar.right) / 2.0 - total / 2.0).clamp(m.left + 8.0 * s, (m.right - total - 8.0 * s).max(m.left + 8.0 * s));
             let pill = rect(x, y, x + total, y + ph);
-            let rr = D2D1_ROUNDED_RECT { rect: pill, radiusX: ph / 2.0, radiusY: ph / 2.0 };
+            let rr = D2D1_ROUNDED_RECT { rect: pill, radiusX: corner::at(total, ph, s), radiusY: corner::at(total, ph, s) };
             rt.FillRoundedRectangle(&rr, &bg);
             rt.DrawRoundedRectangle(&rr, &edge, 1.0, None);
             let g: Vec<u16> = '\u{ED14}'.to_string().encode_utf16().collect();
@@ -421,7 +422,7 @@ impl Overlay {
                     (false, true) => &hov,
                     (false, false) => &btn,
                 };
-                let r = (br.bottom - br.top) / 2.0;
+                let r = corner::CONTROL * s;
                 rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: r, radiusY: r }, fill);
                 rt.DrawText(&wide(label), &centered, &br, &fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 self.buttons.push((Btn::Qr(i, *act), br));

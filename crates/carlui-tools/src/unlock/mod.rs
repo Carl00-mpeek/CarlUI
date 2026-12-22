@@ -344,6 +344,6 @@ impl Drop for Unlock {
 }
 
 pub fn run(paths: Vec<PathBuf>) -> Result<()> {
-    view::run(Unlock::new(paths), Opts { title: t!("Dosya kilidi açıcı", "File unlocker").into(), w: 640.0, h: 410.0, timer_ms: 1000, ..Default::default() })?;
+    view::run(Unlock::new(paths), Opts { title: t!("Dosya kilidi açıcı", "File unlocker").into(), w: 640.0, h: 410.0, place: "unlock", timer_ms: 1000, ..Default::default() })?;
     Ok(())
 }

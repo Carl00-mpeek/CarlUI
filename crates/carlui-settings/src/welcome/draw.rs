@@ -100,7 +100,7 @@ fn footer(app: &Welcome, p: &mut W, w: f32, h: f32) {
     let sr = R::new(PAD - 10.0, y, p.fonts.width(skip, 13.0, false) + 20.0, BTN_H);
     let hv = tween::to(tween::at("w-skip", sr.x, sr.y), if p.hover(sr) { 1.0 } else { 0.0 }, 18.0);
     if hv > 0.0 {
-        p.round(sr, app.round(6.0), 0xFFFFFF, 0.07 * hv);
+        p.row(sr, 0.55 * hv);
     }
     p.text(skip, sr, 13.0, false, TEXT, 0.6 + 0.3 * hv, Align::Center);
     p.hit(sr, Go::Nav(Nav::Skip));

@@ -21,10 +21,10 @@ use super::P;
 fn side_row(p: &mut P, r: R, glyph: char, label: &str, count: Option<usize>, selected: bool, act: Act) {
     let hv = tween::to(tween::key(("vside", r.y as i32)), if !selected && p.hover(r) { 1.0 } else { 0.0 }, 18.0);
     if selected {
-        p.round(r, 7.0, 0xFFFFFF, 0.10);
+        p.row(r, 1.0);
         p.round(R::new(r.x, r.y + 10.0, 3.0, r.h - 20.0), 1.5, p.accent, 1.0);
     } else if hv > 0.0 {
-        p.round(r, 7.0, 0xFFFFFF, 0.06 * hv);
+        p.row(r, 0.55 * hv);
     }
     p.glyph(glyph, R::new(r.x + 10.0, r.y, 24.0, r.h), 14.0, TEXT, 0.9);
     p.text(label, R::new(r.x + 42.0, r.y, r.w - 80.0, r.h), 13.0, selected, TEXT, 0.92, Align::Left);
@@ -129,7 +129,7 @@ pub fn paint(app: &App, p: &mut P, w: f32, h: f32) -> f32 {
             let r = R::new(x, y, cw, 58.0);
             p.card(r);
             if p.hover(r) {
-                p.round(r, 8.0, 0xFFFFFF, 0.03);
+                p.row(r, 0.4);
             }
             let c = it.meta.category;
             p.round(R::new(r.x + 12.0, r.y + 11.0, 36.0, 36.0), 9.0, p.accent, 0.14);

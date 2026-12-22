@@ -166,6 +166,7 @@ impl Win {
                     p.text(m, R::new(r.x + 30.0, r.y, r.w - 38.0, r.h), 13.0, false, TEXT, 0.95 * t, Align::Left);
                 }
             }
+            carlui_ui::frame::finish(&base, hwnd);
         }
         self.hits = hits;
         unsafe {
@@ -376,8 +377,7 @@ fn main() -> Result<()> {
         let _m = CreateMutexW(None, true, w!("Local\\CarlUI.Vault"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(h) = FindWindowW(CLASS, None) {
-                let _ = ShowWindow(h, SW_RESTORE);
-                let _ = SetForegroundWindow(h);
+                carlui_ui::place::reveal(h);
             }
             return Ok(());
         }
@@ -398,6 +398,7 @@ fn main() -> Result<()> {
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("Carl Vault"), WS_OVERLAPPEDWINDOW, (sw - ww) / 2, (sh - wh) / 2, ww, wh, None, None, inst, None)?;
+        let show = carlui_ui::place::restore(hwnd, "vault", true);
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
         carlui_ui::tone::caption(hwnd);
@@ -432,7 +433,7 @@ fn main() -> Result<()> {
         SetTimer(hwnd, TIMER_IDLE, 5000, None);
         start_link(hwnd);
         info!("Vault penceresi açıldı");
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, show);
         let _ = SetForegroundWindow(hwnd);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

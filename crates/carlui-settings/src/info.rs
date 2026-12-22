@@ -179,7 +179,7 @@ fn place(anchor: R, w: f32, h: f32, win: R) -> R {
 
 /// Cam baloncuk: tema yoğunluğu ve köşe yarıçapıyla, iki temada da.
 fn draw(p: &P, r: R, l: &Layout, t: f32, theme: &ThemeConfig) {
-    let rad = 8.0 * theme.corner_radius.clamp(0.3, 1.5);
+    let rad = carlui_core::corner::SURFACE;
     let light = carlui_ui::tone::light();
     // Gölge: renkleri çevrilmesin (açık temada da koyu, ince).
     carlui_ui::tone::literal(|| p.round(R::new(r.x, r.y + 3.0, r.w, r.h), rad, 0x000000, if light { 0.10 } else { 0.28 } * t));

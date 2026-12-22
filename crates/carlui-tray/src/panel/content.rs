@@ -73,7 +73,6 @@ impl Panel {
         let w = self.width;
         let pad = (16.0 * s).round();
         let gap = (8.0 * s).round();
-        let rs = self.theme.radius_scale;
         let kids = content.Children()?;
         let off_brush: CompositionBrush = self.comp.CreateColorBrushWithColor(color(carlui_core::theme::Rgba(255, 255, 255, 0x14)))?.cast()?;
         let tile_w = ((w - pad * 2.0 - gap) / 2.0).floor();
@@ -84,8 +83,8 @@ impl Panel {
             let row = self.comp.CreateContainerVisual()?;
             row.SetOffset(v3(x, y))?;
             row.SetSize(v2(tile_w, tile_h))?;
-            let (bg, _) = self.rrect(tile_w, tile_h, 14.0 * s * rs, &off_brush)?;
-            let (on, _) = self.rrect(tile_w, tile_h, 14.0 * s * rs, &self.accent_brush(true)?)?;
+            let (bg, _) = self.rrect(tile_w, tile_h, self.theme.corner(tile_w, tile_h, s), &off_brush)?;
+            let (on, _) = self.rrect(tile_w, tile_h, self.theme.corner(tile_w, tile_h, s), &self.accent_brush(true)?)?;
             on.SetOpacity(0.0)?;
             let rk = row.Children()?;
             rk.InsertAtTop(&bg)?;
@@ -166,7 +165,6 @@ impl Panel {
         let s = self.s;
         let w = self.width;
         let pad = (16.0 * s).round();
-        let rs = self.theme.radius_scale;
         let kids = content.Children()?;
         let visible: Vec<usize> = (0..host.icons.len()).filter(|&i| !host.icons[i].hidden).collect();
         let cols = 4usize;
@@ -192,11 +190,11 @@ impl Panel {
             cell.SetSize(v2(cell_w, cell_h))?;
             cell.SetCenterPoint(Vector3 { X: cell_w / 2.0, Y: bg_px / 2.0, Z: 0.0 })?;
             let ck = cell.Children()?;
-            let (hl, _) = self.rrect(cell_w - 4.0 * s, cell_h - 2.0 * s, 14.0 * s * rs, &hover_brush)?;
+            let (hl, _) = self.rrect(cell_w - 4.0 * s, cell_h - 2.0 * s, self.theme.corner(cell_w, cell_h, s), &hover_brush)?;
             hl.SetOffset(v3(2.0 * s, 0.0))?;
             hl.SetOpacity(0.0)?;
             ck.InsertAtTop(&hl)?;
-            let (tile, _) = self.rrect(bg_px, bg_px, 14.0 * s * rs, &tile_brush)?;
+            let (tile, _) = self.rrect(bg_px, bg_px, self.theme.corner(bg_px, bg_px, s), &tile_brush)?;
             tile.SetOffset(v3(((cell_w - bg_px) / 2.0).round(), (6.0 * s).round()))?;
             ck.InsertAtTop(&tile)?;
             if let Some(surf) = self.icon_surface(gfx, host, i, icon_px) {

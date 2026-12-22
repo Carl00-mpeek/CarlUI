@@ -151,6 +151,54 @@ pub fn set_archives(exe: &Path, on: bool) -> bool {
     ok
 }
 
+// ------------------------------------------------- Gezgin'de "sıkıştır" menüsü
+
+const COMPRESS: [&str; 2] = [r"Software\Classes\*\shell\CarlCompress", r"Software\Classes\Directory\shell\CarlCompress"];
+
+/// Gezgin'in sağ tık menüsünde "Carl Dosyalar ile sıkıştır" var mı?
+pub fn compress_menu() -> bool {
+    COMPRESS.iter().all(|c| get(&format!(r"{c}\shell\1zip\command"), "").is_some())
+}
+
+/// Dosya ve klasörlerin sağ tık menüsüne ZIP / 7z / RAR alt menüsünü ekler ya
+/// da kaldırır. Yalnız bu kullanıcı için; yönetici izni gerekmez.
+pub fn set_compress_menu(exe: &Path, on: bool) -> bool {
+    let mut ok = true;
+    for c in COMPRESS {
+        // Önceki hâlinden artık satır kalmasın.
+        unsafe {
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(c));
+        }
+        if !on {
+            continue;
+        }
+        let exe = exe.display();
+        ok &= set(c, "MUIVerb", crate::t!("Carl Dosyalar ile sıkıştır", "Compress with Carl Files"));
+        ok &= set(c, "Icon", &format!("{exe},0"));
+        // Boş SubCommands: alt menü bu anahtarın "shell" dalından okunur.
+        ok &= set(c, "SubCommands", "");
+        // Olağan sınır 15 öğedir; çok seçimde de görünsün.
+        ok &= set(c, "MultiSelectModel", "Player");
+        for (key, name, fmt) in [("1zip", "ZIP", "zip"), ("27z", "7z", "7z"), ("3rar", "RAR", "rar")] {
+            let k = format!(r"{c}\shell\{key}");
+            ok &= set(&k, "MUIVerb", name);
+            ok &= set(&k, "MultiSelectModel", "Player");
+            ok &= set(&format!(r"{k}\command"), "", &format!("\"{exe}\" --compress {fmt} \"%1\""));
+        }
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    crate::info!("sağ tık sıkıştırma menüsü: {on} (ok={ok})");
+    ok
+}
+
+/// Kurulu WinRAR'ın komut satırı aracı.
+pub fn rar_exe() -> Option<std::path::PathBuf> {
+    const APP: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WinRAR.exe";
+    let reg = [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].into_iter().filter_map(|r| get_in(r, APP, "")).filter_map(|p| Path::new(p.trim_matches('"')).parent().map(Path::to_path_buf));
+    let dirs = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"].into_iter().filter_map(std::env::var_os).map(|d| Path::new(&d).join("WinRAR"));
+    reg.chain(dirs).map(|d| d.join("Rar.exe")).find(|p| p.is_file())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

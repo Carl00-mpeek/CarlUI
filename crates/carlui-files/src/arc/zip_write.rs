@@ -1,4 +1,4 @@
-//! zip yazma: yeni arşiv ve var olana ekleme.
+//! zip yazma: yeni arşiv, var olana ekleme ve öğe yenileme.
 
 use super::*;
 
@@ -306,6 +306,91 @@ pub fn zip_add(file: &Path, files: &[PathBuf], inner: &str, prog: &Progress) -> 
             let _ = std::fs::rename(&backup, file).or_else(|_| std::fs::copy(&backup, file).map(|_| ()));
         }
         let _ = std::fs::remove_file(&backup);
+    }
+    rep.cancelled = prog.cancelled();
+    rep
+}
+
+/// Zip'teki `inner` öğesinin içeriğini `src` ile yeniler (öğe silinmişse sona
+/// ekler). Arşiv yerinde değiştirilmez: yanına yenisi yazılır, denetlenir ve
+/// tek adımda eskisinin yerine konur; bir sorun çıkarsa eskisi olduğu gibi kalır.
+pub fn zip_replace(file: &Path, inner: &str, src: &Path, prog: &Progress) -> Report {
+    let mut rep = Report::default();
+    let tmp = fsx::unique(&file.with_extension("carlui-yeni"));
+    let res = (|| -> Result<(), String> {
+        let text = |e: zip::result::ZipError| e.to_string();
+        let m = std::fs::metadata(src).map_err(|e| e.to_string())?;
+        let old = std::fs::metadata(file).map_err(|e| e.to_string())?;
+        if old.permissions().readonly() {
+            return Err(t!("arşiv salt okunur", "the archive is read-only").into());
+        }
+        if fsx::space(file).is_some_and(|(free, _)| free < old.len().saturating_add(m.len())) {
+            return Err(t!("diskte yeterli yer yok", "not enough disk space").into());
+        }
+        prog.total.store(m.len(), Ordering::Relaxed);
+        let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
+        let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(text)?;
+        // Şifreli öğe olduğu gibi kopyalanınca şifre bilgisi kaybolurdu.
+        for i in 0..z.len() {
+            if z.by_index_raw(i).map_err(text)?.encrypted() {
+                return Err(t!("arşivde şifreli öğe var, değişiklik yazılamadı", "the archive has encrypted entries, can't write the change").into());
+            }
+        }
+        let mut w = zip::ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| e.to_string())?));
+        w.set_raw_comment(z.comment().into()).map_err(text)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut put = |w: &mut zip::ZipWriter<_>, o: zip::write::SimpleFileOptions| -> Result<(), String> {
+            let mut f = std::fs::File::open(src).map_err(|e| e.to_string())?;
+            w.start_file(inner, o.large_file(m.len() >= 0xFFFF_FFFF)).map_err(text)?;
+            loop {
+                if prog.cancelled() {
+                    return Err(t!("iptal edildi", "cancelled").into());
+                }
+                let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Ok(());
+                }
+                w.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                prog.done.fetch_add(n as u64, Ordering::Relaxed);
+            }
+        };
+        prog.set_current(inner);
+        let opts = file_options(src, m.last_write_time(), m.len());
+        let mut found = false;
+        for i in 0..z.len() {
+            if prog.cancelled() {
+                return Err(t!("iptal edildi", "cancelled").into());
+            }
+            let e = z.by_index_raw(i).map_err(text)?;
+            if found || e.is_dir() || e.name().map_or(true, |n| norm(&n) != inner) {
+                w.raw_copy_file(e).map_err(text)?;
+                continue;
+            }
+            found = true;
+            // Sıkıştırılmadan duran öğe öyle kalır (epub'ın "mimetype"ı gibi).
+            let mut o = if e.compression() == zip::CompressionMethod::Stored { opts.compression_method(zip::CompressionMethod::Stored) } else { opts };
+            if let Some(mode) = e.unix_mode() {
+                o = o.unix_permissions(mode);
+            }
+            drop(e);
+            put(&mut w, o)?;
+        }
+        if !found {
+            put(&mut w, opts)?;
+        }
+        let f = w.finish().map_err(text)?.into_inner().map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+        drop((f, z));
+        // Yazılan arşiv okunabiliyor mu?
+        zip_list(&tmp)?;
+        fsx::replace(&tmp, file)
+    })();
+    match res {
+        Ok(()) => rep.ok = 1,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            rep.fail(file, e);
+        }
     }
     rep.cancelled = prog.cancelled();
     rep

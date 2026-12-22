@@ -177,7 +177,7 @@ impl Island {
 
     fn glyph_box(&self, gfx: &Gfx, glyph: char, px: f32) -> Result<Visual> {
         let c = self.comp.CreateContainerVisual()?;
-        let (bg, _) = self.rrect(px, px, (px * 0.28).round(), &self.solid(Rgba(255, 255, 255, 0x16))?)?;
+        let (bg, _) = self.rrect(px, px, self.theme.corner(px, px, self.s), &self.solid(Rgba(255, 255, 255, 0x16))?)?;
         c.Children()?.InsertAtTop(&bg)?;
         let g = self.text.glyph(gfx, glyph, (px * 0.5).round(), 0.85)?;
         c.Children()?.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, (px - g.width) / 2.0, (px - g.height) / 2.0)?)?;
@@ -199,7 +199,8 @@ impl Island {
                 let sp = self.sprite(surf, px, px, 0.0, 0.0)?;
                 let g = self.comp.CreateRoundedRectangleGeometry()?;
                 g.SetSize(v2(px, px))?;
-                g.SetCornerRadius(v2(7.0 * self.s, 7.0 * self.s))?;
+                let r = self.theme.corner(px, px, self.s);
+                g.SetCornerRadius(v2(r, r))?;
                 sp.SetClip(&self.comp.CreateGeometricClipWithGeometry(&g)?)?;
                 return sp.cast();
             }
@@ -268,7 +269,7 @@ impl Island {
         // ---- Süzgeç kutusu ----
         let fy = (10.0 * s).round();
         let fh = (FIELD * s).round();
-        let (field, _) = self.rrect(fw, fh, (13.0 * s * self.theme.radius_scale).round(), &self.solid(Rgba(255, 255, 255, 0x12))?)?;
+        let (field, _) = self.rrect(fw, fh, self.theme.corner(fw, fh, s), &self.solid(Rgba(255, 255, 255, 0x12))?)?;
         Self::place(&field, pad, fy)?;
         kids.InsertAtTop(&field)?;
         let g = self.text.glyph(gfx, '\u{E77F}', (16.0 * s).round(), 0.6)?;
@@ -371,7 +372,7 @@ impl Island {
         // ---- Önizleme ----
         let px0 = pad + lw + (GAP * s).round();
         let pw = pad + fw - px0;
-        let (pbg, _) = self.rrect(pw, bh, (14.0 * s).round(), &self.solid(Rgba(255, 255, 255, 0x0C))?)?;
+        let (pbg, _) = self.rrect(pw, bh, self.theme.corner(pw, bh, s), &self.solid(Rgba(255, 255, 255, 0x0C))?)?;
         Self::place(&pbg, px0, by)?;
         kids.InsertAtTop(&pbg)?;
         let current = v.items.get(v.sel).copied();
@@ -441,7 +442,8 @@ impl Island {
                 Self::place(&vp, vx, vy)?;
                 let g = self.comp.CreateRoundedRectangleGeometry()?;
                 g.SetSize(v2(vw, vh))?;
-                g.SetCornerRadius(v2(10.0 * s, 10.0 * s))?;
+                let r = self.theme.corner(vw, vh, s);
+                g.SetCornerRadius(v2(r, r))?;
                 vp.SetClip(&self.comp.CreateGeometricClipWithGeometry(&g)?)?;
                 let inner = self.comp.CreateContainerVisual()?;
                 let (cw, ch) = (sw + 2.0 * inset, sh + 2.0 * inset);

@@ -2,7 +2,8 @@
 //! öğeler çıkarılır, sürüklenen dosyalar eklenir. Rar resmî UnRAR koduyla,
 //! 7z saf Rust çözücüyle; tar, gz, iso, cab… Windows'un `tar.exe`'siyle
 //! (libarchive) açılır: arşiv geçici klasöre bir kez çıkarılır ve salt okunur
-//! gezilir. 7z oluşturmak `tar.exe` ile.
+//! gezilir. 7z oluşturmak `tar.exe` ile; rar oluşturmak yalnızca kurulu
+//! WinRAR'ın `Rar.exe`'siyle (biçim kapalı, başka sıkıştırıcısı yok).
 //!
 //! Güvenlik kuralları (arşiv içeriğine hiç güvenilmez):
 //! - Yol kaçışı: mutlak yol, sürücü harfi, `..` ve `\` ile hedefin dışına
@@ -27,7 +28,7 @@
 //! - `webmark`: Bağlantı denetimi ve Web işareti (Zone.Identifier) aktarımı
 //! - `external`: zip dışındaki arşivler: tar.exe, rar ve 7z
 //! - `zip_read`: zip okuma: listeleme ve çıkarma
-//! - `zip_write`: zip yazma: yeni arşiv ve var olana ekleme
+//! - `zip_write`: zip yazma: yeni arşiv, var olana ekleme ve öğe yenileme
 
 use crate::fsx::{self, Entry, Progress, Report, ATTR_REPARSE};
 use std::{
@@ -78,11 +79,24 @@ pub fn kind(path: &Path) -> Option<Kind> {
 /// 7z (ve tar ailesi) oluşturur: biçim uzantıdan seçilir.
 pub fn create_with_tar(out: &Path, files: &[PathBuf], prog: &Progress) -> Report {
     let mut rep = Report::default();
-    let Some(dir) = files.first().and_then(|p| p.parent()) else { return rep };
     prog.set_current(&out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    let names: Vec<std::ffi::OsString> = files.iter().filter_map(|p| p.file_name().map(|n| n.to_os_string())).collect();
-    let mut args: Vec<&std::ffi::OsStr> = vec!["-a".as_ref(), "-cf".as_ref(), out.as_os_str(), "-C".as_ref(), dir.as_os_str()];
-    args.extend(names.iter().map(|n| n.as_os_str()));
+    let mut args: Vec<std::ffi::OsString> = vec!["-a".into(), "-cf".into(), out.into()];
+    // Masaüstü iki klasörü birleştirir: öğeler farklı yerlerden gelebilir.
+    let mut at = None;
+    for p in files {
+        let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { continue };
+        if at != Some(dir) {
+            args.extend(["-C".into(), dir.into()]);
+            at = Some(dir);
+        }
+        // "-x" seçenek, "@x" arşiv sayılmasın.
+        let odd = name.to_string_lossy().starts_with(['-', '@']);
+        args.push(if odd { Path::new(".").join(name).into() } else { name.to_os_string() });
+    }
+    if at.is_none() {
+        return rep;
+    }
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
     match run_tar(&args, prog, Some(out)) {
         Ok(()) => {
             rep.ok = files.len();
@@ -95,6 +109,59 @@ pub fn create_with_tar(out: &Path, files: &[PathBuf], prog: &Progress) -> Report
     }
     rep.cancelled = prog.cancelled();
     rep
+}
+
+pub fn no_rar() -> &'static str {
+    t!(
+        "RAR oluşturmak için WinRAR kurulu olmalı. RAR kapalı bir biçimdir; yalnızca WinRAR sıkıştırabilir. ZIP ya da 7z kullanabilirsiniz.",
+        "Creating RAR files needs WinRAR installed. RAR is a closed format that only WinRAR can write. You can use ZIP or 7z instead."
+    )
+}
+
+/// Rar oluşturur (kurulu WinRAR'ın komut satırı aracıyla).
+fn create_rar(out: &Path, files: &[PathBuf], prog: &Progress) -> Report {
+    let mut rep = Report::default();
+    let Some(exe) = carlui_core::folders::rar_exe() else {
+        rep.failed.push(no_rar().into());
+        return rep;
+    };
+    prog.set_current(&out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut cmd = Command::new(exe);
+    // -ep1: üst klasörler arşive yazılmaz; -idq: sessiz; -y: soru sorma.
+    cmd.args(["a", "-ep1", "-idq", "-y", "--"]).arg(out).args(files);
+    match run_child(cmd, "Rar.exe", prog, Some(out)) {
+        Ok(()) => {
+            rep.ok = files.len();
+            rep.made.push(out.to_path_buf());
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(out);
+            rep.fail(out, e);
+        }
+    }
+    rep.cancelled = prog.cancelled();
+    rep
+}
+
+/// Uzantısına göre yeni arşiv oluşturur.
+pub fn create(out: &Path, files: &[PathBuf], prog: &Progress) -> Report {
+    match ext_of(out).as_str() {
+        "zip" => create_zip(out, files, prog),
+        "rar" => create_rar(out, files, prog),
+        _ => create_with_tar(out, files, prog),
+    }
+}
+
+/// `dir` içinde kullanılmayan arşiv adı: tek öğede onun, çoklu seçimde klasörün adı.
+pub fn new_name(dir: &Path, files: &[PathBuf], ext: &str) -> PathBuf {
+    let text = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty());
+    let stem = match files {
+        // Klasör adındaki nokta uzantı değildir ("v1.2").
+        [one] if one.is_dir() => text(one.file_name()),
+        [one] => text(one.file_stem()),
+        _ => text(dir.file_name()),
+    };
+    fsx::unique(&dir.join(format!("{}.{ext}", stem.unwrap_or_else(|| "arsiv".into()))))
 }
 
 /// Arşivin tamamını `dest` klasörüne çıkarır (zip dahil).
@@ -112,7 +179,8 @@ pub fn extract_all(file: &Path, dest: &Path, prog: &Progress) -> Report {
 
 /// Arşivden tek dosyayı açmak için geçici klasöre çıkarır.
 pub fn zip_take(file: &Path, inner: &str, prog: &Progress) -> Result<PathBuf, String> {
-    let dir = temp_for(file).join("tek");
+    // Farklı klasörlerdeki aynı adlı dosyalar birbirinin üstüne yazmasın.
+    let dir = temp_for(file).join("tek").join(format!("{:016x}", fnv(inner)));
     let _ = std::fs::create_dir_all(&dir);
     let base = inner.rsplit_once('/').map(|(b, _)| b).unwrap_or("");
     let rep = zip_extract(file, &[inner.to_string()], base, &dir, fsx::Clash::Overwrite, prog);
@@ -128,13 +196,12 @@ pub fn zip_take(file: &Path, inner: &str, prog: &Progress) -> Result<PathBuf, St
 pub fn temp_for(file: &Path) -> PathBuf {
     let m = std::fs::metadata(file).ok();
     let key = format!("{}|{}|{:?}", file.display().to_string().to_lowercase(), m.as_ref().map_or(0, |m| m.len()), m.and_then(|m| m.modified().ok()));
-    // FNV-1a: kararlı ve bağımlılıksız.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key.bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    std::env::temp_dir().join("CarlUI-files").join(format!("{h:016x}"))
+    std::env::temp_dir().join("CarlUI-files").join(format!("{:016x}", fnv(&key)))
+}
+
+/// FNV-1a: kararlı ve bağımlılıksız.
+fn fnv(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// Geçici klasörde arşivin hazır içeriği (çıkarma tamamlandıysa).

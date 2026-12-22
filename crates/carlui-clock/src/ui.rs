@@ -289,7 +289,7 @@ impl Ui {
             if self.edit == Some(a.id) {
                 p.round(c, 6.0, p.accent, 0.18);
             } else if hot {
-                p.round(c, 6.0, 0xFFFFFF, 0.07);
+                p.row(c, 0.55);
             }
             let alpha = if on { 0.95 } else { 0.45 };
             p.text(&format!("{:02}:{:02}", a.hour, a.min), R::new(c.x + 12.0, c.y, 84.0, c.h), 24.0, true, TEXT, alpha, Align::Left);
@@ -312,7 +312,7 @@ impl Ui {
             let del = R::new(c.right() - 36.0, c.y + (c.h - 28.0) / 2.0, 28.0, 28.0);
             let over = p.hover(del);
             if over {
-                p.round(del, 6.0, 0xFFFFFF, 0.10);
+                p.row(del, 1.0);
             }
             p.glyph('\u{E74D}', del, 13.0, TEXT, if over { 0.95 } else if hot { 0.6 } else { 0.35 });
             p.hit(del, A::Delete(a.id));
@@ -339,7 +339,7 @@ impl Ui {
             if on {
                 p.round(b, 15.0, p.accent, if hot { 0.9 } else { 1.0 });
             } else {
-                p.round(b, 15.0, 0xFFFFFF, if hot { 0.14 } else { 0.07 });
+                p.round(b, 15.0, if hot { p.accent } else { 0xFFFFFF }, if hot { 0.26 } else { 0.07 });
             }
             p.text(sched::day_name(d as u32), b, 12.0, on, if on { 0x000000 } else { TEXT }, if on { 0.9 } else { 0.75 }, Align::Center);
             p.hit(b, A::Day(d));

@@ -402,6 +402,7 @@ impl Panel {
     fn rrect(&self, w: f32, h: f32, r: f32, brush: &CompositionBrush) -> Result<(ShapeVisual, CompositionRoundedRectangleGeometry)> {
         let g = self.comp.CreateRoundedRectangleGeometry()?;
         g.SetSize(v2(w, h))?;
+        let r = carlui_core::corner::fit(w, h, r, self.s, self.theme.radius_scale);
         g.SetCornerRadius(v2(r, r))?;
         let shape = self.comp.CreateSpriteShapeWithGeometry(&g)?;
         shape.SetFillBrush(brush)?;

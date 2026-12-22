@@ -11,7 +11,8 @@
 //! (`inset`) pencereye özellik olarak yazılır; uygulama içeriğini bu kadar
 //! aşağıdan başlatır, fare noktasından düşer ve şeride `draw` ile Windows 11
 //! düzeninde simge + ad çizer. Windows 11'de ve camsız pencerelerde `inset`
-//! 0'dır: sistem başlığı zaten görünür, hiçbir şey değişmez.
+//! 0'dır: sistem başlığı zaten görünür, hiçbir şey değişmez. Köşesi yumuşatılan
+//! pencerelerde düğmeleri de biz çizeriz (bkz. `frame`).
 
 use std::cell::RefCell;
 use windows::{
@@ -56,7 +57,7 @@ pub fn inset_dip(hwnd: HWND, scale: f32) -> f32 {
 }
 
 /// Pencere (ya da sahip olduğu bir açılır pencere) önde mi?
-fn foreground(hwnd: HWND) -> bool {
+pub(crate) fn foreground(hwnd: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
         fg == hwnd || (!fg.is_invalid() && GetAncestor(fg, GA_ROOTOWNER) == hwnd)

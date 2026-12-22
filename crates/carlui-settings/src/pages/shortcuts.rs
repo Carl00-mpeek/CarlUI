@@ -170,7 +170,9 @@ fn keycaps(p: &mut P, r: R, value: &str, recording: bool, mouse: bool) {
         p.text(hint, r, 12.5, false, TEXT, 0.9, Align::Center);
         return;
     }
-    p.round(r, 7.0, 0xFFFFFF, if hot { 0.08 } else { 0.0 });
+    if hot {
+        p.row(r, 0.55);
+    }
     if value.trim().is_empty() {
         p.text(t!("Kapalı", "Off"), r, 13.0, false, TEXT, 0.45, Align::Center);
         return;
@@ -191,7 +193,7 @@ fn keycaps(p: &mut P, r: R, value: &str, recording: bool, mouse: bool) {
 
 fn icon_button(p: &mut P, r: R, glyph: char, act: Act) {
     if p.hover(r) {
-        p.round(r, 6.0, 0xFFFFFF, 0.10);
+        p.row(r, 1.0);
     }
     p.glyph(glyph, r, 13.0, TEXT, 0.75);
     p.hit(r, act);

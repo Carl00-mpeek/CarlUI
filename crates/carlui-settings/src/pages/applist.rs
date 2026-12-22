@@ -20,7 +20,7 @@ pub fn draw(app: &App, p: &mut P, f: &mut Flow, list: &[String], pick: fn(&mut C
         let r = f.row(p, name, "", 60.0);
         let del = R::new(r.right() - 12.0 - 32.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
         if p.hover(del) {
-            p.round(del, 6.0, 0xFFFFFF, 0.10);
+            p.row(del, 1.0);
         }
         p.glyph('\u{E74D}', del, 13.0, TEXT, 0.75);
         p.hit(

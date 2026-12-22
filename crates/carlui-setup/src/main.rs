@@ -56,7 +56,6 @@ use windows::{
         Foundation::*,
         Graphics::{
             Direct2D::{Common::*, *},
-            Dwm::*,
             Dxgi::Common::*,
             Gdi::*,
             Imaging::*,
@@ -116,6 +115,7 @@ pub type Chromium = (String, &'static str);
 pub struct App {
     hwnd: HWND,
     rt: Option<ID2D1HwndRenderTarget>,
+    shell: carlui_ui::frost::Shell,
     logo: Option<ID2D1Bitmap>,
     /// Duvar kâğıdı seçeneğinin önizlemesi.
     wall: Option<ID2D1Bitmap>,
@@ -205,6 +205,7 @@ impl App {
         Ok(Self {
             hwnd,
             rt: None,
+            shell: carlui_ui::frost::Shell::default(),
             logo: None,
             wall: None,
             factory: unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? },
@@ -328,12 +329,15 @@ impl App {
             rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: band as f32 });
             rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
+        let body = !opaque && band == 0 && self.shell.paint(rt, view::W, view::H, s).is_ok();
         {
             let mut p: view::P = Painter { rt, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             if opaque {
                 p.fill(R::new(0.0, 0.0, view::W, view::H), 0x202028, 1.0);
             }
-            p.fill(R::new(0.0, 0.0, view::W, view::H), 0x101014, 0.30);
+            if !body {
+                p.fill(R::new(0.0, 0.0, view::W, view::H), 0x101014, 0.30);
+            }
             self.draw(&mut p, logo.as_ref(), wall.as_ref());
             if band > 0 {
                 carlui_ui::caption::band(rt, self.hwnd);
@@ -351,6 +355,7 @@ impl App {
             let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: D2D_SIZE_U { width: pw, height: ph }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
             let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
             unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+            self.shell.lost();
             self.rt = Some(rt);
             self.logo = None;
         }
@@ -559,6 +564,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_DPICHANGED => {
             with_app(|a| {
                 a.scale = (wp.0 & 0xFFFF) as f32 / 96.0;
+                a.shell.rescale(a.scale);
                 a.rt = None;
             });
             let r = &*(lp.0 as *const RECT);
@@ -693,15 +699,11 @@ fn main() -> Result<()> {
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         let title = HSTRING::from(if args.mode == Mode::Install { t!("CarlUI Kurulum", "CarlUI Setup") } else { t!("CarlUI'yi Kaldır", "Uninstall CarlUI") });
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, style, (sw - ww) / 2, (sh - wh) / 2, ww, wh, None, None, inst, None)?;
-        let on = i32::from(!carlui_ui::tone::light());
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
-        let corner = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
-        carlui_ui::tone::glass_frame(hwnd);
         let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         let mut app = App::new(hwnd, args.mode, dir.clone(), args.dry)?;
         app.scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        app.shell = carlui_ui::frost::Shell::solid(hwnd, app.scale);
         if args.update {
             // Seçenek sayfası atlanır: kurulum pencere açılır açılmaz başlar.
             app.update = true;

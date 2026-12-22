@@ -103,7 +103,7 @@ impl Ui {
             if self.sel == Some(i) {
                 p.round(r, 6.0, p.accent, 0.2);
             } else if p.hover(r) {
-                p.round(r, 6.0, 0xFFFFFF, 0.07);
+                p.row(r, 0.55);
             }
             let icon = self.apps[i].icon.clone();
             self.draw_icon(p, &icon, R::new(r.x + 8.0, r.y + 9.0, 32.0, 32.0));

@@ -50,6 +50,10 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _:
     if hwnd.is_invalid() {
         return;
     }
+    // Geçiş yüzeyleri ile Başlat/arama ne oyundur ne de oyundan çıkış.
+    if !carlui_core::win::passing_surface(hwnd) {
+        input::set_front(carlui_core::win::window_like_game(hwnd));
+    }
     if !is_windows_start(hwnd) {
         PREV.store(hwnd.0 as isize, Ordering::Relaxed);
         return;

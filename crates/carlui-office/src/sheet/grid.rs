@@ -469,7 +469,7 @@ impl SheetView {
                 p.round(r, 5.0, 0xFFFFFF, 0.13);
                 p.fill(R::new(r.x + 8.0, r.bottom() - 2.0, r.w - 16.0, 2.0), mix(GREEN, 0xFFFFFF, 0.35), 1.0);
             } else if p.hover(r) {
-                p.round(r, 5.0, 0xFFFFFF, 0.07);
+                p.row(r, 0.55);
             }
             p.text(&s.name, r, 12.5, i == self.sh, TEXT, if i == self.sh { 0.95 } else { 0.7 }, Align::Center);
             p.hit(r, Act::View(Cmd::Pick(i)));

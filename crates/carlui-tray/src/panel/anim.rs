@@ -152,7 +152,7 @@ impl Panel {
         self.root.Children()?.InsertAtTop(&glass.root)?;
 
         let pcx = (self.panel.left + self.panel.right) as f32 / 2.0;
-        let radius = (22.0 * s * self.theme.radius_scale).round();
+        let radius = self.theme.float_corner(s);
         if !animate {
             glass.root.SetOffset(v3(pcx, self.panel.bottom as f32))?;
             glass.root.SetSize(v2(w, h))?;

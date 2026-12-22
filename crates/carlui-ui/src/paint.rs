@@ -211,6 +211,10 @@ pub struct Painter<'a, A> {
     pub accent: u32,
 }
 
+/// Köşeyi boyut kuralına oturtur (bkz. `carlui_core::corner`).
+fn soft(r: R, rad: f32) -> f32 {
+    carlui_core::corner::fit(r.w, r.h, rad, 1.0, 1.0)
+}
 impl<A: Clone> Painter<'_, A> {
     fn brush(&self, c: u32, a: f32) -> Option<ID2D1SolidColorBrush> {
         unsafe { self.rt.CreateSolidColorBrush(&rgb(c, a), None).ok() }
@@ -237,13 +241,23 @@ impl<A: Clone> Painter<'_, A> {
         }
     }
 
+    /// Yuvarlak köşeli dolgu; köşe CarlUI'nin yumuşak ölçüsüne iner (`soft`).
     pub fn round(&self, r: R, rad: f32, c: u32, a: f32) {
+        self.round_exact(r, soft(r, rad), c, a);
+    }
+
+    /// `round`; yarıçap olduğu gibi kalır (önizleme, resim gibi çizimler).
+    pub fn round_exact(&self, r: R, rad: f32, c: u32, a: f32) {
         if let Some(b) = self.brush(c, a) {
             unsafe { self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: rad, radiusY: rad }, &b) };
         }
     }
 
     pub fn outline(&self, r: R, rad: f32, c: u32, a: f32) {
+        self.outline_exact(r, soft(r, rad), c, a);
+    }
+
+    pub fn outline_exact(&self, r: R, rad: f32, c: u32, a: f32) {
         if let Some(b) = self.brush(c, a) {
             let r = r.inset(0.5);
             unsafe { self.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: rad, radiusY: rad }, &b, 1.0, None) };
@@ -252,8 +266,14 @@ impl<A: Clone> Painter<'_, A> {
 
     /// Cam kart: hafif açık zemin + ince kenar.
     pub fn card(&self, r: R) {
-        self.round(r, 8.0, 0xFFFFFF, 0.045);
-        self.outline(r, 8.0, 0xFFFFFF, 0.07);
+        self.round(r, 6.0, 0xFFFFFF, 0.045);
+        self.outline(r, 6.0, 0xFFFFFF, 0.09);
+    }
+
+    /// Üstünde durulan ya da seçili satır: vurgunun hafif tonu. `k` 0..1
+    /// arasında belirme payıdır.
+    pub fn row(&self, r: R, k: f32) {
+        self.round(r, 4.0, self.accent, if crate::tone::light() { 0.20 } else { 0.30 } * k);
     }
 
     pub fn text(&self, s: &str, r: R, size: f32, bold: bool, c: u32, a: f32, align: Align) {
@@ -418,7 +438,10 @@ impl<A: Clone> Painter<'_, A> {
     /// Düğme; `danger` kırmızı yazı.
     pub fn button(&mut self, r: R, glyph: Option<char>, label: &str, act: A, enabled: bool, danger: bool) {
         let h = tween::to(tween::at("btn", r.x, r.y), if enabled && self.hover(r) { 1.0 } else { 0.0 }, 18.0);
-        self.round(r, 6.0, 0xFFFFFF, 0.06 + 0.06 * h);
+        self.round(r, 6.0, 0xFFFFFF, 0.06);
+        if h > 0.0 {
+            self.round(r, 6.0, self.accent, 0.22 * h);
+        }
         self.outline(r, 6.0, if h > 0.0 { mix(0xFFFFFF, self.accent, h) } else { 0xFFFFFF }, 0.08 + 0.25 * h);
         let a = if enabled { 0.92 } else { 0.35 };
         let c = if danger && enabled { RED } else { TEXT };
@@ -462,8 +485,8 @@ impl<A: Clone> Painter<'_, A> {
     /// simge alanı ayrılır (0 ya da eksik: yok) ve `draw(painter, i, alan)`
     /// o alana çizer. Simge + yazı hücrede birlikte ortalanır.
     pub fn segments_lead(&mut self, r: R, items: &[(&str, A)], selected: usize, lead_w: &[f32], draw: &dyn Fn(&Self, usize, R)) {
-        self.round(r, 7.0, 0xFFFFFF, 0.06);
-        self.outline(r, 7.0, 0xFFFFFF, 0.08);
+        self.round(r, 6.0, 0xFFFFFF, 0.06);
+        self.outline(r, 6.0, 0xFFFFFF, 0.08);
         let w = r.w / items.len() as f32;
         let id = tween::at("seg", r.x, r.y);
         let has = selected < items.len();
@@ -473,12 +496,12 @@ impl<A: Clone> Painter<'_, A> {
             let cell = R::new(r.x + w * i as f32, r.y, w, r.h).inset(3.0);
             let hv = tween::to(id ^ (i as u64 + 7) << 8, if self.hover(cell) && i != selected { 1.0 } else { 0.0 }, 20.0);
             if hv > 0.0 {
-                self.round(cell, 5.0, 0xFFFFFF, 0.08 * hv);
+                self.row(cell, 0.7 * hv);
             }
         }
         if vis > 0.0 && pos >= 0.0 {
             let pill = R::new(r.x + w * pos, r.y, w, r.h).inset(3.0);
-            self.round(pill, 5.0, self.accent, 0.9 * vis);
+            self.round(pill, 4.0, self.accent, 0.9 * vis);
         }
         for (i, (label, act)) in items.iter().enumerate() {
             let cell = R::new(r.x + w * i as f32, r.y, w, r.h).inset(3.0);

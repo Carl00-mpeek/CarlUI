@@ -579,6 +579,11 @@ impl State {
         self.put(fg, spot);
     }
 
+    /// Köşenin çapı (GDI yarıçap değil çap ister).
+    fn corner(&self, w: i32, h: i32) -> i32 {
+        (carlui_core::corner::at(w as f32, h as f32, self.scale) * 2.0).round() as i32
+    }
+
     /// Düğmeyi `spot`'a koyar; `None` ise gizler.
     fn put(&mut self, fg: HWND, spot: Option<(i32, i32)>) {
         let (w, h) = self.button_size();
@@ -588,7 +593,8 @@ impl State {
                     self.target = fg;
                     if self.size != (w, h) {
                         self.size = (w, h);
-                        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h / 2 * 2 / 2 + 8, h / 2 * 2 / 2 + 8);
+                        let d = self.corner(w, h);
+                        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
                         let _ = SetWindowRgn(self.btn, rgn, true);
                     }
                     let _ = SetWindowPos(self.btn, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -837,7 +843,8 @@ impl State {
             FillRect(dc, &r, bg);
             let _ = DeleteObject(bg);
             let edge = CreateSolidBrush(COLORREF(0x00FFC24C));
-            let rgn = CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, 16, 16);
+            let d = self.corner(r.right, r.bottom);
+            let rgn = CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, d, d);
             let _ = FrameRgn(dc, rgn, edge, 1, 1);
             let _ = DeleteObject(rgn);
             let _ = DeleteObject(edge);

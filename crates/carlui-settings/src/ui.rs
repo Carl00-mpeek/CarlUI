@@ -235,7 +235,7 @@ impl Flow {
         p.card(r);
         let hv = tween::to(tween::at("row", r.x, r.y), if p.hover(r) { 1.0 } else { 0.0 }, 18.0);
         if hv > 0.0 {
-            p.round(r, 8.0, 0xFFFFFF, 0.035 * hv);
+            p.row(r, 0.4 * hv);
         }
         let tw = w - 32.0 - 50.0;
         let lv = label_of(p, &t.label, label_w(tw, &t.info));
@@ -444,7 +444,7 @@ fn reset_button(p: &mut P, row: R, page: crate::pages::Page, title: &str) {
     if armed {
         p.round(r, 6.0, 0xE5484D, if hot { 0.30 } else { 0.20 });
     } else if hot {
-        p.round(r, 6.0, 0xFFFFFF, 0.08);
+        p.row(r, 0.55);
     }
     p.glyph('\u{E777}', R::new(r.x + 6.0, r.y, 16.0, r.h), 10.0, TEXT, if armed { 0.9 } else { 0.5 });
     p.text(t, R::new(r.x + 24.0, r.y, r.w - 28.0, r.h), 11.5, false, TEXT, if armed || hot { 0.9 } else { 0.55 }, Align::Left);

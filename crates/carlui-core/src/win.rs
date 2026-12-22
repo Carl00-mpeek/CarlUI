@@ -22,8 +22,9 @@ pub fn force_foreground(hwnd: HWND) {
         // klavye CarlUI'ye geçebilir, yoksa açılan menüye/aramaya yazılamaz.
         // Orada yalnızca Alt hilesi atlanır (oyun Alt'ı görebilir).
         let others = GetForegroundWindow() != hwnd;
-        let exclusive = others && exclusive_fullscreen();
-        let game = others && (exclusive || game_in_front());
+        // Windows "özel tam ekran" demeyi oyun arkada kaldıktan sonra da sürdürebilir.
+        let exclusive = others && exclusive_fullscreen() && !surely_not_game(GetForegroundWindow());
+        let game = others && (exclusive || window_like_game(GetForegroundWindow()));
         if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
             let _ = SetFocus(hwnd);
             return;
@@ -413,6 +414,21 @@ pub fn game_in_front() -> bool {
 pub fn exclusive_fullscreen() -> bool {
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// Pencere geçişi, Alt+Tab ekranı ya da Başlat/arama yüzeyi mi? Öne gelmeleri
+/// ne oyuna girmek ne de oyundan çıkmak demektir.
+pub fn passing_surface(hwnd: HWND) -> bool {
+    matches!(
+        class_name(hwnd).as_str(),
+        "" | "Windows.UI.Core.CoreWindow" | "ForegroundStaging" | "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "TaskSwitcherWnd" | "Shell_SystemDim"
+    )
+}
+
+/// Öndeki bu pencere kesin olarak oyun değil mi (masaüstü, sıradan bir pencere)?
+/// Emin olunamayan yüzeylerde `false`.
+pub fn surely_not_game(hwnd: HWND) -> bool {
+    !hwnd.is_invalid() && !passing_surface(hwnd) && !window_like_game(hwnd)
 }
 
 /// Bu pencere tam ekran bir oyun/uygulama penceresine benziyor mu? Monitörünü

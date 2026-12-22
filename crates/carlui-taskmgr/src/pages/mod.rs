@@ -117,7 +117,7 @@ pub fn table_ex(
         let r = R::new(x, area.y, widths[i], HEAD_H);
         if let Some(a) = &c.sort {
             if p.hover(r) {
-                p.round(r.inset(3.0), 4.0, 0xFFFFFF, 0.06);
+                p.row(r.inset(3.0), 1.0);
             }
             p.hit(r, a.clone());
         }

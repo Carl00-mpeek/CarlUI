@@ -160,7 +160,7 @@ impl Ui {
         }
     }
 
-    pub(super) fn finished(&mut self, rep: Report, after: After) {
+    pub(super) fn finished(&mut self, mut rep: Report, after: After) {
         let title = self.job.take().map(|j| j.title).unwrap_or_default();
         match after {
             After::Enter { side, archive, root } => {
@@ -171,11 +171,11 @@ impl Ui {
                 self.panels[side].unpacked = Some(u);
                 self.load(side);
             }
-            After::Launch(p) => {
+            After::Launch { zip, inner, temp, notepad } => {
                 if !rep.failed.is_empty() {
                     self.report(&title, &rep);
                 } else {
-                    fsx::open(&p);
+                    self.launch_copy(zip, inner, temp, notepad);
                 }
                 return;
             }
@@ -206,6 +206,18 @@ impl Ui {
                     self.say(vec![t!("Dosyalar hazır; şimdi yeniden sürükleyip bırakın.", "Files are ready; drag them out again.").into()], false);
                 }
                 return;
+            }
+            After::Saved { temp, stamp } => {
+                if !self.edit_saved(&temp, stamp, &mut rep) {
+                    return;
+                }
+                // Arşivi gösteren paneller yeni boyutu ve tarihi alsın.
+                for side in 0..2 {
+                    if matches!(self.panels[side].loc, Loc::Zip(..)) {
+                        self.panels[side].zip = None;
+                        self.load(side);
+                    }
+                }
             }
             After::Refresh => {
                 // Yeni öğeler bulundukları panelde seçili gelsin.

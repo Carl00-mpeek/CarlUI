@@ -265,7 +265,7 @@ impl Disk {
         for (k, c) in node.children.iter().enumerate().skip(self.list_scroll).take(rows) {
             let r = R::new(area.x + 6.0, top + (k - self.list_scroll) as f32 * ROW, area.w - 12.0, ROW - 2.0);
             if p.hover(r) {
-                p.round(r, 5.0, 0xFFFFFF, 0.06);
+                p.row(r, 1.0);
                 hover = Some(k);
             }
             let (g, col) = match c.kind {
@@ -383,7 +383,7 @@ impl View for Disk {
             let tw = p.fonts.width(name, 13.0, last).min(220.0);
             let r = R::new(x, y, tw + 12.0, 30.0);
             if !last && p.hover(r) {
-                p.round(r, 5.0, 0xFFFFFF, 0.08);
+                p.row(r, 1.0);
             }
             p.text(name, R::new(x + 6.0, y, tw, 30.0), 13.0, last, TEXT, if last { 0.95 } else { 0.65 }, Align::Left);
             if !last {
@@ -470,7 +470,7 @@ impl View for Disk {
 }
 
 pub fn run(target: Option<String>) -> Result<()> {
-    let d = view::run(Disk::new(target), Opts { title: t!("CarlUI Disk analizörü", "CarlUI Disk analyzer").into(), w: 1180.0, h: 760.0, at: None, resizable: true, popup: false, ..Default::default() })?;
+    let d = view::run(Disk::new(target), Opts { title: t!("CarlUI Disk analizörü", "CarlUI Disk analyzer").into(), w: 1180.0, h: 760.0, place: "disk", at: None, resizable: true, popup: false, ..Default::default() })?;
     if let Some(s) = &d.scanning {
         s.prog.cancel.store(true, Ordering::Relaxed);
     }

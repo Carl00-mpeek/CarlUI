@@ -34,7 +34,7 @@ impl Ui {
             p.text(&s, R::new(x + lw, y, *w, 24.0), 12.0, false, TEXT, 0.88, Align::Left);
         }
         let hot = p.hover(copy);
-        p.round(copy, 6.0, 0xFFFFFF, if hot { 0.12 } else { 0.05 });
+        p.round(copy, 6.0, if hot { p.accent } else { 0xFFFFFF }, if hot { 0.26 } else { 0.05 });
         p.glyph('\u{E8C8}', copy, 13.0, TEXT, if hot { 0.95 } else { 0.7 });
         p.hit(copy, A::Copy);
 

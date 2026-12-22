@@ -79,7 +79,7 @@ pub fn paint(app: &App, p: &mut P, w: f32, h: f32) {
             for (i, c) in ask.choices.iter().take(rows).enumerate() {
                 let row = R::new(x, y, cw, 46.0);
                 let hot = p.hover(row);
-                p.round(row, 8.0, 0xFFFFFF, if hot { 0.10 } else { 0.05 });
+                p.round(row, 8.0, if hot { p.accent } else { 0xFFFFFF }, if hot { 0.26 } else { 0.05 });
                 p.text(&c.user, R::new(row.x + 14.0, row.y + 5.0, row.w - 140.0, 20.0), 13.5, true, TEXT, 0.95, Align::Left);
                 p.text(&c.name, R::new(row.x + 14.0, row.y + 24.0, row.w - 140.0, 18.0), 12.0, false, TEXT, 0.55, Align::Left);
                 let b = R::new(row.right() - 116.0, row.y + 7.0, 106.0, 32.0);

@@ -66,6 +66,17 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
             on,
             Act::ArchivesDefault,
         );
+        f.toggle_act(
+            p,
+            t!("Sağ tık menüsünde sıkıştır", "Compress in the right-click menu"),
+            t!(
+                "Masaüstünde ve Gezgin'de dosya ya da klasöre sağ tıklayınca “Carl Dosyalar ile sıkıştır” çıkar: ZIP, 7z ve RAR. RAR için WinRAR kurulu olmalı.",
+                "Right-clicking a file or folder on the desktop or in Explorer shows “Compress with Carl Files”: ZIP, 7z and RAR. RAR needs WinRAR installed."
+            ),
+            "",
+            carlui_core::folders::compress_menu(),
+            Act::CompressMenu,
+        );
         f.toggle_sub(
             p,
             t!("Aç/Kaydet kutularında Carl ile seç", "Pick with Carl in Open/Save dialogs"),
@@ -274,7 +285,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         let r = f.row_sub(p, &s.key, "", &s.text.replace('\n', " ⏎ "), None, 60.0);
         let del = R::new(r.right() - 12.0 - 32.0, r.y + (r.h - 32.0) / 2.0, 32.0, 32.0);
         if p.hover(del) {
-            p.round(del, 6.0, 0xFFFFFF, 0.10);
+            p.row(del, 1.0);
         }
         p.glyph('\u{E74D}', del, 13.0, TEXT, 0.75);
         p.hit(

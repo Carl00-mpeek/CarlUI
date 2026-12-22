@@ -39,7 +39,7 @@ impl Ui {
             if self.sel == Some(it.id) {
                 p.round(r, 6.0, p.accent, 0.2);
             } else if p.hover(r) {
-                p.round(r, 6.0, 0xFFFFFF, 0.07);
+                p.row(r, 0.55);
             }
             let icon = R::new(r.x + 8.0, r.y + 11.0, 34.0, 34.0);
             p.round(icon, 8.0, BLUE, if it.state == State::Done { 0.9 } else { 0.55 });

@@ -172,7 +172,7 @@ fn island_shape(p: &W, r: R, s: IslandStyle) {
             IslandStyle::Card => R::new(x - 6.0, r.y + 10.0, iw + 12.0, 34.0),
         };
         match s {
-            IslandStyle::Pill => p.round(island, 15.0, 0x000000, 0.92),
+            IslandStyle::Pill => p.round_exact(island, 15.0, 0x000000, 0.92),
             IslandStyle::Notch => {
                 // Üst köşeler düz: yuvarlak dikdörtgenin üst yarısı düz şeritle kapatılır.
                 p.round(island, 12.0, 0x000000, 0.92);

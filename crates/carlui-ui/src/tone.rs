@@ -174,11 +174,30 @@ pub fn caption(hwnd: windows::Win32::Foundation::HWND) {
 /// Windows 10'da pencere bulanıklığı açıldı mı? (`glass_frame` yazar.)
 static WIN10_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Windows 10 camının perdesi (0xAARRGGBB; gri olduğu için kanal sırası önemsiz).
+fn win10_veil() -> u32 {
+    if light() { 0xDE_F5F5F5 } else { 0xCC_171717 }
+}
+
+/// Aynı perde, zeminini kendisi çizen pencereler için; `glass` değilse opak.
+pub(crate) fn win10_base(glass: bool) -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+    let c = win10_veil();
+    crate::glassmenu::exact(c & 0xFF_FFFF, if glass { (c >> 24) as f32 / 255.0 } else { 1.0 })
+}
+
+/// Windows 10'da bulanıklık kullanılabilir mi (kapatma değişkeni dahil)?
+pub(crate) fn win10_blur() -> bool {
+    carlui_core::os::build() >= 17134 && std::env::var_os("CARLUI_NO_WIN10_BLUR").is_none()
+}
+
 /// Windows 10 bulanıklığını temanın perdesiyle açar. Perde DWM'e verilir ki
 /// başlık çubuğu da gövdeyle aynı tonda, tek parça görünsün.
 fn win10_tint(hwnd: windows::Win32::Foundation::HWND) -> bool {
-    let tint: u32 = if light() { 0xDE_F5F5F5 } else { 0xCC_171717 };
-    unsafe { crate::glass::set_accent_tint(hwnd, 3, 2, tint) }
+    let tint = win10_veil();
+    let flags = 2 | if crate::frame::supported() { crate::frame::BOUNDED } else { 0 };
+    let ok = unsafe { crate::glass::set_accent_tint(hwnd, 3, flags, tint) };
+    crate::frame::fit(hwnd);
+    ok
 }
 
 const RIM_ID: usize = 0xCA71;
@@ -202,7 +221,12 @@ unsafe extern "system" fn rim_proc(
     // Başlık şeridi istemci alanındaysa küçült/büyüt/kapat düğmelerinin
     // üstüne gelme, basma ve isabet testini DWM yürütür.
     let band = crate::caption::inset(hwnd);
-    if band > 0 {
+    let rounded = crate::frame::enabled(hwnd);
+    if rounded {
+        if let Some(r) = crate::frame::mouse(hwnd, msg, wp) {
+            return r;
+        }
+    } else if band > 0 {
         let mut res = LRESULT(0);
         if windows::Win32::Graphics::Dwm::DwmDefWindowProc(hwnd, msg, wp, lp, &mut res).as_bool() {
             return res;
@@ -246,6 +270,12 @@ unsafe extern "system" fn rim_proc(
                 let mut o = windows::Win32::Foundation::POINT::default();
                 let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut o);
                 if y < o.y + band {
+                    // Düğmenin üst kenarında boyutlandırma payı dar tutulur.
+                    if rounded && (!sizable || y >= f.top + b / 2) {
+                        if let Some(hit) = crate::frame::button_at(hwnd, x - o.x, y - o.y) {
+                            return LRESULT(hit as isize);
+                        }
+                    }
                     let hit = if sizable && y < f.top + b {
                         if x < f.left + b * 2 {
                             HTTOPLEFT
@@ -285,7 +315,13 @@ unsafe extern "system" fn rim_proc(
             let _ = windows::Win32::Graphics::Gdi::InvalidateRect(hwnd, Some(&c), false);
             r
         }
+        // Bulanıklık yeni boyuta içerikten önce oturur.
+        WM_WINDOWPOSCHANGED if rounded => {
+            crate::frame::fit(hwnd);
+            DefSubclassProc(hwnd, msg, wp, lp)
+        }
         WM_NCDESTROY => {
+            crate::frame::clear(hwnd);
             crate::caption::clear(hwnd);
             let _ = RemoveWindowSubclass(hwnd, Some(rim_proc), RIM_ID);
             DefSubclassProc(hwnd, msg, wp, lp)
@@ -305,7 +341,7 @@ pub fn glass_frame(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::UI::Controls::MARGINS;
     let all = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
     if !carlui_core::os::is_win11() {
-        if carlui_core::os::build() < 17134 || std::env::var_os("CARLUI_NO_WIN10_BLUR").is_some() {
+        if !win10_blur() {
             return;
         }
         if win10_tint(hwnd) {
@@ -314,8 +350,15 @@ pub fn glass_frame(hwnd: windows::Win32::Foundation::HWND) {
             // yazı ve simge gizlenir (düğmeler kalır, başlık görev çubuğunda durur).
             let nc = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON;
             let opts = WTA_OPTIONS { dwFlags: nc, dwMask: nc };
+            // Köşe yumuşatılacaksa sistem çerçevesi istemci alanına sokulmaz:
+            // köşenin dışında dikdörtgen kenarlık ve gölge bırakırdı.
+            let round = crate::frame::supported();
             unsafe {
-                let _ = DwmExtendFrameIntoClientArea(hwnd, &all);
+                if round {
+                    crate::frame::enable(hwnd);
+                } else {
+                    let _ = DwmExtendFrameIntoClientArea(hwnd, &all);
+                }
                 let _ = SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, &opts as *const _ as _, std::mem::size_of::<WTA_OPTIONS>() as u32);
             }
             WIN10_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);

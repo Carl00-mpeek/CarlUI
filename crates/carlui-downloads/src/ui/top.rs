@@ -36,7 +36,7 @@ impl Ui {
             if self.filter == i {
                 p.round(r, 6.0, p.accent, 0.2);
             } else if p.hover(r) {
-                p.round(r, 6.0, 0xFFFFFF, 0.07);
+                p.row(r, 0.55);
             }
             p.glyph(f.glyph(), R::new(r.x + 6.0, r.y, 22.0, r.h), 14.0, TEXT, 0.85);
             p.text(f.label(), R::new(r.x + 34.0, r.y, r.w - 34.0 - 40.0, r.h), 13.0, self.filter == i, TEXT, 0.92, Align::Left);

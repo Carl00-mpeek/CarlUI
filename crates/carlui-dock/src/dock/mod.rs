@@ -251,7 +251,7 @@ impl Dock {
             sep: (14.0 * s).round(),
             top: (14.0 * s * k).round(),
             bottom: (cfg.dock.bottom_margin.clamp(0.0, 200.0) * s).round(),
-            radius: (24.0 * s * k * theme.radius_scale).round(),
+            radius: theme.float_corner(s),
             hl: (44.0 * s * k).round(),
         };
         let tsize = cfg.dock.taskbar_size;
@@ -267,7 +267,7 @@ impl Dock {
                 m.bottom = 0.0;
                 m.radius = 0.0;
             } else {
-                m.radius = (14.0 * s * k * theme.radius_scale).round();
+                m.radius = theme.float_corner(s);
             }
         }
         let comp = gfx.comp.clone();
@@ -492,7 +492,7 @@ impl Dock {
 
         let hl_geom = comp.CreateRoundedRectangleGeometry()?;
         hl_geom.SetSize(v2(m.hl, m.hl))?;
-        let hr = m.hl * 0.32 * self.theme.radius_scale;
+        let hr = self.theme.corner(m.hl, m.hl, m.s);
         hl_geom.SetCornerRadius(v2(hr, hr))?;
         let hl_shape = comp.CreateSpriteShapeWithGeometry(&hl_geom)?;
         hl_shape.SetFillBrush(&self.hl_brush)?;

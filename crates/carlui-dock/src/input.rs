@@ -121,6 +121,39 @@ pub fn set_exclusive(on: bool) {
 fn exclusive_recent() -> bool {
     EXCLUSIVE.load(Ordering::Relaxed) || unsafe { GetTickCount() }.wrapping_sub(EXCLUSIVE_OFF_AT.load(Ordering::Relaxed)) < EXCLUSIVE_GRACE_MS
 }
+
+/// Oyundan başka bir pencereye geçildiği an (GetTickCount; 0 = oyun önde ya da bilinmiyor).
+static AWAY_AT: AtomicU32 = AtomicU32::new(0);
+
+/// Öndeki pencere değişti. Windows, oyun arkada kaldıktan sonra da (ör. öbür monitörde
+/// Discord öndeyken) uzun süre "özel tam ekran" diyebilir; bu yüzden oyundan
+/// gerçekten çıkılıp çıkılmadığına öndeki pencereyle bakılır.
+pub fn set_front(game: bool) {
+    if game {
+        AWAY_AT.store(0, Ordering::Relaxed);
+    } else {
+        let now = unsafe { GetTickCount() }.max(1);
+        let _ = AWAY_AT.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
+    }
+}
+
+/// Oyundan çıkıldı mı: Alt+Tab ile geçildiyse hemen, yoksa oyun
+/// `EXCLUSIVE_GRACE_MS` boyunca arkada kaldıysa (anlık odak kaybı çıkış sayılmaz).
+fn left_game(now: u32, away_at: u32, switch_at: u32) -> bool {
+    away_at != 0 && (deliberate_switch(away_at, switch_at) || now.wrapping_sub(away_at) >= EXCLUSIVE_GRACE_MS)
+}
+
+/// Win tuşu Windows'a mı bırakılmalı (özel tam ekran oyun önde ya da az önce öndeydi)?
+fn win_for_game() -> bool {
+    if !exclusive_recent() {
+        return false;
+    }
+    let (now, away, switch) = unsafe { (GetTickCount(), AWAY_AT.load(Ordering::Relaxed), SWITCH_AT.load(Ordering::Relaxed)) };
+    // Son söz öndeki pencerenin: oyun öne geldiğinde ekranı henüz
+    // kaplamamış, bu yüzden sıradan pencere sayılmış olabilir.
+    !(left_game(now, away, switch) && carlui_core::win::surely_not_game(unsafe { GetForegroundWindow() }))
+}
+
 /// Dönüştürücü akoru (DIGIT_MODS ile aynı bit düzeni); 0 = kapalı.
 static CONV_MODS: AtomicU8 = AtomicU8::new(0);
 /// Akor tamamlandı ve henüz araya başka tuş girmedi.
@@ -346,7 +379,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
                 WIN_DOWN.store(down, Ordering::Relaxed);
                 if up && SWALLOWED.swap(false, Ordering::Relaxed) {
                     send_mask_key();
-                } else if up && WANT_START.load(Ordering::Relaxed) != 0 && !exclusive_recent() && !WIN_USED.load(Ordering::Relaxed) {
+                } else if up && WANT_START.load(Ordering::Relaxed) != 0 && !win_for_game() && !WIN_USED.load(Ordering::Relaxed) {
                     let modifier = [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|k| GetAsyncKeyState(k.0 as i32) as u16 & 0x8000 != 0);
                     // Menü çalışmıyorsa aramaya, o da yoksa Windows'un Başlat'ına düşer.
                     let opened = || match WANT_START.load(Ordering::Relaxed) {
@@ -570,12 +603,27 @@ impl Drop for Input {
 /// Başlat'ı kullanıcı bilerek açmıştır (Ctrl+Esc, Shift+Win …): dokunulmaz.
 pub fn start_redirect_ok(ms: u32) -> bool {
     let quiet = unsafe { GetTickCount() }.wrapping_sub(LAST_KEY.load(Ordering::Relaxed)) > ms;
-    WANT_START.load(Ordering::Relaxed) == 2 && WANT_KEYS.load(Ordering::Relaxed) && !FULLSCREEN.load(Ordering::Relaxed) && !exclusive_recent() && quiet
+    WANT_START.load(Ordering::Relaxed) == 2 && WANT_KEYS.load(Ordering::Relaxed) && !FULLSCREEN.load(Ordering::Relaxed) && !win_for_game() && quiet
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win_returns_after_leaving_game() {
+        let now: u32 = 50_000;
+        // Oyun önde.
+        assert!(!left_game(now, 0, now - 100));
+        // Alt+Tab ile çıkıldı: hemen; aradan ne kadar geçse de öyle kalır.
+        assert!(left_game(now, now - 50, now - 400));
+        assert!(left_game(now, now - 40_000, now - 40_500));
+        // Kısayolsuz odak kaybı: önce bekler, süre dolunca çıkılmış sayılır.
+        assert!(!left_game(now, now - 500, 0));
+        assert!(left_game(now, now - EXCLUSIVE_GRACE_MS, 0));
+        // GetTickCount taşması.
+        assert!(left_game(1_000, u32::MAX - 2_000, 0));
+    }
 
     #[test]
     fn alt_tab_skips_grace() {

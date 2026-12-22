@@ -82,7 +82,7 @@ pub fn input(p: &mut P, app: &App, r: R, f: Focus, masked: bool, placeholder: &s
 /// Küçük simge düğmesi.
 pub fn icon_button(p: &mut P, r: R, glyph: char, act: Act, tip_alpha: f32) {
     if p.hover(r) {
-        p.round(r, 6.0, 0xFFFFFF, 0.10);
+        p.row(r, 1.0);
     }
     p.glyph(glyph, r, 14.0, TEXT, tip_alpha);
     p.hit(r, act);

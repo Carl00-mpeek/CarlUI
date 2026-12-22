@@ -19,7 +19,6 @@ use windows::{
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
-            Dwm::*,
             Dxgi::Common::*,
             Gdi::*,
         },
@@ -78,6 +77,7 @@ struct Win {
     accent: u32,
     hover_x: bool,
     closing: Option<Instant>,
+    shell: carlui_ui::frost::Shell,
 }
 
 thread_local! {
@@ -113,6 +113,7 @@ impl Win {
     fn round(&self, rt: &ID2D1RenderTarget, r: D2D_RECT_F, rad: f32, c: u32, a: f32) {
         unsafe {
             let (c, a) = carlui_ui::tone::fill(c, a);
+            let rad = carlui_core::corner::fit(r.right - r.left, r.bottom - r.top, rad, 1.0, 1.0);
             if let Ok(b) = rt.CreateSolidColorBrush(&col(c, a), None) {
                 rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: rad, radiusY: rad }, &b);
             }
@@ -127,6 +128,7 @@ impl Win {
             let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: rc.right as u32, height: rc.bottom as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
             let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
             unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+            self.shell.lost();
             self.rt = Some(rt);
         }
         let hrt = self.rt.clone().unwrap();
@@ -136,9 +138,8 @@ impl Win {
         unsafe {
             rt.BeginDraw();
             rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
-            rt.Clear(Some(&carlui_ui::tone::backdrop()));
         }
-        self.round(&rt, D2D_RECT_F { left: 0.0, top: 0.0, right: W, bottom: H }, 0.0, 0x16161A, 0.40);
+        self.shell.paint(&rt, W, H, s)?;
         let (g, gc) = if st.failed {
             ('\u{E783}', 0xFF6B6B)
         } else if st.done {
@@ -152,7 +153,7 @@ impl Win {
             self.text(&rt, &carlui_core::lang::pct(st.frac * 100.0), D2D_RECT_F { left: W - 100.0, top: 10.0, right: W - 46.0, bottom: 36.0 }, 13.0, false, 0xFFFFFF, 0.75, true, false);
         }
         if self.hover_x {
-            self.round(&rt, close_rect(), 5.0, 0xFFFFFF, 0.10);
+            self.round(&rt, close_rect(), 4.0, self.accent, if carlui_ui::tone::light() { 0.20 } else { 0.30 });
         }
         self.text(&rt, "\u{E711}", close_rect(), 11.0, false, 0xFFFFFF, 0.8, false, true);
         self.text(&rt, &st.file, D2D_RECT_F { left: 46.0, top: 38.0, right: W - 16.0, bottom: 60.0 }, 12.0, false, 0xFFFFFF, 0.6, false, false);
@@ -276,13 +277,7 @@ pub fn run(shared: Arc<Shared>, accent: u32, start: impl FnOnce()) -> Result<()>
         let x = (work.left + work.right - pw) / 2;
         let y = work.bottom - ph - (96.0 * scale) as i32;
         let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE);
-        let on = i32::from(!carlui_ui::tone::light());
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
-        let round = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, 4);
-        let border: u32 = if carlui_ui::tone::light() { 0x00E4DCD8 } else { 0x00505050 };
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
-        carlui_ui::tone::glass_frame(hwnd);
+        let shell = carlui_ui::frost::Shell::attach(hwnd, (x, y), (pw, ph), scale);
         shared.hwnd.store(hwnd.0 as isize, Ordering::SeqCst);
         WIN.with(|w| {
             *w.borrow_mut() = Some(Win {
@@ -294,6 +289,7 @@ pub fn run(shared: Arc<Shared>, accent: u32, start: impl FnOnce()) -> Result<()>
                 accent: carlui_ui::tone::accent(accent),
                 hover_x: false,
                 closing: None,
+                shell,
             })
         });
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);

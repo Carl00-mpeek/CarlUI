@@ -195,7 +195,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         let place = if e.section.is_empty() || e.section == e.label { String::new() } else { e.section.clone() };
         let r = f.row_sub(p, &e.label, "", &place, None, 24.0);
         if p.hover(r) {
-            p.round(r, 8.0, 0xFFFFFF, 0.04);
+            p.row(r, 0.4);
         }
         p.glyph('\u{E76C}', R::new(r.right() - 36.0, r.y, 20.0, r.h), 11.0, TEXT, 0.5);
         p.hit(r, Act::Jump(e.page, e.y, e.h));
@@ -229,7 +229,7 @@ pub fn field(app: &App, p: &mut P, r: R) {
         p.text(tail(p, &s.query, tr.w - 4.0), tr, 12.5, false, TEXT, 0.95, Align::Left);
         let c = R::new(r.right() - 26.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0);
         if p.hover(c) {
-            p.round(c, 4.0, 0xFFFFFF, 0.08);
+            p.row(c, 1.0);
         }
         p.glyph('\u{E711}', c, 9.0, TEXT, 0.6);
         p.hit(c, Act::SearchClear);

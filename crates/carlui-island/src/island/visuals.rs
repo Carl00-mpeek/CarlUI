@@ -5,7 +5,13 @@ use super::*;
 use crate::meter::BANDS;
 
 impl Island {
+    /// Yuvarlak kutu; köşesi boyut kuralına oturur (bkz. `carlui_core::corner`).
     pub(super) fn rrect(&self, w: f32, h: f32, r: f32, brush: &CompositionBrush) -> Result<(ShapeVisual, CompositionRoundedRectangleGeometry)> {
+        self.rrect_exact(w, h, carlui_core::corner::fit(w, h, r, self.s, self.theme.radius_scale), brush)
+    }
+
+    /// Köşesi verildiği gibi kalan kutu: gölge halkaları ve iç içe kenarlar.
+    pub(super) fn rrect_exact(&self, w: f32, h: f32, r: f32, brush: &CompositionBrush) -> Result<(ShapeVisual, CompositionRoundedRectangleGeometry)> {
         let g = self.comp.CreateRoundedRectangleGeometry()?;
         g.SetSize(v2(w, h))?;
         g.SetCornerRadius(v2(r, r))?;
@@ -168,6 +174,7 @@ impl Island {
         }
         let surf = self.art_cache[&key].clone();
         let v = self.sprite(&surf, px, px, 0.0, 0.0)?;
+        let radius = carlui_core::corner::fit(px, px, radius, self.s, self.theme.radius_scale);
         let g = self.comp.CreateRoundedRectangleGeometry()?;
         g.SetSize(v2(px, px))?;
         g.SetCornerRadius(v2(radius, radius))?;

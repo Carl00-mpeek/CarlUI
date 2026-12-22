@@ -224,7 +224,7 @@ impl BatteryTab {
         target.SetRoot(&root)?;
         let nub_size = ((NUB_REST.0 * s).round(), (NUB_REST.1 * s).round());
         let nub = Glass::new(&comp, theme, (NUB_RADIUS * s).round())?;
-        let panel = Glass::new(&comp, theme, (14.0 * s * theme.radius_scale).round())?;
+        let panel = Glass::new(&comp, theme, theme.float_corner(s))?;
         root.Children()?.InsertAtTop(&panel.root)?;
         root.Children()?.InsertAtTop(&nub.root)?;
         panel.root.SetOpacity(0.0)?;

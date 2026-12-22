@@ -53,7 +53,7 @@ pub fn sep(p: &mut Painter<Act>, x: f32, y: f32) -> f32 {
 /// Seçim (açılır) kutusu görünümlü düğme: etiket + aşağı ok.
 pub fn dropdown(p: &mut Painter<Act>, x: f32, y: f32, w: f32, label: &str, act: Act) -> f32 {
     let r = R::new(x, y + 2.0, w, 26.0);
-    p.round(r, 5.0, 0xFFFFFF, if p.hover(r) { 0.12 } else { 0.07 });
+    p.round(r, 5.0, if p.hover(r) { p.accent } else { 0xFFFFFF }, if p.hover(r) { 0.26 } else { 0.07 });
     p.text(label, R::new(r.x + 8.0, r.y, r.w - 26.0, r.h), 12.5, false, TEXT, 0.9, Align::Left);
     p.glyph('\u{E70D}', R::new(r.right() - 22.0, r.y, 18.0, r.h), 9.0, TEXT, 0.7);
     p.hit(r, act);
@@ -138,7 +138,7 @@ fn home(a: &App, p: &mut Painter<Act>, w: f32, h: f32) {
             break;
         }
         if p.hover(r) {
-            p.round(r, 7.0, 0xFFFFFF, 0.07);
+            p.row(r, 1.0);
         }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let (g, c) = kind_glyph(&ext);

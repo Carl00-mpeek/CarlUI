@@ -517,12 +517,12 @@ impl Island {
         let rs = self.theme.radius_scale;
         match self.style {
             IslandStyle::Pill if compact => h / 2.0,
-            IslandStyle::Pill => (26.0 * self.s * rs).min(h / 2.0).round(),
+            IslandStyle::Pill => (11.0 * self.s * rs).min(h / 2.0).round(),
             // Çentik: alt köşeler yuvarlak; kısa hâlde hap gibi tam yuvarlak değil.
-            IslandStyle::Notch if compact => (12.0 * self.s * rs).min(h / 2.0).round(),
-            IslandStyle::Notch => (22.0 * self.s * rs).min(h / 2.0).round(),
-            IslandStyle::Card if compact => (8.0 * self.s * rs).min(h / 2.0).round(),
-            IslandStyle::Card => (12.0 * self.s * rs).min(h / 2.0).round(),
+            IslandStyle::Notch if compact => (5.0 * self.s * rs).min(h / 2.0).round(),
+            IslandStyle::Notch => (9.0 * self.s * rs).min(h / 2.0).round(),
+            // Masaüstünde tek başına durur: menünün 5 px'i burada keskin görünüyordu.
+            IslandStyle::Card => self.theme.float_corner(self.s).min(h / 2.0),
         }
     }
 

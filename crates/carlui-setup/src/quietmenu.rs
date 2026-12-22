@@ -1,7 +1,8 @@
 //! Bu modül "CarlUI sağ tık menüsüne hiçbir şey eklemesin" sorununu, eski
 //! sürümlerin ve Windows'un bıraktığı izleri temizleyerek çözüyor. Kurulum
 //! artık "Birlikte aç" listelerine yazmıyor; bu modül önceki kurulumlardan
-//! kalanları siler:
+//! kalanları siler (kullanıcının Ayarlar'dan açtığı "Carl Dosyalar ile sıkıştır"
+//! menüsüne dokunmaz):
 //!
 //! - Office, Fotoğraflar ve arşiv ProgID'lerinin uzantıların `OpenWithProgids`
 //!   listelerindeki kayıtları ve `Applications\<exe>\SupportedTypes`,

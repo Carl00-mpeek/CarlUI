@@ -107,7 +107,7 @@ impl Island {
             }
             if !self.icons.contains_key(&(path.clone(), px as u32)) {
                 // Yükleniyor: soluk yer tutucu (ikon gelince yerine oturur).
-                let (ph, _) = self.rrect(px, px, px * 0.26, &self.solid(Rgba(255, 255, 255, 0x12))?)?;
+                let (ph, _) = self.rrect(px, px, self.theme.corner(px, px, self.s), &self.solid(Rgba(255, 255, 255, 0x12))?)?;
                 return ph.cast();
             }
         }
@@ -117,7 +117,7 @@ impl Island {
             Icon::Shell(_) => '\u{E7C3}',
         };
         let c = self.comp.CreateContainerVisual()?;
-        let (bg, _) = self.rrect(px, px, (px * 0.28).round(), &self.accent_brush()?)?;
+        let (bg, _) = self.rrect(px, px, self.theme.corner(px, px, self.s), &self.accent_brush()?)?;
         c.Children()?.InsertAtTop(&bg)?;
         let g = carlui_ui::tone::literal(|| self.text.glyph(gfx, glyph, (px * 0.5).round(), 0.95))?;
         c.Children()?.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, (px - g.width) / 2.0, (px - g.height) / 2.0)?)?;
@@ -196,7 +196,7 @@ impl Island {
         let block_h = ft.as_ref().map(|f| f.text.height).unwrap_or(line_h);
         let fh = (fh1 + block_h - line_h).round().max(fh1);
         let ty = (fy + (fh1 - line_h) / 2.0).round();
-        let radius = (14.0 * s * self.theme.radius_scale).round();
+        let radius = self.theme.corner(fw, fh, s);
         let (field, fgeom) = self.rrect(fw, fh, radius, &self.solid(Rgba(255, 255, 255, 0x12))?)?;
         Self::place(&field, pad, fy)?;
         kids.InsertAtTop(&field)?;

@@ -59,7 +59,7 @@ struct Row<'a>(&'a str, &'a str, bool, bool, Opt, Option<u64>);
 fn option(p: &mut P, r: R, Row(title, desc, on, enabled, opt, size): Row, thumb: Option<&ID2D1Bitmap>) {
     let hv = tween::to(tween::key(("opt", r.y as i32)), if enabled && p.hover(r) { 1.0 } else { 0.0 }, 18.0);
     if hv > 0.0 {
-        p.round(r, 6.0, 0xFFFFFF, 0.04 * hv);
+        p.row(r, 0.4 * hv);
     }
     let a = if enabled { 1.0 } else { 0.45 };
     let right = if size.is_some() { 160.0 } else { 90.0 } + if thumb.is_some() { 66.0 } else { 0.0 };

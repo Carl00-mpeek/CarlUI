@@ -93,13 +93,36 @@ struct IconIdentifier32 {
     guid: GUID,
 }
 
+/// Uygulamanın ikonunun bize ait kopyası. Uygulama kendi ikonunu
+/// `Shell_NotifyIcon` döner dönmez silebilir (Windows da kopyasını alır);
+/// panel ise ikonu ancak açılınca çizer.
+#[derive(Debug)]
+pub struct OwnIcon(HICON);
+
+impl OwnIcon {
+    fn copy(from: HICON) -> Option<std::rc::Rc<Self>> {
+        unsafe { CopyIcon(from) }.ok().map(|h| std::rc::Rc::new(Self(h)))
+    }
+}
+
+impl Drop for OwnIcon {
+    fn drop(&mut self) {
+        // SAFETY: tutamaç CopyIcon'dan geldi ve yalnızca burada silinir.
+        unsafe {
+            let _ = DestroyIcon(self.0);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TrayIcon {
     pub hwnd: HWND,
     pub uid: u32,
     pub guid: Option<GUID>,
     pub callback: u32,
+    /// `own` varsa onun tutamacı, kopyalanamadıysa uygulamanınki.
     pub hicon: HICON,
+    own: Option<std::rc::Rc<OwnIcon>>,
     pub tip: String,
     pub version: u32,
     pub hidden: bool,
@@ -390,6 +413,7 @@ impl Host {
                             guid: guid_ok.then_some(n.guid),
                             callback,
                             hicon: HICON::default(),
+                            own: None,
                             tip: String::new(),
                             version,
                             hidden: false,
@@ -405,7 +429,9 @@ impl Host {
                     icon.callback = n.callback;
                 }
                 if n.flags & NIF_ICON != 0 {
-                    icon.hicon = HICON(n.hicon as usize as _);
+                    let theirs = HICON(n.hicon as usize as _);
+                    icon.own = OwnIcon::copy(theirs);
+                    icon.hicon = icon.own.as_ref().map_or(theirs, |o| o.0);
                     icon.icon_dirty = true;
                 }
                 if n.flags & NIF_TIP != 0 && has(std::mem::offset_of!(NotifyIconData32, tip) + 2) {

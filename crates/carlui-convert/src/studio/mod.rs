@@ -76,7 +76,7 @@ pub fn run(accent: Option<u32>) -> Result<()> {
     tts.max = 50_000;
     let stt = TextArea::new(t!("Kayıt ya da dosya yazıya döküldüğünde metin burada görünür; düzenleyebilirsin.", "The transcript appears here; you can edit it."));
     let s = Studio { mode: 0, tts, stt, voices, voice: 0, speed, lang, segs: Vec::new(), job: Job::new(), hwnd: HWND::default(), accent, picker: false, fetching: None, list_scroll: 0.0, list_max: 0.0 };
-    view::run(s, Opts { title: t!("Ses stüdyosu", "Voice studio").into(), w: 820.0, h: 620.0, resizable: true, ..Default::default() })?;
+    view::run(s, Opts { title: t!("Ses stüdyosu", "Voice studio").into(), w: 820.0, h: 620.0, place: "studio", resizable: true, ..Default::default() })?;
     Ok(())
 }
 

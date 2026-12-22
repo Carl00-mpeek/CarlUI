@@ -4,6 +4,8 @@
 //! his her yerde aynı kalır.
 
 pub mod caption;
+pub mod frame;
+pub mod frost;
 pub mod gfx;
 pub mod glass;
 pub mod glassgrid;
@@ -11,6 +13,7 @@ pub mod glassmenu;
 pub mod icons;
 pub mod motion;
 pub mod paint;
+pub mod place;
 pub mod text;
 pub mod textarea;
 pub mod tone;

@@ -6,6 +6,8 @@
 //! döngüsünü çalıştırır ve seçilen öğenin kimliğini döndürür: dışarı
 //! tıklamak, Esc ya da odak kaybı iptal eder. Ok tuşları + Enter da çalışır.
 
+use crate::frost::{select, Shell};
+use carlui_core::corner;
 use crate::glassmenu::{pen, rgb, text_format, Icon};
 use std::cell::RefCell;
 use windows::{
@@ -15,7 +17,7 @@ use windows::{
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
-            Dwm::*,
+            Dwm::DwmFlush,
             Dxgi::Common::*,
             Gdi::*,
         },
@@ -61,6 +63,7 @@ struct State {
     dw: IDWriteFactory,
     rt: Option<ID2D1HwndRenderTarget>,
     bitmaps: Vec<Option<ID2D1Bitmap>>,
+    shell: Shell,
 }
 
 thread_local! {
@@ -135,6 +138,7 @@ impl State {
                     _ => None,
                 })
                 .collect();
+            self.shell.lost();
             self.rt = Some(rt);
         }
         let rt = self.rt.clone().unwrap();
@@ -161,24 +165,12 @@ impl State {
         }
         unsafe {
             rt.BeginDraw();
-            rt.Clear(Some(&crate::tone::backdrop()));
+            self.shell.paint(&rt, w, h, s)?;
             let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None);
-            let all = D2D_RECT_F { left: 0.0, top: 0.0, right: w, bottom: h };
-            rt.FillRectangle(&all, &brush(rgb(0x1A1A1E, 0.38))?);
-            // Ayar açıksa üstten ince parlama.
-            if carlui_core::theme::gloss() {
-                let shine = rt.CreateGradientStopCollection(
-                    &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
-                    D2D1_GAMMA_2_2,
-                    D2D1_EXTEND_MODE_CLAMP,
-                )?;
-                let grad = rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 }, endPoint: D2D_POINT_2F { x: 0.0, y: 90.0 } }, None, &shine)?;
-                rt.FillRectangle(&D2D_RECT_F { bottom: 90.0f32.min(h), ..all }, &grad);
-            }
             let white = brush(pen(0xFFFFFF, 0.93))?;
             let dim = brush(pen(0xFFFFFF, 0.6))?;
             let accent = brush(self.accent)?;
-            let hover = brush(rgb(0xFFFFFF, 0.11))?;
+            let hover = brush(select(crate::glassmenu::accent(), 1.0))?;
             let pill = brush(rgb(0xFFFFFF, 0.06))?;
             let line = brush(rgb(0xFFFFFF, 0.10))?;
             let text = |s: &str, r: D2D_RECT_F, fmt: &IDWriteTextFormat, b: &ID2D1SolidColorBrush| {
@@ -189,7 +181,8 @@ impl State {
             // Başlık ve düğme.
             let b = self.button;
             text(&self.title, D2D_RECT_F { left: PAD + 4.0, top: 0.0, right: b.left - 8.0, bottom: HEAD_H }, &title, &accent);
-            let rr = D2D1_ROUNDED_RECT { rect: b, radiusX: (b.bottom - b.top) / 2.0, radiusY: (b.bottom - b.top) / 2.0 };
+            let k = corner::of(b.right - b.left, b.bottom - b.top);
+            let rr = D2D1_ROUNDED_RECT { rect: b, radiusX: k, radiusY: k };
             rt.FillRoundedRectangle(&rr, if self.hover == Some(0) { &hover } else { &pill });
             text(&self.action.1, b, &button, &white);
             rt.FillRectangle(&D2D_RECT_F { left: PAD, top: HEAD_H - 0.5, right: w - PAD, bottom: HEAD_H + 0.5 }, &line);
@@ -200,7 +193,8 @@ impl State {
             for (k, c) in self.cells.iter().enumerate() {
                 let r = self.cell_rect(k);
                 if self.hover == Some(k + 1) {
-                    let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.left + 3.0, top: r.top + 3.0, right: r.right - 3.0, bottom: r.bottom - 3.0 }, radiusX: 8.0, radiusY: 8.0 };
+                    let k = corner::of(r.right - r.left - 6.0, r.bottom - r.top - 6.0);
+                    let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.left + 3.0, top: r.top + 3.0, right: r.right - 3.0, bottom: r.bottom - 3.0 }, radiusX: k, radiusY: k };
                     rt.FillRoundedRectangle(&rr, &hover);
                 }
                 let cx = (r.left + r.right) / 2.0;
@@ -401,6 +395,7 @@ pub fn run_side(owner: HWND, title: &str, action: (usize, String), empty: &str, 
         dw,
         rt: None,
         bitmaps: Vec::new(),
+        shell: Shell::default(),
     };
     let (pw, ph) = ((width * scale).ceil() as i32, (height * scale).ceil() as i32);
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -430,13 +425,8 @@ pub fn run_side(owner: HWND, title: &str, action: (usize, String), empty: &str, 
             _ => (dist, 0.0),
         };
         let anim = Anim { hwnd, x, y, dir };
-        let on = i32::from(!crate::tone::light());
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
-        let round = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, 4);
-        let border: u32 = if crate::tone::light() { 0x00E4DCD8 } else { 0x00505050 };
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
-        crate::tone::glass_frame(hwnd);
+        let shell = Shell::attach(hwnd, (x, y), (pw, ph), scale);
+        STATE.with(|s| s.borrow_mut().as_mut().map(|s| s.shell = shell));
         anim.frame(0.0);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);

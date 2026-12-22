@@ -80,7 +80,7 @@ fn quick_copy(p: &mut P, x: f32, mut y: f32, cw: f32) -> f32 {
             y += 38.0;
         }
         let r = R::new(cx, y, bw, 30.0);
-        p.round(r, 15.0, 0xFFFFFF, if p.hover(r) { 0.12 } else { 0.06 });
+        p.round(r, 15.0, if p.hover(r) { p.accent } else { 0xFFFFFF }, if p.hover(r) { 0.26 } else { 0.06 });
         p.text(label, r, 12.5, false, TEXT, 0.88, Align::Center);
         p.hit(r, Act::CopyPart(part));
         cx += bw + 6.0;

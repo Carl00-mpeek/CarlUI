@@ -94,7 +94,7 @@ impl Ui {
         for (k, it) in items.iter().enumerate().skip(*scroll).take(rows) {
             let r = R::new(list.x + 4.0, list.y + 4.0 + (k - *scroll) as f32 * ROW, list.w - 16.0, ROW - 2.0);
             if p.hover(r) {
-                p.round(r, 5.0, 0xFFFFFF, 0.07);
+                p.row(r, 1.0);
             }
             p.hit(r, A::Toggle(k));
             check(p, R::new(r.x + 8.0, r.y + 9.0, 18.0, 18.0), it.on);

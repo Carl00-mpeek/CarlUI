@@ -211,7 +211,7 @@ impl Ui {
                 p.round(c, 7.0, p.accent, 0.22);
                 p.outline(c, 7.0, p.accent, 0.9);
             } else if p.hover(c) {
-                p.round(c, 7.0, 0xFFFFFF, 0.07);
+                p.row(c, 0.55);
             }
             let num = R::new(c.x + 5.0, c.y + 5.0, 24.0, 24.0);
             if day == today {
@@ -255,7 +255,7 @@ impl Ui {
             if self.edit == Some(it.id) {
                 p.round(c, 6.0, p.accent, 0.18);
             } else if hot {
-                p.round(c, 6.0, 0xFFFFFF, 0.07);
+                p.row(c, 0.55);
             }
             let a = if it.at > now { 0.95 } else { 0.45 };
             p.text(&sched::hm(it.at), R::new(c.x + 8.0, c.y, 50.0, c.h), 14.0, true, TEXT, a, Align::Left);
@@ -264,7 +264,7 @@ impl Ui {
             let x = R::new(c.right() - 32.0, c.y + (c.h - 28.0) / 2.0, 28.0, 28.0);
             let over = p.hover(x);
             if over {
-                p.round(x, 6.0, 0xFFFFFF, 0.10);
+                p.row(x, 1.0);
             }
             p.glyph('\u{E74D}', x, 13.0, TEXT, if over { 0.95 } else if hot { 0.6 } else { 0.35 });
             p.hit(x, A::Delete(it.id));

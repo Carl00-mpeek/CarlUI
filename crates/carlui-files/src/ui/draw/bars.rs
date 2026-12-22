@@ -100,7 +100,7 @@ pub(super) fn addr_list(ui: &Ui, p: &mut P) {
         if a.pick == Some(i) {
             p.round(row, 5.0, p.accent, 0.35);
         } else if p.hover(row) {
-            p.round(row, 5.0, 0xFFFFFF, 0.07);
+            p.row(row, 0.55);
         }
         p.glyph('\u{E8B7}', R::new(row.x + 6.0, row.y, 18.0, rh), 13.0, TEXT, 0.75);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -176,7 +176,7 @@ pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
                     } else if on {
                         p.round(row, 5.0, p.accent, 0.28);
                     } else if p.hover(row) && ui.dragging().is_none() {
-                        p.round(row, 5.0, 0xFFFFFF, 0.07);
+                        p.row(row, 0.55);
                     }
                     p.glyph(*g, R::new(row.x + 8.0 + ind, y, 18.0, 28.0), 13.0, TEXT, 0.8);
                     let tw = row.w - 34.0 - ind - if *pinned { 20.0 } else { 0.0 };

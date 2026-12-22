@@ -296,6 +296,7 @@ impl App {
         let base: ID2D1RenderTarget = rt.cast()?;
         self.scene(&base, &mut hits, w, h);
         carlui_ui::caption::band(&base, self.hwnd);
+        carlui_ui::frame::finish(&base, self.hwnd);
         self.hits = hits;
         unsafe {
             if partial {
@@ -359,7 +360,7 @@ impl App {
                 p.round(r, 7.0, 0xFFFFFF, 0.10);
                 p.round(R::new(r.x, r.y + 10.0, 3.0, r.h - 20.0), 1.5, carlui_ui::tone::accent(self.accent), 1.0);
             } else if p.hover(r) {
-                p.round(r, 7.0, 0xFFFFFF, 0.06);
+                p.row(r, 0.55);
             }
             p.glyph(*g, R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, TEXT, 0.9);
             p.text(label, R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.5, on, TEXT, 0.92, Align::Left);
@@ -372,7 +373,7 @@ impl App {
             p.glyph('\u{EA18}', R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, carlui_ui::tone::accent(self.accent), 1.0);
             p.text(t!("Yönetici olarak çalışıyor", "Running as admin"), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 12.5, false, TEXT, 0.6, Align::Left);
         } else {
-            p.round(r, 7.0, 0xFFFFFF, if p.hover(r) { 0.12 } else { 0.06 });
+            p.round(r, 7.0, if p.hover(r) { p.accent } else { 0xFFFFFF }, if p.hover(r) { 0.26 } else { 0.06 });
             p.outline(r, 7.0, 0xFFFFFF, 0.10);
             p.glyph('\u{EA18}', R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, TEXT, 0.9);
             p.text(t!("Yönetici olarak çalıştır", "Run as administrator"), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.0, false, TEXT, 0.92, Align::Left);
@@ -404,8 +405,7 @@ fn main() -> Result<()> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if !admin::single_instance(replace) {
             if let Ok(h) = FindWindowW(w!("CarlUI.TaskMgr"), None) {
-                let _ = ShowWindow(h, SW_RESTORE);
-                let _ = SetForegroundWindow(h);
+                carlui_ui::place::reveal(h);
             }
             return Ok(());
         }
@@ -442,6 +442,8 @@ fn main() -> Result<()> {
                 let _ = InvalidateRect(hwnd, None, false);
             });
         }
+        // Görüntü kipi pencereyi ilk boyutunda çizer, kaydı da değiştirmez.
+        let show = if std::env::var_os("CARLUI_SNAPSHOT").is_some() { SW_SHOW } else { carlui_ui::place::restore(hwnd, "taskmgr", true) };
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
         carlui_ui::tone::caption(hwnd);
@@ -506,7 +508,7 @@ fn main() -> Result<()> {
         }
         APP.with(|a| *a.borrow_mut() = Some(app));
         SetTimer(hwnd, TIMER_TICK, 1000, None);
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, show);
         let _ = SetForegroundWindow(hwnd);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

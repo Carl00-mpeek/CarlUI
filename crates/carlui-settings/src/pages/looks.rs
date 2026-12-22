@@ -158,7 +158,7 @@ fn card(app: &App, p: &mut P, r: R, look: &Look, src: Src, selected: bool, wall:
     let sel = tween::to(tween::at("look-sel", r.x, r.y), if selected { 1.0 } else { 0.0 }, 14.0);
     p.card(r);
     if hv > 0.0 {
-        p.round(r, 8.0, 0xFFFFFF, 0.04 * hv);
+        p.row(r, 0.4 * hv);
     }
     if sel > 0.0 {
         p.outline(r, 8.0, p.accent, 0.95 * sel);

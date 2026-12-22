@@ -213,7 +213,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
                         let open = groups::openness(app, &g.key);
                         let ar = R::new(r.x, r.y + 4.0, 22.0, r.h - 8.0);
                         if p.hover(ar) {
-                            p.round(ar, 4.0, 0xFFFFFF, 0.10);
+                            p.row(ar, 1.0);
                         }
                         p.glyph_rot('\u{E76C}', ar, 10.0, TEXT, 0.8, 90.0 * open);
                         p.hit(ar, Act::Expand(g.key.clone()));

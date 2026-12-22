@@ -78,11 +78,7 @@ impl App {
     }
 
     pub(super) fn restore_window(&self) {
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
-            let _ = ShowWindow(self.hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(self.hwnd);
-        }
+        carlui_ui::place::reveal(self.hwnd);
     }
 
     /// Ekran görüntüsündeki 2FA QR'ı: kasa kilitliyken de kabul edilir, kayıt
@@ -118,10 +114,7 @@ impl App {
     pub(super) fn open_for_browser(&mut self, back: isize) -> Reply {
         let open = self.is_open();
         self.back = (!open).then(|| (back, Instant::now()));
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_RESTORE};
-            let _ = ShowWindow(self.hwnd, SW_RESTORE);
-        }
+        carlui_ui::place::reveal(self.hwnd);
         carlui_core::win::force_foreground(self.hwnd);
         info!("kasa: tarayıcıdaki düğmeyle öne getirildi");
         Reply { ok: true, locked: !open, ..Default::default() }

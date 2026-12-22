@@ -134,6 +134,7 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
+| 1.7.9 (2026-12-22) | Ortak tasarım (`frost.rs`, `frame.rs`), köşe öğenin boyutundan seçiliyor (`carlui_core::corner`); Gezgin'de ZIP/7z/RAR sıkıştırma (`compress.rs`), zip içindeki değişiklik zip'e yazılıyor (`ui/edits.rs`), pencereler yerini hatırlıyor (`place.rs`); Win tuşu ve tepsi ikonu düzeltmeleri |
 | 1.7.8 (2026-12-22) | Pencere açma tek yerde (`carlui_core::raise`; dock, ada, arama), süre sınırı yerine bekleme; dock: menü açıkken kaçan olaylar, tam ekran videoda ve çok monitörde gizlenme, değiştirilmiş fare düğmeleri |
 | 1.7.7 (2026-12-20) | Dock küçültülmüş pencereyi önce geri yüklüyor, simgeden çıkınca öne alıyor (`tracker::activate`); Discord'daki uyarı sesi ve takılma giderildi |
 | 1.7.6 (2026-12-20) | Görev Yöneticisi'nde işlemci ve ekran kartının gördüğü en düşük ve en yüksek sıcaklık |

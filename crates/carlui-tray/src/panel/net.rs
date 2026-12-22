@@ -55,7 +55,6 @@ impl Panel {
     pub(super) fn net_row(&mut self, gfx: &Gfx, kids: &VisualCollection, y: f32, glyph: char, name: &str, note: &str, lit: bool, what: NetRow) -> Result<f32> {
         let s = self.s;
         let pad = (16.0 * s).round();
-        let rs = self.theme.radius_scale;
         let row_w = self.width - pad * 2.0;
         let row_h = (40.0 * s).round();
         let row = self.comp.CreateContainerVisual()?;
@@ -63,10 +62,10 @@ impl Panel {
         row.SetSize(v2(row_w, row_h))?;
         let rk = row.Children()?;
         let off: CompositionBrush = self.comp.CreateColorBrushWithColor(color(carlui_core::theme::Rgba(255, 255, 255, 0x10)))?.cast()?;
-        let (bg, _) = self.rrect(row_w, row_h, 10.0 * s * rs, &off)?;
+        let (bg, _) = self.rrect(row_w, row_h, self.theme.corner(row_w, row_h, s), &off)?;
         rk.InsertAtTop(&bg)?;
         if lit {
-            let (on, _) = self.rrect(row_w, row_h, 10.0 * s * rs, &self.accent_brush(true)?)?;
+            let (on, _) = self.rrect(row_w, row_h, self.theme.corner(row_w, row_h, s), &self.accent_brush(true)?)?;
             on.SetOpacity(if carlui_ui::tone::light() { 0.2 } else { 0.45 })?;
             rk.InsertAtTop(&on)?;
         }

@@ -280,7 +280,7 @@ fn round_rect(px: &mut [u32], w: i32, h: i32, r: Rect, rad: f32, line: f32, fill
 /// Dikdörtgenler katmanın kendi koordinatında, boşluğu düşülmüş haldedir.
 fn paint(px: &mut [u32], w: i32, h: i32, zones: &[Rect], pick: Option<Rect>, accent: (u8, u8, u8), scale: f32) {
     px.fill(pack([0.0, 0.0, 0.0, 0.18]));
-    let rad = 10.0 * scale;
+    let rad = carlui_core::corner::SURFACE * scale;
     let line = (1.5 * scale).max(1.0);
     for z in zones {
         round_rect(px, w, h, *z, rad, line, Paint::rgb(255, 255, 255, 0.08), Paint::rgb(255, 255, 255, 0.55));

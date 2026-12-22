@@ -264,7 +264,7 @@ impl Popup {
         let t = self.text.render(gfx, name, 13.0 * s, false, 320.0 * s, 0.95)?;
         let (padx, h, margin) = ((12.0 * s).round(), (28.0 * s).round(), (8.0 * s).round());
         let w = t.width + padx * 2.0;
-        let glass = Glass::new(&self.comp, &self.theme, h / 2.0)?;
+        let glass = Glass::new(&self.comp, &self.theme, self.theme.corner(w, h, s).round())?;
         let label = self.comp.CreateSpriteVisual()?;
         label.SetSize(v2(t.width, t.height))?;
         label.SetBrush(&self.comp.CreateSurfaceBrushWithSurface(&t.surface)?)?;
@@ -333,7 +333,7 @@ impl Popup {
         let card_h = inner + title_h + 4.0 * s + thumb_h + row + inner;
         let h = card_h + pad * 2.0;
 
-        let glass = Glass::new(&self.comp, &self.theme, (18.0 * s * self.theme.radius_scale).round())?;
+        let glass = Glass::new(&self.comp, &self.theme, self.theme.float_corner(s))?;
         let content = glass.content.Children()?;
         let hl_brush = self.comp.CreateColorBrushWithColor(carlui_ui::glass::exact(self.theme.hover))?;
         let close_brush = self.comp.CreateSurfaceBrushWithSurface(&self.close_surface)?;
@@ -362,7 +362,7 @@ impl Popup {
 
         for (i, (src, title)) in items.iter().take(n).enumerate() {
             let x0 = pad + i as f32 * (card_w + gap);
-            let hl = self.highlight(&hl_brush, card_w, card_h, 12.0 * s * self.theme.radius_scale, x0, pad)?;
+            let hl = self.highlight(&hl_brush, card_w, card_h, self.theme.corner(card_w, card_h, s), x0, pad)?;
             content.InsertAtTop(&hl)?;
 
             let title_max = card_w - inner * 2.0 - close_px - 4.0 * s;
@@ -408,7 +408,7 @@ impl Popup {
                 let left = x0 + ((card_w - btn_w * k_n - btn_gap * (k_n - 1.0)) / 2.0).round();
                 for (k, (cmd, glyph)) in row.into_iter().enumerate() {
                     let x = left + k as f32 * (btn_w + btn_gap);
-                    let hl = self.highlight(&hl_brush, btn_w, btn_h, 8.0 * s * self.theme.radius_scale, x, y)?;
+                    let hl = self.highlight(&hl_brush, btn_w, btn_h, self.theme.corner(btn_w, btn_h, s), x, y)?;
                     content.InsertAtTop(&hl)?;
                     let icon = self.comp.CreateSpriteVisual()?;
                     let center = (x + btn_w / 2.0, y + btn_h / 2.0);

@@ -528,6 +528,7 @@ impl View for Ui {
                 Op::DragOut => self.drag_out(self.hwnd),
             }
         }
+        self.sync_edits();
         self.ticks = self.ticks.wrapping_add(1);
         if self.ticks.is_multiple_of(40) {
             self.scan_drives();

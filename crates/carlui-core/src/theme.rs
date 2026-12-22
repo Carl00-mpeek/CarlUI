@@ -118,17 +118,29 @@ pub struct Theme {
     pub gloss: Rgba,
     pub hover: Rgba,
     pub separator: Rgba,
-    /// 1.0 = varsayılan köşe yarıçapı.
+    /// Kullanıcının yuvarlaklık ayarı; `corner` kuralının sonucunu çarpar.
     pub radius_scale: f32,
     /// Spring periyotlarının çarpanı: küçük = hızlı, 0 = hareket azaltılmış.
     pub anim_scale: f32,
 }
 
 impl Theme {
+    /// Bu boyuttaki öğenin köşesi, ekran pikseliyle (bkz. `corner`).
+    pub fn corner(&self, w: f32, h: f32, s: f32) -> f32 {
+        crate::corner::at(w, h, s) * self.radius_scale
+    }
+
+    /// Masaüstünde tek başına duran yüzeyin köşesi.
+    pub fn float_corner(&self, s: f32) -> f32 {
+        (crate::corner::FLOAT * s * self.radius_scale).round()
+    }
+
     pub fn from_config(t: &crate::config::ThemeConfig) -> Self {
         let density = t.glass_density.clamp(0.0, 1.0);
         let (radius_scale, anim_scale) = (t.corner_radius.clamp(0.3, 1.5), t.motion_scale());
         let (a0, a1) = t.accent_pair();
+        // Üstünde durulan öğe vurgunun hafif tonuyla boyanır.
+        let tint = |c: Rgba, a: u8| Rgba(c.0, c.1, c.2, a);
         if t.is_light() {
             // Beyaz cam: süt beyazı tint, parlak üst kenar, serin ince alt kenar.
             return Self {
@@ -137,7 +149,7 @@ impl Theme {
                 rim_top: Rgba(255, 255, 255, 0xE6),
                 rim_bottom: Rgba(20, 24, 38, 0x26),
                 gloss: Rgba(255, 255, 255, 0x50),
-                hover: Rgba(40, 60, 110, 0x16),
+                hover: tint(light_rgba(a0), 0x33),
                 separator: Rgba(20, 24, 38, 0x22),
                 radius_scale,
                 anim_scale,
@@ -146,10 +158,10 @@ impl Theme {
         Self {
             accent: (a0, a1),
             glass_tint: Rgba(14, 16, 28, (110.0 + density * 120.0) as u8),
-            rim_top: Rgba(255, 255, 255, 0x50),
-            rim_bottom: Rgba(255, 255, 255, 0x12),
+            rim_top: Rgba(255, 255, 255, 0x24),
+            rim_bottom: Rgba(255, 255, 255, 0x1A),
             gloss: Rgba(255, 255, 255, 0x18),
-            hover: Rgba(255, 255, 255, 0x1E),
+            hover: tint(a0, 0x4D),
             separator: Rgba(255, 255, 255, 0x2A),
             radius_scale,
             anim_scale,

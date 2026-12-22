@@ -11,6 +11,7 @@ pub mod accent;
 pub mod ai;
 pub mod bus;
 pub mod config;
+pub mod corner;
 pub mod crash;
 pub mod displays;
 pub mod dpapi;

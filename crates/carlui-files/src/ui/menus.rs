@@ -17,6 +17,12 @@ impl Ui {
         if let Some(e) = &one {
             rows.push(item(1, t!("Aç", "Open"), '\u{E8E5}'));
             let akind = if zip { None } else { arc::kind(&e.path) };
+            if !e.dir && akind.is_none() {
+                rows.push(item(16, t!("Not Defteri'nde aç", "Open in Notepad"), '\u{E70F}'));
+            }
+            if e.dir {
+                rows.push(item(15, if self.split { t!("Karşı panelde aç", "Open in other panel") } else { t!("Yan yana aç   Alt+sürükle", "Open side by side   Alt+drag") }, '\u{E8A0}'));
+            }
             if akind.is_some() {
                 rows.push(item(2, t!("Buraya çıkar", "Extract here"), '\u{E7B8}'));
                 if self.panels[1 - side].writable_dir().is_some() {
@@ -31,11 +37,13 @@ impl Ui {
                 }
             }
             if !ro && !zip {
-                rows.push(item(6, t!("Zip olarak sıkıştır", "Compress to zip"), '\u{E7B8}'));
-                rows.push(item(7, t!("7z olarak sıkıştır", "Compress to 7z"), '\u{E7B8}'));
+                let kinds = vec![item(6, "ZIP", '\u{E7B8}'), item(7, "7z", '\u{E7B8}'), item(17, "RAR", '\u{E7B8}')];
+                rows.push(Row::Sub { text: t!("Sıkıştır", "Compress").into(), icon: Icon::Glyph('\u{E7B8}', None), rows: kinds });
                 rows.push(item(8, t!("Yeniden adlandır   F2", "Rename   F2"), '\u{E8AC}'));
+                rows.push(item(11, t!("Sil   Del", "Delete   Del"), '\u{E74D}'));
             }
             if !zip {
+                rows.push(Row::Sep);
                 rows.push(item(9, t!("Yolu kopyala", "Copy path"), '\u{E71B}'));
                 rows.push(item(10, t!("Gezgin'de göster", "Show in Explorer"), '\u{EC50}'));
                 if e.dir && p.unpacked.is_none() && !matches!(p.loc, Loc::Drives) {
@@ -45,15 +53,6 @@ impl Ui {
                         rows.push(item(13, t!("Hızlı erişime sabitle", "Pin to Quick access"), '\u{E718}'));
                     }
                 }
-                if e.dir {
-                    rows.push(item(15, if self.split { t!("Karşı panelde aç", "Open in other panel") } else { t!("Yan yana aç   Alt+sürükle", "Open side by side   Alt+drag") }, '\u{E8A0}'));
-                }
-            }
-            if !ro && !zip {
-                rows.push(Row::Sep);
-                rows.push(item(11, t!("Sil   Del", "Delete   Del"), '\u{E74D}'));
-            }
-            if !zip {
                 rows.push(item(12, t!("Özellikler", "Properties"), '\u{E946}'));
             }
         } else {
@@ -76,7 +75,7 @@ impl Ui {
         while matches!(rows.last(), Some(Row::Sep)) {
             rows.pop();
         }
-        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_context(self.hwnd, rows, cursor()) else { return };
         let path_of = |e: &Entry| e.path.clone();
         match id {
             1 => {
@@ -95,6 +94,12 @@ impl Ui {
             }
             6 => self.compress(side, "zip"),
             7 => self.compress(side, "7z"),
+            17 => self.compress(side, "rar"),
+            16 => {
+                if let Some(e) = one {
+                    self.launch_entry(side, e, true);
+                }
+            }
             8 => self.rename(),
             9 => {
                 let text = if one.is_some() { picked.iter().map(path_of).map(|p| p.display().to_string()).collect::<Vec<_>>().join("\r\n") } else { self.panels[side].loc.dir().map(|d| d.display().to_string()).unwrap_or_default() };
@@ -163,7 +168,7 @@ impl Ui {
         if open.is_some() {
             rows.push(item(5, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
         }
-        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_context(self.hwnd, rows, cursor()) else { return };
         match id {
             1 => self.copy_text(cur.map(|p| p.display().to_string()).unwrap_or_default()),
             2 => self.copy_text(cur.map(|p| format!("\"{}\"", p.display())).unwrap_or_default()),
@@ -196,7 +201,7 @@ impl Ui {
             }
             rows.push(item(5, t!("Gezgin'de aç", "Open in Explorer"), '\u{EC50}'));
         }
-        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_context(self.hwnd, rows, cursor()) else { return };
         match id {
             1 => self.click(A::Nav(loc), &mut Ctx { hwnd: self.hwnd, close: false }),
             2 => {

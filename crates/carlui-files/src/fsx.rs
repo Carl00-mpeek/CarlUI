@@ -490,6 +490,53 @@ pub fn delete(paths: &[PathBuf], permanent: bool) -> Report {
     rep
 }
 
+/// `new`i `old`un yerine tek adımda koyar; eskisinin izinleri, öznitelikleri ve
+/// Web işareti korunur. ReplaceFile'ı desteklemeyen sürücüde ad değiştirilir.
+pub fn replace(new: &Path, old: &Path) -> std::result::Result<(), String> {
+    let (n, o) = (HSTRING::from(new.as_os_str()), HSTRING::from(old.as_os_str()));
+    if unsafe { ReplaceFileW(&o, &n, PCWSTR::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }.is_ok() {
+        return Ok(());
+    }
+    std::fs::rename(new, old).map_err(|e| e.to_string())
+}
+
+/// Programı başlatır ve sürecini döndürür (`None`: başlamadı ya da dosyayı
+/// zaten açık olan bir uygulama aldı).
+fn start(file: &HSTRING, args: &HSTRING) -> (bool, Option<HANDLE>) {
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: 1,
+        ..Default::default()
+    };
+    let ok = unsafe { ShellExecuteExW(&mut info) }.is_ok();
+    (ok, (ok && !info.hProcess.is_invalid()).then_some(info.hProcess))
+}
+
+/// `open` gibi; açan uygulamanın sürecini de verir.
+pub fn launch(path: &Path) -> Option<HANDLE> {
+    match start(&HSTRING::from(path.as_os_str()), &HSTRING::new()) {
+        (true, p) => p,
+        _ => {
+            open(path);
+            None
+        }
+    }
+}
+
+/// Dosyayı Not Defteri'nde açar.
+pub fn notepad(path: &Path) -> Option<HANDLE> {
+    let sys = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+    let exe = HSTRING::from(sys.join("System32").join("notepad.exe").as_os_str());
+    match start(&exe, &HSTRING::from(format!("\"{}\"", path.display()))) {
+        (true, p) => p,
+        // Windows'tan kaldırılmışsa varsayılan uygulama.
+        _ => launch(path),
+    }
+}
+
 /// Dosyayı varsayılan uygulamasıyla açar. Windows'ta türün uygulaması yoksa
 /// ya da kayıtlı uygulama kaldırılmışsa (ör. silinmiş Fotoğraflar): resimler
 /// CarlUI Fotoğraflar'da, ötekiler "Birlikte aç" penceresiyle açılır.

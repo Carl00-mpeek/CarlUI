@@ -137,7 +137,7 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
             p.round(r, 8.0, 0xFFFFFF, 0.10);
             p.round(R::new(r.x, r.y + 12.0, 3.0, r.h - 24.0), 1.5, it.color, 1.0);
         } else if p.hover(r) {
-            p.round(r, 8.0, 0xFFFFFF, 0.05);
+            p.row(r, 0.55);
         }
         let gw = (h * 1.35).min(sz.graph_max);
         let g = R::new(r.x + 10.0, r.y + 8.0, gw, r.h - 16.0);

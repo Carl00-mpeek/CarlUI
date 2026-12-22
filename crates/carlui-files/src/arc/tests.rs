@@ -213,3 +213,87 @@ fn names() {
     assert!(risky("kur.EXE") && risky("a.ps1") && !risky("a.pdf"));
     assert!(deceptive("fatura.pdf.exe") && deceptive("fdp\u{202E}txt.exe") && !deceptive("setup.1.2.exe"));
 }
+
+/// Zip içinden açılan dosya kaydedilince yalnızca o öğe yenilenir.
+#[test]
+fn zip_replace_one() {
+    let d = tmp("yenile");
+    std::fs::create_dir_all(d.join("klasör/alt")).unwrap();
+    std::fs::write(d.join("klasör/şiir.txt"), "eski").unwrap();
+    std::fs::write(d.join("klasör/alt/öteki.txt"), "dokunma ".repeat(4000)).unwrap();
+    let z = d.join("a.zip");
+    assert!(create_zip(&z, &[d.join("klasör")], &Progress::default()).failed.is_empty());
+    std::fs::write(ads(&z), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    let before: Vec<String> = zip_list(&z).unwrap().into_iter().map(|i| i.path).collect();
+    let new = d.join("yeni.txt");
+    std::fs::write(&new, "yepyeni içerik, eskisinden uzun").unwrap();
+    let r = zip_replace(&z, "klasör/şiir.txt", &new, &Progress::default());
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    let after: Vec<String> = zip_list(&z).unwrap().into_iter().map(|i| i.path).collect();
+    assert_eq!(before, after);
+    assert!(zone(&z).is_some(), "Web işareti korunmalı");
+    let out = d.join("out");
+    let r = extract_all(&z, &out, &Progress::default());
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(std::fs::read_to_string(out.join("klasör/şiir.txt")).unwrap(), "yepyeni içerik, eskisinden uzun");
+    assert_eq!(std::fs::read_to_string(out.join("klasör/alt/öteki.txt")).unwrap(), "dokunma ".repeat(4000));
+    // Arşiv başka uygulamada açıkken yazılamaz: eskisi kalır, artık dosya bırakılmaz.
+    use std::os::windows::fs::OpenOptionsExt;
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&z).unwrap();
+    let r = zip_replace(&z, "klasör/şiir.txt", &d.join("klasör/alt/öteki.txt"), &Progress::default());
+    assert_eq!(r.failed.len(), 1);
+    drop(held);
+    assert!(zip_list(&z).is_ok());
+    assert!(!z.with_extension("carlui-yeni").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Masaüstü iki klasörü birleştirir: farklı yerlerden gelen öğeler ve "-" ile
+/// başlayan ad 7z'ye girer.
+#[test]
+fn seven_from_two_folders() {
+    let d = tmp("7z-iki");
+    for (p, s) in [("a/bir.txt", "1"), ("b/-iki.txt", "2")] {
+        std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
+        std::fs::write(d.join(p), s).unwrap();
+    }
+    let out = d.join("c.7z");
+    let r = create(&out, &[d.join("a/bir.txt"), d.join("b/-iki.txt")], &Progress::default());
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    let x = d.join("x");
+    let r = extract_all(&out, &x, &Progress::default());
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(std::fs::read_to_string(x.join("bir.txt")).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(x.join("-iki.txt")).unwrap(), "2");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Aynı adlı iki öğe aynı geçici kopyayı paylaşırsa biri ötekinin üstüne kaydedilirdi.
+#[test]
+fn zip_take_keeps_same_names_apart() {
+    let d = tmp("ayni-ad");
+    for (p, s) in [("k/a/oku.txt", "a"), ("k/b/oku.txt", "b")] {
+        std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
+        std::fs::write(d.join(p), s).unwrap();
+    }
+    let z = d.join("a.zip");
+    assert!(create_zip(&z, &[d.join("k")], &Progress::default()).failed.is_empty());
+    let a = zip_take(&z, "k/a/oku.txt", &Progress::default()).unwrap();
+    let b = zip_take(&z, "k/b/oku.txt", &Progress::default()).unwrap();
+    assert_ne!(a, b);
+    assert_eq!((std::fs::read_to_string(a).unwrap(), std::fs::read_to_string(b).unwrap()), ("a".into(), "b".into()));
+    let _ = std::fs::remove_dir_all(temp_for(&z));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn archive_names() {
+    let d = tmp("ad");
+    std::fs::create_dir_all(d.join("v1.2")).unwrap();
+    std::fs::write(d.join("rapor.txt"), "x").unwrap();
+    assert_eq!(new_name(&d, &[d.join("v1.2")], "zip"), d.join("v1.2.zip"));
+    assert_eq!(new_name(&d, &[d.join("rapor.txt")], "7z"), d.join("rapor.7z"));
+    std::fs::write(d.join("rapor.zip"), "x").unwrap();
+    assert_eq!(new_name(&d, &[d.join("rapor.txt")], "zip"), d.join("rapor (2).zip"));
+    let _ = std::fs::remove_dir_all(&d);
+}

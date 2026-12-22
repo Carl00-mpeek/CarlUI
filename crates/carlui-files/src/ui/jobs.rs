@@ -207,7 +207,7 @@ impl Ui {
                 rows.push(item(6, t!("Kutuyu boşalt", "Empty Recycle Bin"), '\u{E74D}'));
             }
         }
-        let Some(id) = glassmenu::run_popup(self.hwnd, rows, None, cursor()) else { return };
+        let Some(id) = glassmenu::run_context(self.hwnd, rows, cursor()) else { return };
         match id {
             1 => {
                 if let Some(e) = one {

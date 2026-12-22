@@ -14,8 +14,15 @@ pub(super) fn reserve(total: u64) -> u64 {
 }
 
 pub(super) fn run_tar(args: &[&std::ffi::OsStr], prog: &Progress, watch: Option<&Path>) -> Result<(), String> {
-    let mut child = Command::new(tar()).args(args).creation_flags(NO_WINDOW).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| format!("tar.exe: {e}"))?;
-    // stderr ayrı iş parçacığında okunur: dolarsa tar beklemede kalmasın.
+    let mut cmd = Command::new(tar());
+    cmd.args(args);
+    run_child(cmd, "tar.exe", prog, watch)
+}
+
+/// Komut satırı arşivleyicisini penceresiz çalıştırır; iptali ve boş alanı izler.
+pub(super) fn run_child(mut cmd: Command, name: &str, prog: &Progress, watch: Option<&Path>) -> Result<(), String> {
+    let mut child = cmd.creation_flags(NO_WINDOW).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| format!("{name}: {e}"))?;
+    // stderr ayrı iş parçacığında okunur: dolarsa araç beklemede kalmasın.
     let mut err = child.stderr.take();
     let reader = std::thread::spawn(move || {
         let mut s = Vec::new();

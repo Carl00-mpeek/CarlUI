@@ -149,7 +149,7 @@ impl Viewer {
         let layer = self.comp.CreateContainerVisual()?;
         layer.SetSize(v2(tw, th))?;
         let mut frame: Vec<Visual> = Vec::new();
-        let r = (18.0 * s).round();
+        let r = (carlui_core::corner::FLOAT * s).round();
         for (k, a) in [(3.0, 0x26u8), (9.0, 0x1A), (17.0, 0x10), (27.0, 0x08)] {
             let k = k * s;
             let sh = carlui_ui::tone::literal(|| self.rrect(tw + 2.0 * k, th + 2.0 * k, r + k, Rgba(0, 0, 0, a)))?;
@@ -165,7 +165,8 @@ impl Viewer {
         vp.SetOffset(v3(pad, pad))?;
         let g = self.comp.CreateRoundedRectangleGeometry()?;
         g.SetSize(v2(vw, vh))?;
-        g.SetCornerRadius(v2(12.0 * s, 12.0 * s))?;
+        let vr = carlui_core::corner::at(vw, vh, s);
+        g.SetCornerRadius(v2(vr, vr))?;
         vp.SetClip(&self.comp.CreateGeometricClipWithGeometry(&g)?)?;
         let inner = self.comp.CreateContainerVisual()?;
         inner.SetSize(v2(cw, ch))?;

@@ -94,6 +94,7 @@ impl Welcome {
             let mut p = super::W { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent() };
             super::draw::frame(self, &mut p, w, h);
             carlui_ui::caption::band(&base, self.hwnd);
+            carlui_ui::frame::finish(&base, self.hwnd);
         }
         self.hits = hits;
         unsafe {

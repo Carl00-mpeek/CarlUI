@@ -118,6 +118,9 @@ pub struct Opts {
     /// Pencere sınıfı; boşsa `CarlUI.Tool`. Dock, `CarlUI.` ile başlayan
     /// sınıfları gizler; uygulama gibi görünmesi gerekenler kendi sınıfını verir.
     pub class: &'static str,
+    /// Yerin ve boyutun hatırlanacağı ad; boşsa `class`. İkisi de boşsa, konum
+    /// (`at`) verilmişse ya da açılır araçsa hatırlanmaz.
+    pub place: &'static str,
 }
 
 struct Host<V: View> {
@@ -131,6 +134,8 @@ struct Host<V: View> {
     accent: u32,
     popup: bool,
     noactivate: bool,
+    /// Kenarlıksız pencerenin menülerle ortak gövdesi.
+    shell: Option<crate::frost::Shell>,
     dragging: bool,
     /// Sol tuşa bu pencerede basıldı; başka pencerede basılıp burada
     /// bırakılan tuş (ör. yerine bu pencere açılan düğme) tıklama sayılmaz.
@@ -153,12 +158,20 @@ impl<V: View> Host<V> {
     fn paint(&mut self, hwnd: HWND) -> Result<()> {
         let mut rc = RECT::default();
         unsafe { GetClientRect(hwnd, &mut rc)? };
-        let (pw, ph) = ((rc.right - rc.left).max(1) as u32, (rc.bottom - rc.top).max(1) as u32);
+        // Küçültülen pencerenin alanı başlık şeridinden kısadır; görünümler eksi
+        // yüksekliğe yerleşemez. Geri açılınca `WM_SIZE` yeniden çizdirir.
+        if unsafe { IsIconic(hwnd).as_bool() } || rc.right <= rc.left || rc.bottom <= rc.top {
+            return Ok(());
+        }
+        let (pw, ph) = ((rc.right - rc.left) as u32, (rc.bottom - rc.top) as u32);
         if self.rt.is_none() {
             let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
             let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: pw, height: ph }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
             let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
             unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+            if let Some(b) = &mut self.shell {
+                b.lost();
+            }
             self.rt = Some(rt);
         }
         let rt = self.rt.clone().unwrap();
@@ -179,15 +192,22 @@ impl<V: View> Host<V> {
         }
         {
             let base: ID2D1RenderTarget = rt.cast()?;
+            let body = match &mut self.shell {
+                Some(b) => b.paint(&base, pw as f32 / s, ph as f32 / s, s).is_ok(),
+                None => false,
+            };
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             let (w, h) = (pw as f32 / s, ph as f32 / s);
-            p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
+            if !body {
+                p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
+            }
             // Windows 10 camında başlık şeridi istemci alanındadır (bkz. `caption`):
             // ad ve simge oraya çizilir, içerik şeridin altından başlar.
             let top = crate::caption::inset(hwnd);
             crate::caption::draw(&base, hwnd);
             unsafe { base.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: top as f32 }) };
             self.view.paint(&mut p, w, h - top as f32 / s);
+            crate::frame::finish(&base, hwnd);
         }
         self.hits = hits;
         let r = unsafe { rt.EndDraw(None, None) };
@@ -702,21 +722,27 @@ pub fn run<V: View>(view: V, o: Opts) -> Result<V> {
             accent: glassmenu::accent(),
             popup: o.popup || o.noactivate,
             noactivate: o.noactivate,
+            shell: None,
             dragging: false,
             pressed: false,
         };
         HOST.with(|h| *h.borrow_mut() = Some(Box::new(host)));
         let hwnd = CreateWindowExW(ex, class, &HSTRING::from(o.title.as_str()), style, x, y, ww, wh, None, None, inst, None)?;
-        let on = i32::from(!crate::tone::light());
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
-        crate::tone::caption(hwnd);
-        let corner = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
-        crate::tone::glass_frame(hwnd);
         if o.popup || o.noactivate {
-            // Kenarlıksız açılır pencere: çerçeve yalnızca akrilik ve gölge için.
+            // Çerçeve payı istemci alanına katılır (bkz. WM_NCCALCSIZE).
             let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let shell = crate::frost::Shell::attach(hwnd, (x, y), (ww, wh), scale);
+            with::<V, _>(|h| h.shell = Some(shell));
+        } else {
+            let on = i32::from(!crate::tone::light());
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
+            crate::tone::caption(hwnd);
+            let corner = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
+            crate::tone::glass_frame(hwnd);
         }
+        let key = if o.place.is_empty() { o.class } else { o.place };
+        let show = if key.is_empty() || o.at.is_some() || o.popup || o.noactivate { SW_SHOW } else { crate::place::restore(hwnd, key, o.resizable) };
         if o.timer_ms > 0 {
             SetTimer(hwnd, 1, o.timer_ms, None);
         }
@@ -726,7 +752,7 @@ pub fn run<V: View>(view: V, o: Opts) -> Result<V> {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let _ = SendMessageW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
         } else {
-            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = ShowWindow(hwnd, show);
             force_foreground(hwnd);
         }
         let mut msg = MSG::default();

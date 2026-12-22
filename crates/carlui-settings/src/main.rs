@@ -80,6 +80,8 @@ pub enum Act {
     FilesDefault,
     /// Arşivleri (zip, rar, 7z…) Carl Dosyalar'da aç (kayıt defteri, aç/kapat).
     ArchivesDefault,
+    /// Gezgin'in sağ tık menüsünde ZIP / 7z / RAR (kayıt defteri, aç/kapat).
+    CompressMenu,
     /// Alan kaydı videolarının klasörünü Gezgin'de aç.
     RecordFolder,
     /// Ses stüdyosunu (`carlui-convert --studio`) aç.
@@ -349,6 +351,10 @@ impl App {
             Act::ArchivesDefault => {
                 let on = !carlui_core::folders::archives_default();
                 carlui_core::folders::set_archives(&carlui_core::paths::sibling_exe("carlui-files.exe"), on);
+            }
+            Act::CompressMenu => {
+                let on = !carlui_core::folders::compress_menu();
+                carlui_core::folders::set_compress_menu(&carlui_core::paths::sibling_exe("carlui-files.exe"), on);
             }
             Act::Tool(arg) => unsafe {
                 ShellExecuteW(HWND::default(), w!("open"), &HSTRING::from(carlui_core::paths::sibling_exe("carlui-tools.exe").as_os_str()), &HSTRING::from(arg), PCWSTR::null(), SW_SHOWNORMAL);
@@ -685,6 +691,7 @@ impl App {
             }
             // Açıklama baloncuğu her şeyin üstünde, kırpma alanının dışında.
             info_wake = info::finish(&mut p, clip, R::new(0.0, 0.0, w, h), &self.cfg.theme);
+            carlui_ui::frame::finish(&base, self.hwnd);
         }
         self.hits = hits;
         unsafe {
@@ -725,7 +732,7 @@ impl App {
             let r = R::new(10.0, TOP + i as f32 * step, SIDEBAR - 20.0, ih);
             let hv = tween::to(tween::key(("side-h", i)), if self.page != *pg && p.hover(r) { 1.0 } else { 0.0 }, 18.0);
             if hv > 0.0 {
-                p.round(r, 7.0, 0xFFFFFF, 0.06 * hv);
+                p.row(r, 0.55 * hv);
             }
             p.glyph(pg.glyph(), R::new(r.x + 10.0, r.y, 24.0, r.h), 15.0, TEXT, 0.9);
             p.text(pg.title(), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 13.5, self.page == *pg, TEXT, 0.92, Align::Left);
@@ -736,7 +743,7 @@ impl App {
         }
         let r = R::new(10.0, h - 50.0, SIDEBAR - 20.0, 38.0);
         if p.hover(r) {
-            p.round(r, 7.0, 0xFFFFFF, 0.06);
+            p.row(r, 1.0);
         }
         p.glyph('\u{E8A5}', R::new(r.x + 10.0, r.y, 24.0, r.h), 14.0, TEXT, 0.6);
         p.text(carlui_core::t!("Ayar dosyasını aç", "Open settings file"), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 12.5, false, TEXT, 0.6, Align::Left);
@@ -998,8 +1005,7 @@ fn main() -> Result<()> {
                 if let Some((pg, label)) = &jump {
                     send_jump(h, *pg, label);
                 }
-                let _ = ShowWindow(h, SW_RESTORE);
-                let _ = SetForegroundWindow(h);
+                carlui_ui::place::reveal(h);
             }
             return Ok(());
         }
@@ -1024,6 +1030,8 @@ fn main() -> Result<()> {
         let (aw, ah) = (wa.right - wa.left, wa.bottom - wa.top);
         let (ww, wh) = (((1040.0 * dpi) as i32).min(aw - 16), ((740.0 * dpi) as i32).min(ah - 16));
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &HSTRING::from(carlui_core::t!("CarlUI Ayarları", "CarlUI Settings")), WS_OVERLAPPEDWINDOW, wa.left + (aw - ww) / 2, wa.top + (ah - wh) / 2, ww, wh, None, None, inst, None)?;
+        let test = lockless || std::env::var_os("CARLUI_TEST_WINDOW").is_some();
+        let show = if test { SW_SHOW } else { carlui_ui::place::restore(hwnd, "settings", true) };
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
         carlui_ui::tone::caption(hwnd);
@@ -1091,7 +1099,7 @@ fn main() -> Result<()> {
             return Ok(());
         }
         if !test_window(hwnd) {
-            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = ShowWindow(hwnd, show);
             let _ = SetForegroundWindow(hwnd);
         }
         let mut msg = MSG::default();

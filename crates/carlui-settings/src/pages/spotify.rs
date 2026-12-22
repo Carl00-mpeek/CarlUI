@@ -405,7 +405,7 @@ fn fold(p: &mut P, f: &mut Flow, label: &str, sub: &str, color: Option<u32>, whi
     let t = tween::to(tween::key(("spotify-fold", which as u8)), if open { 1.0 } else { 0.0 }, 14.0);
     let r = f.row_sub(p, label, "", sub, color, 40.0);
     if p.hover(r) {
-        p.round(r, 8.0, 0xFFFFFF, 0.035);
+        p.row(r, 0.4);
     }
     // Ok aşağıdan yukarıya geçerken iki simge birbirine karışır.
     let chev = R::new(r.right() - 16.0 - 24.0, r.y, 24.0, r.h);

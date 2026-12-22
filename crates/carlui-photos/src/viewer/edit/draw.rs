@@ -55,7 +55,7 @@ impl Viewer {
         Self::gbtn(p, fit_r, '\u{E9A6}', A::Ed(EdA::Fit), self.fit, 1.0);
         let pr = R::new(fit_r.x - 60.0, bar.y + 4.0, 56.0, 32.0);
         if p.hover(pr) {
-            p.round(pr, 6.0, 0xFFFFFF, 0.08);
+            p.row(pr, 1.0);
         }
         p.text(&format!("{}%", (self.tgt.z * 100.0).round() as i32), pr, 12.5, false, TEXT, 0.9, Align::Center);
         p.hit(pr, A::Ed(EdA::Actual));
@@ -413,7 +413,7 @@ impl Ed {
             if act {
                 p.round(row, 6.0, p.accent, 0.22);
             } else if p.hover(row) {
-                p.round(row, 6.0, 0xFFFFFF, 0.06);
+                p.row(row, 0.55);
             }
             p.hit(row, A::Ed(EdA::Layer(i)));
             // Küçük resim.

@@ -140,6 +140,7 @@ impl Win {
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             ui::paint(&mut self.app, &mut p, w, h, s);
             carlui_ui::caption::band(&base, hwnd);
+            carlui_ui::frame::finish(&base, hwnd);
         }
         self.hits = hits;
         self.app.sync_title();
@@ -451,6 +452,7 @@ fn main() -> Result<()> {
         let sh = GetSystemMetrics(SM_CYSCREEN);
         let (ww, wh) = (((1180.0 * dpi) as i32).min(sw - 40), ((800.0 * dpi) as i32).min(sh - 60));
         let hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, CLASS, w!("Carl Office"), WS_OVERLAPPEDWINDOW, (sw - ww) / 2, (sh - wh) / 2, ww, wh, None, None, inst, None)?;
+        let show = carlui_ui::place::restore(hwnd, "office", true);
         let on = i32::from(!carlui_ui::tone::light());
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
         carlui_ui::tone::caption(hwnd);
@@ -485,7 +487,7 @@ fn main() -> Result<()> {
             None => {}
         }
         info!("Office penceresi açıldı");
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, show);
         let _ = SetForegroundWindow(hwnd);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

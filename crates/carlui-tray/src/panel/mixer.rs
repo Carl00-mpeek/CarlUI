@@ -44,7 +44,6 @@ impl Panel {
         let s = self.s;
         let w = self.width;
         let pad = (16.0 * s).round();
-        let rs = self.theme.radius_scale;
         let kids = content.Children()?;
         y += (6.0 * s).round();
 
@@ -59,10 +58,10 @@ impl Panel {
             row.SetOffset(v3(pad, y))?;
             row.SetSize(v2(row_w, row_h))?;
             let rk = row.Children()?;
-            let (bg, _) = self.rrect(row_w, row_h, 10.0 * s * rs, &off)?;
+            let (bg, _) = self.rrect(row_w, row_h, self.theme.corner(row_w, row_h, s), &off)?;
             rk.InsertAtTop(&bg)?;
             if d.default {
-                let (on, _) = self.rrect(row_w, row_h, 10.0 * s * rs, &self.accent_brush(true)?)?;
+                let (on, _) = self.rrect(row_w, row_h, self.theme.corner(row_w, row_h, s), &self.accent_brush(true)?)?;
                 on.SetOpacity(if carlui_ui::tone::light() { 0.2 } else { 0.45 })?;
                 rk.InsertAtTop(&on)?;
             }

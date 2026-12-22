@@ -7,6 +7,7 @@
 //! - `nav`: Panelde gezinme: klasör yükleme, ileri/geri/yukarı ve arka plandan gelen sonuçların panele işlenmesi
 //! - `jobs`: Arka plan dosya işleri: kopyalama, taşıma, silme ve çöp kutusu
 //! - `open`: Öğe açma, dosya seçici kipi ve arşiv çıkarma / oluşturma
+//! - `edits`: Zip içinden açılan dosyalar: kaydedilince arşive geri yazma
 //! - `menus`: Sağ tık menüleri: öğe, adres çubuğu ve kenar çubuğu
 //! - `modal`: Ad değiştirme / yeni klasör pencereleri, pano (kes, kopyala, yapıştır) ve arama
 //! - `drag`: Sürükle-bırak: imlecin altındaki hedef, dışarı sürükleme ve yan panelde açma
@@ -20,6 +21,7 @@ pub use icons::is_image;
 mod panel;
 mod address;
 mod drag;
+mod edits;
 mod jobs;
 mod menus;
 mod modal;
@@ -229,8 +231,10 @@ enum After {
     Refresh,
     /// Salt okunur arşiv açıldı: panelde göster.
     Enter { side: usize, archive: PathBuf, root: PathBuf },
-    /// Arşivden çıkarılan tek dosyayı aç.
-    Launch(PathBuf),
+    /// Zip'ten çıkarılan tek dosyayı aç ve değişirse arşive yaz.
+    Launch { zip: PathBuf, inner: String, temp: PathBuf, notepad: bool },
+    /// Değişen dosya arşive yazıldı (`stamp`: yazılan hâli).
+    Saved { temp: PathBuf, stamp: edits::Stamp },
     /// Zip'ten dışarı sürüklenenler geçici klasöre çıkarıldı.
     Staged(Staged),
 }
@@ -409,6 +413,8 @@ pub struct Ui {
     pub toast: Option<(Vec<String>, Instant, bool)>,
     drag: Option<Drag>,
     staged: Option<Staged>,
+    /// Zip içinden açılmış, izlenen dosyalar.
+    edits: Vec<edits::Edit>,
     /// Çıkarma bitmeden masaüstüne bırakıldı: bitince oraya taşınır.
     drop_desktop: bool,
     pub band: Option<Band>,
@@ -601,6 +607,7 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         toast: None,
         drag: None,
         staged: None,
+        edits: Vec::new(),
         drop_desktop: false,
         band: None,
         ext_hl: None,
@@ -642,5 +649,6 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
     for s in &ui.stops {
         s.store(true, Ordering::Relaxed);
     }
+    edits::linger(ui.edits);
     Ok(())
 }

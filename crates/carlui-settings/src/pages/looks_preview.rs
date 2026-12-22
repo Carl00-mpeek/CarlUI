@@ -69,18 +69,18 @@ fn island<A: Clone>(p: &P<A>, r: R, look: &Look, s: &Style) {
     let body = match look.island.style {
         IslandStyle::Pill => {
             let b = R::new(cx - 22.0, r.y + 6.0, 44.0, 10.0);
-            p.round(b, 5.0, 0x0B0C10, 0.92);
+            p.round_exact(b, 5.0, 0x0B0C10, 0.92);
             b
         }
         IslandStyle::Card => {
             let b = R::new(cx - 25.0, r.y + 6.0, 50.0, 13.0);
-            p.round(b, 2.5 * s.round, 0x0B0C10, 0.92);
+            p.round_exact(b, 2.5 * s.round, 0x0B0C10, 0.92);
             b
         }
         IslandStyle::Notch => {
             // Üst kenara yapışık: üst köşeler düz, alt köşeler yuvarlak.
             let b = R::new(cx - 24.0, r.y, 48.0, 11.0);
-            p.round(b, 4.0 * s.round, 0x0B0C10, 0.92);
+            p.round_exact(b, 4.0 * s.round, 0x0B0C10, 0.92);
             p.fill(R::new(b.x, b.y, b.w, b.h / 2.0), 0x0B0C10, 0.92);
             b
         }
@@ -118,14 +118,14 @@ fn dock<A: Clone>(p: &P<A>, r: R, look: &Look, s: &Style) {
 
     // Kenar boşluğu 0..60 → 2..10 px.
     let m = 2.0 + d.bottom_margin.clamp(0.0, 60.0) / 60.0 * 8.0;
-    let rad = (thick * 0.32 * s.round).min(thick / 2.0);
+    let rad = (thick * 0.12 * s.round).min(thick / 2.0);
     let body = match d.position {
         DockPosition::Bottom => R::new(r.x + (r.w - len) / 2.0, r.bottom() - m - thick, len, thick),
         DockPosition::Left => R::new(r.x + m, r.y + (r.h - len) / 2.0 + 4.0, thick, len),
         DockPosition::Right => R::new(r.right() - m - thick, r.y + (r.h - len) / 2.0 + 4.0, thick, len),
     };
-    p.round(body, rad, s.glass, s.glass_a);
-    p.outline(body, rad, s.ink, 0.10);
+    p.round_exact(body, rad, s.glass, s.glass_a);
+    p.outline_exact(body, rad, s.ink, 0.10);
     icons(p, body.x + pad, body.y + pad, icon, gap, sep, d.position.vertical(), d.line_indicator, label > 0.0, s);
 }
 
@@ -143,7 +143,7 @@ fn icons<A: Clone>(p: &P<A>, x: f32, y: f32, icon: f32, gap: f32, sep: f32, vert
             at += sep;
         }
         let ir = if vertical { R::new(x, y + at, icon, icon) } else { R::new(x + at, y, icon, icon) };
-        p.round(ir, icon * 0.28 * s.round.min(1.6), c, al);
+        p.round_exact(ir, icon * 0.28 * s.round.min(1.6), c, al);
         if labels {
             p.fill(R::new(ir.x + icon * 0.15, ir.bottom() + 1.8, icon * 0.7, 0.9), s.ink, 0.35);
         }

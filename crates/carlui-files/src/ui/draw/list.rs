@@ -22,7 +22,7 @@ pub(super) fn crumb_row(ui: &Ui, p: &mut P, side: usize, r: R) {
         let wd = wd.min(r.right() - cx).max(0.0);
         let cell = R::new(cx, r.y, wd, r.h);
         if p.hover(cell) {
-            p.round(cell, 5.0, 0xFFFFFF, 0.08);
+            p.row(cell, 1.0);
         }
         p.text(s, R::new(cx + 7.0, r.y, wd - 10.0, r.h), 13.0, i == last, TEXT, if i == last { 0.95 } else { 0.65 }, Align::Left);
         p.hit(cell, A::Go(side, loc.clone()));
@@ -190,7 +190,7 @@ pub(super) fn panel(ui: &mut Ui, p: &mut P, side: usize, r: R, target: Option<(u
         } else if selected {
             p.round(rr, 5.0, p.accent, if ui.side == side { 0.30 } else { 0.16 });
         } else if p.hover(rr) && ui.dragging().is_none() {
-            p.round(rr, 5.0, 0xFFFFFF, 0.06);
+            p.row(rr, 0.55);
         }
         if cursor && active {
             p.outline(rr, 5.0, 0xFFFFFF, 0.35);

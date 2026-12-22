@@ -144,6 +144,9 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   başka biçime çevirir; videodan GIF ya da ses çıkarır.
 - **Carl Dosyalar:** İki panelli dosya yöneticisi; zip, rar ve 7z açar, zip
   oluşturur (tüm çekirdeklerle; zaten sıkışık dosyaları boşuna sıkıştırmaz).
+  Zip'in içinden açılıp değiştirilen dosya zip'e geri kaydedilir. İstenirse
+  masaüstünün ve Gezgin'in sağ tık menüsünden ZIP, 7z ya da RAR yapılır (RAR
+  için WinRAR gerekir).
   Gezgin'den sürüklenen dosya, fare hangi klasörün ya da soldaki hızlı
   erişim öğesinin üstündeyse oraya gider; hedef vurgulanır (Ctrl kopyalar,
   Shift taşır). Adres çubuğuna tıklayınca yol yazılabilir (Tab tamamlar),

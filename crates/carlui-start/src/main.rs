@@ -95,6 +95,8 @@ pub enum Act {
 pub struct App {
     hwnd: HWND,
     rt: Option<ID2D1HwndRenderTarget>,
+    /// Windows 10: menülerle ortak gövde (köşe ve buzlu zemin).
+    shell: Option<carlui_ui::frost::Shell>,
     factory: ID2D1Factory,
     fonts: Fonts,
     pub icons: RefCell<icons::Icons>,
@@ -224,6 +226,13 @@ impl App {
             // Saydam başla, tam boyda yerleş, gizliyken ilk kareyi çiz: önceki
             // açılışın son karesi bir an görünmesin.
             self.set_alpha(from);
+            if let Some(b) = &mut self.shell {
+                b.rescale(s);
+                // Görünürken alınan görüntüde menünün kendisi de olurdu.
+                if !IsWindowVisible(self.hwnd).as_bool() {
+                    b.refresh((x, y), (w, h));
+                }
+            }
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, x, y + self.slide_px(from), w, h, SWP_NOACTIVATE);
             let painted = self.paint().is_ok() && self.rt.is_some();
             let _ = ShowWindow(self.hwnd, SW_SHOW);
@@ -572,6 +581,9 @@ impl App {
             let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: D2D_SIZE_U { width: pw, height: ph }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
             let rt = unsafe { self.factory.CreateHwndRenderTarget(&props, &hp)? };
             unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+            if let Some(b) = &mut self.shell {
+                b.lost();
+            }
             self.rt = Some(rt);
             self.icons.borrow_mut().clear();
         }
@@ -596,6 +608,9 @@ impl App {
         }
         let content = {
             let base: ID2D1RenderTarget = rt.cast()?;
+            if let Some(b) = &mut self.shell {
+                b.paint(&base, pw as f32 / s, ph as f32 / s, s)?;
+            }
             let mut p = view::P { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: carlui_ui::tone::accent(self.accent) };
             view::paint(self, &mut p)
         };
@@ -683,6 +698,7 @@ fn main() -> Result<()> {
         let app = App {
             hwnd,
             rt: None,
+            shell: (!carlui_core::os::is_win11()).then(|| carlui_ui::frost::Shell::solid(hwnd, GetDpiForWindow(hwnd).max(96) as f32 / 96.0)),
             factory: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
             fonts: Fonts::new()?,
             icons: RefCell::new(icons::Icons::new(hwnd)?),

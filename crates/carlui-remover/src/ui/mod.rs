@@ -466,7 +466,7 @@ pub fn run() -> Result<()> {
         target: 0,
         rt: 0,
     };
-    let ui = view::run(ui, Opts { title: t!("CarlUI Tam Kaldırıcı", "CarlUI Uninstaller").into(), w: 1060.0, h: 720.0, at: None, resizable: true, popup: false, ..Default::default() })?;
+    let ui = view::run(ui, Opts { title: t!("CarlUI Tam Kaldırıcı", "CarlUI Uninstaller").into(), w: 1060.0, h: 720.0, place: "remover", at: None, resizable: true, popup: false, ..Default::default() })?;
     ui.stop.store(true, Ordering::Relaxed);
     Ok(())
 }

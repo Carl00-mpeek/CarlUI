@@ -16,16 +16,17 @@ impl Island {
         let x = (right - w).round();
         let root = self.comp.CreateContainerVisual()?;
         root.SetSize(v2(w, bh))?;
+        let r = self.theme.corner(w, bh, s);
         // Sahte gölge + ince kenar: iki katman yuvarlak dikdörtgen.
         for (k, a) in [(6.0, 0x14u8), (3.0, 0x22)] {
             let k = k * s;
-            let (sh, _) = self.rrect(w + 2.0 * k, bh + 2.0 * k, 12.0 * s + k, &self.shade(a)?)?;
+            let (sh, _) = self.rrect_exact(w + 2.0 * k, bh + 2.0 * k, r + k, &self.shade(a)?)?;
             Self::place(&sh, -k, -k + 3.0 * s)?;
             root.Children()?.InsertAtTop(&sh)?;
         }
-        let (edge, _) = self.rrect(w, bh, 12.0 * s, &self.solid(Rgba(255, 255, 255, 0x30))?)?;
+        let (edge, _) = self.rrect_exact(w, bh, r, &self.solid(Rgba(255, 255, 255, 0x30))?)?;
         root.Children()?.InsertAtTop(&edge)?;
-        let (bg, _) = self.rrect(w - 2.0 * s, bh - 2.0 * s, 11.0 * s, &self.solid(Rgba(36, 36, 40, 0xF6))?)?;
+        let (bg, _) = self.rrect_exact(w - 2.0 * s, bh - 2.0 * s, (r - s).max(0.0), &self.solid(Rgba(36, 36, 40, 0xF6))?)?;
         Self::place(&bg, 1.0 * s, 1.0 * s)?;
         root.Children()?.InsertAtTop(&bg)?;
         Self::place(&l, padx, (bh - lh) / 2.0)?;
@@ -59,7 +60,7 @@ impl Island {
         let s = self.s;
         let layer = self.comp.CreateLayerVisual()?;
         layer.SetSize(v2(w, h))?;
-        let r = (18.0 * s).round();
+        let r = self.theme.corner(w, h, s).round();
         // Yumuşak gölge: kartın etrafında büyüyen, çok saydam halkalar.
         // (LayerVisual'ın DropShadow'u bu pencerede içeriği siyaha boyuyor.)
         for (k, a) in [(3.0, 0x22u8), (8.0, 0x18), (15.0, 0x10), (24.0, 0x09)] {

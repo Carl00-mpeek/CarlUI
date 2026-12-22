@@ -141,7 +141,9 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   files to other formats; turns video into GIF or extracts its audio.
 - **Carl Files:** A two-panel file manager; opens zip, rar and 7z and creates
   zip files (on all cores, without wasting time on files that are already
-  compressed). Files dragged in from Explorer go to the folder or quick-access
+  compressed). Files changed from inside a zip are saved back into it, and an
+  optional right-click menu on the desktop and in Explorer compresses to ZIP, 7z
+  or RAR (RAR needs WinRAR). Files dragged in from Explorer go to the folder or quick-access
   item under the mouse, which is highlighted (Ctrl copies, Shift moves). Click
   the address bar to type a path (Tab completes); right-click it to copy the
   location. In other apps' Open/Save dialogs, **Pick with Carl** lets you
