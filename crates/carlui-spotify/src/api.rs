@@ -63,8 +63,8 @@ fn api_error(status: u32, body: &[u8]) -> Error {
         // Eski bağlantı yeni izni (ör. kitaplık) içermiyor: yeniden bağlanmalı.
         (403, _) if msg.to_ascii_lowercase().contains("scope") => Error::Scope,
         (401, _) => Error::Auth(t!(
-            "Spotify bağlantısı reddedildi. Ayarlar → Arama'dan yeniden bağla.",
-            "Spotify rejected the connection. Reconnect it in Settings → Search."
+            "Spotify bağlantısı reddedildi. Ayarlar → Arama ve pano'dan yeniden bağla.",
+            "Spotify rejected the connection. Reconnect it in Settings → Search and clipboard."
         )
         .into()),
         (429, _) => Error::Api(429, t!("Çok fazla istek; biraz sonra dene.", "Too many requests; try again shortly.").into()),

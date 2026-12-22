@@ -1,38 +1,22 @@
-//! Bu modül "küçük araçları nereden açıp kapatırız?" sorununu çözüyor:
-//! Araçlar sayfası. Renk seçicinin biçimi, toplu yeniden adlandırma ve disk
-//! analizörü modülleri, metin genişletici ve kısaltma listesi burada. Araçların
-//! kısayolları Kısayollar sayfasında.
+//! Araçlar sayfası: Dosyalar, ekran görüntüsü, metin genişletici, Carl Vault,
+//! renk seçici ve görev yöneticisi. Araçların kısayolları Kısayollar sayfasında.
 
 use crate::{
     input::Form,
-    ui::{edit, Flow, LeadRow, P},
+    ui::{edit, Flow, P},
     Act, App,
 };
-use carlui_core::config::{ColorFormat, ExpandTrigger, ShotAction, ShotFormat, GAP_MAX};
-use carlui_core::{tools::ToolsConfig, zones::ZoneLayout};
+use carlui_core::config::{ColorFormat, ExpandTrigger, ShotAction, ShotFormat};
 use carlui_ui::paint::{Align, R, TEXT};
+
+/// Aracın kısayolu ya da nereden atanacağı.
+pub(super) fn key_hint(v: &str) -> String {
+    if v.trim().is_empty() { t!("Kısayolu Kısayollar sayfasından atayın.", "Assign a shortcut on the Shortcuts page.").to_string() } else { t!(format!("Kısayol: {v}"), format!("Shortcut: {v}")) }
+}
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let c = &app.cfg.tools;
     let sc = &app.cfg.shortcuts;
-    let key_hint = |v: &str| if v.trim().is_empty() { t!("Kısayolu Kısayollar sayfasından atayın.", "Assign a shortcut on the Shortcuts page.").to_string() } else { t!(format!("Kısayol: {v}"), format!("Shortcut: {v}")) };
-
-    f.section(p, t!("Renk seçici", "Color picker"));
-    let sel = match c.color_format {
-        ColorFormat::Hex => 0,
-        ColorFormat::Rgb => 1,
-        ColorFormat::Hsl => 2,
-    };
-    // Atanmış kısayol (ya da nereden atanacağı) kartta görünür kalır.
-    f.choice_sub(
-        p,
-        t!("Panoya kopyalanan biçim", "Format copied to the clipboard"),
-        "",
-        &key_hint(&sc.color_picker),
-        &[("HEX", edit(|c| c.tools.color_format = ColorFormat::Hex)), ("RGB", edit(|c| c.tools.color_format = ColorFormat::Rgb)), ("HSL", edit(|c| c.tools.color_format = ColorFormat::Hsl))],
-        sel,
-        72.0,
-    );
 
     f.section(p, t!("Dosyalar", "Files"));
     if carlui_core::paths::sibling_exe("carlui-files.exe").exists() {
@@ -131,45 +115,6 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         p.button(R::new(r.right() - 16.0 - 104.0, r.y + (r.h - 32.0) / 2.0, 104.0, 32.0), Some('\u{E785}'), t!("Aç", "Open"), Act::Tool("--unlock"), true, false);
     }
 
-    f.section(p, t!("Pencereler", "Windows"));
-    f.toggle(
-        p,
-        t!("Pencere yerlerini hatırla", "Remember window positions"),
-        t!("Ekran çıkarılıp takılınca ya da uykudan sonra pencereler eski yerlerine döner.", "When a screen comes back or the PC wakes, windows return to their places."),
-        c.window_memory,
-        |c| c.tools.window_memory ^= true,
-    );
-    f.toggle(
-        p,
-        t!("Pencere yakalama bölgeleri", "Window snap zones"),
-        t!(
-            "Pencereyi başlığından sürüklerken Shift'e basılı tutun: bölgeler belirir, bırakınca pencere imlecin altındaki bölgeye oturur. Ctrl+Shift ile Ctrl'e bastığınız bölgeden imlecin bölgesine kadar birleşir.",
-            "Hold Shift while dragging a window by its title bar: zones appear and the window fills the one under the cursor when you let go. With Ctrl+Shift, zones merge from where you pressed Ctrl to where the cursor is."
-        ),
-        c.snap_zones,
-        |c| c.tools.snap_zones ^= true,
-    );
-    if c.snap_zones {
-        zone_layouts(p, f, c);
-        let sel = match c.zone_gap {
-            0 => 0,
-            1..=11 => 1,
-            _ => 2,
-        };
-        f.choice(
-            p,
-            t!("Bölge boşluğu", "Zone spacing"),
-            t!("Pencereler arasında ve ekran kenarında bırakılan boşluk.", "Space left between windows and along the screen edge."),
-            &[(t!("Yok", "None"), edit(|c| c.tools.zone_gap = 0)), (t!("Dar", "Narrow"), edit(|c| c.tools.zone_gap = 8)), (t!("Geniş", "Wide"), edit(|c| c.tools.zone_gap = 16))],
-            sel,
-            84.0,
-        );
-    }
-    let r = f.row_sub(p, t!("Pencere düzenleri", "Window layouts"), "", &key_hint(&sc.layouts), None, 120.0);
-    p.button(R::new(r.right() - 16.0 - 104.0, r.y + (r.h - 32.0) / 2.0, 104.0, 32.0), Some('\u{E737}'), t!("Aç", "Open"), Act::Tool("--layouts"), true, false);
-
-    corners(app, p, f);
-
     f.section(p, t!("Ekran görüntüsü", "Screenshot"));
     let s = &app.cfg.shots;
     let sel = match s.action {
@@ -237,17 +182,38 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let r = f.row_sub(p, t!("Alan kaydı klasörü", "Area recording folder"), "", &app.cfg.record.folder().display().to_string(), None, 120.0);
     p.button(R::new(r.right() - 16.0 - 104.0, r.y + (r.h - 32.0) / 2.0, 104.0, 32.0), Some('\u{E838}'), t!("Aç", "Open"), Act::RecordFolder, true, false);
 
-    f.section(p, t!("Görev yöneticisi", "Task manager"));
+    expander(app, p, f);
+    super::vault::paint(app, p, f);
+
+    f.section(p, t!("Renk seçici ve görev yöneticisi", "Color picker and task manager"));
+    let sel = match c.color_format {
+        ColorFormat::Hex => 0,
+        ColorFormat::Rgb => 1,
+        ColorFormat::Hsl => 2,
+    };
+    // Atanmış kısayol (ya da nereden atanacağı) kartta görünür kalır.
+    f.choice_sub(
+        p,
+        t!("Renk seçicinin kopyaladığı biçim", "Format the color picker copies"),
+        "",
+        &key_hint(&sc.color_picker),
+        &[("HEX", edit(|c| c.tools.color_format = ColorFormat::Hex)), ("RGB", edit(|c| c.tools.color_format = ColorFormat::Rgb)), ("HSL", edit(|c| c.tools.color_format = ColorFormat::Hsl))],
+        sel,
+        72.0,
+    );
     let sel = if app.cfg.taskmgr.history_secs >= 120 { 1 } else { 0 };
     f.choice(
         p,
-        t!("Grafik geçmişi", "Graph history"),
+        t!("Görev yöneticisi grafik geçmişi", "Task manager graph history"),
         t!("CPU, bellek, disk ve GPU grafiklerinin gösterdiği süre.", "How far back the CPU, memory, disk and GPU graphs go."),
         &[(t!("60 sn", "60 s"), edit(|c| c.taskmgr.history_secs = 60)), (t!("5 dk", "5 min"), edit(|c| c.taskmgr.history_secs = 300))],
         sel,
         80.0,
     );
+}
 
+fn expander(app: &App, p: &mut P, f: &mut Flow) {
+    let c = &app.cfg.tools;
     f.section(p, t!("Metin genişletici", "Text expander"));
     f.toggle(
         p,
@@ -305,72 +271,4 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let r = f.row(p, t!("Kısaltma ekle", "Add abbreviation"), t!("Aynı kısaltma yeniden eklenirse metni güncellenir.", "Adding the same abbreviation again updates its text."), 120.0);
     p.button(R::new(r.right() - 16.0 - 104.0, r.y + (r.h - 32.0) / 2.0, 104.0, 32.0), Some('\u{E710}'), t!("Ekle", "Add"), Act::Input(5), app.input.is_none(), false);
     super::form::draw(app, p, f, Form::Snippet, &[(t!("Kısaltma", "Abbreviation"), t!("ör. ;adres", "e.g. ;addr")), (t!("Metin", "Text"), t!("ör. Atatürk Cad. No 1, İstanbul — Ctrl+V çok satırlı metni de yapıştırır", "e.g. 1 Main St, Springfield — Ctrl+V also pastes multi-line text"))]);
-}
-
-/// Bölge düzeni seçimi: her düğmede düzenin küçük bir önizlemesi, dörder dörder iki satır.
-fn zone_layouts(p: &mut P, f: &mut Flow, c: &ToolsConfig) {
-    const PER_ROW: usize = 4;
-    const LEAD: f32 = 22.0;
-    let name = |l: ZoneLayout| match l {
-        ZoneLayout::Auto => t!("Otomatik", "Auto"),
-        ZoneLayout::Halves => t!("Yarım", "Halves"),
-        ZoneLayout::Thirds => t!("Üçte bir", "Thirds"),
-        ZoneLayout::Focus => t!("Odak", "Focus"),
-        ZoneLayout::MainSide => t!("Ana + yan", "Main + side"),
-        ZoneLayout::Grid => t!("Izgara", "Grid"),
-        ZoneLayout::Grid6 => t!("Altılı", "Six"),
-        ZoneLayout::Custom => t!("Özel", "Custom"),
-    };
-    let items: Vec<(&str, Act)> = ZoneLayout::ALL
-        .iter()
-        .map(|l| {
-            let l = *l;
-            (name(l), edit(move |c| c.tools.zone_layout = l))
-        })
-        .collect();
-    let selected = ZoneLayout::ALL.iter().position(|l| *l == c.zone_layout).unwrap_or(0);
-    let leads = [LEAD; PER_ROW];
-    let each = items.iter().map(|(n, _)| p.fonts.width(n, 13.0, true) + LEAD + 6.0 + 20.0).fold(96.0_f32, f32::max).ceil();
-    let rows: Vec<LeadRow> = items
-        .chunks(PER_ROW)
-        .enumerate()
-        .map(|(i, it)| LeadRow { items: it, selected: selected.checked_sub(i * PER_ROW).filter(|s| *s < it.len()).unwrap_or(usize::MAX), each, lead_w: &leads[..it.len()] })
-        .collect();
-    let custom = c.zones_custom.clone();
-    f.choice_lead_rows(
-        p,
-        t!("Bölge düzeni", "Zone layout"),
-        t!(
-            "Otomatik: geniş ekranda odak, dikey ekranda iki satır, diğerlerinde 2×2 ızgara. Özel düzen config.toml'daki zones_custom listesinden gelir (yüzde olarak x, y, genişlik, yükseklik).",
-            "Auto: focus on ultrawide, two rows on portrait, a 2×2 grid otherwise. Custom comes from zones_custom in config.toml (percent x, y, width, height)."
-        ),
-        &rows,
-        &|p, row, i, r| {
-            let Some(l) = ZoneLayout::ALL.get(row * PER_ROW + i) else { return };
-            let (w, h) = (LEAD, 14.0);
-            let b = R::new(r.x, (r.y + (r.h - h) / 2.0).round(), w, h);
-            for z in carlui_core::zones::fractions(*l, &custom, 16.0 / 9.0) {
-                let zr = R::new(b.x + z[0] * w, b.y + z[1] * h, z[2] * w, z[3] * h).inset(0.75);
-                p.round(zr, 1.5, TEXT, 0.55);
-            }
-        },
-    );
-}
-
-/// Ekran kenarındaki boşluk. (Pencere köşesi yuvarlama kaldırıldı: Win10'da
-/// güvenilir çalışmıyordu.)
-fn corners(app: &App, p: &mut P, f: &mut Flow) {
-    let c = &app.cfg.corners;
-    f.section(p, t!("Kenar boşluğu", "Edge gap"));
-    f.slider(
-        p,
-        t!("Kenar boşluğu", "Edge gap"),
-        t!("Çalışma alanı her kenardan daraltılır; büyütülen pencereler de boşlukla oturur. Tam ekran uygulamalara dokunulmaz.", "The work area shrinks on every edge, so maximized windows keep the gap too. Fullscreen apps are left alone."),
-        c.gap_px() as f32,
-        0.0,
-        GAP_MAX as f32,
-        1.0,
-        |v| format!("{v:.0} px"),
-        |c, v| c.corners.gap = v as u32,
-    );
 }

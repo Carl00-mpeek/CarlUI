@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// WM_LBUTTONUP yakalamayı kendisi bırakıyor: bu, kayıp yakalama sayılmaz.
+static RELEASING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Dock penceresi: önce asıl işleyici, sonra canlı dock (yalnızca açıksa)
 /// aynı mesaja bakar. Kapalıyken maliyet tek bir `Option` kontrolüdür.
 pub(crate) extern "system" fn dock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -62,9 +65,11 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             // Basılıyken fare yakalaması elden gitti (başka pencere öne geldi,
             // Alt+Tab, UAC): bırakma mesajı gelmeyecek, basma/sürükleme iptal.
-            // Kendi ReleaseCapture'ımızda (WM_LBUTTONUP) düğme zaten bırakılmıştır.
+            // Kendi ReleaseCapture'ımız (WM_LBUTTONUP) sayılmaz: kullanıcı hemen yeniden
+            // bastıysa düğme basılı görünür, az önceki bırakma iptal olurdu.
             WM_CAPTURECHANGED => {
-                if HWND(lp.0 as _) != hwnd && GetAsyncKeyState(input::primary_button().0 as i32) < 0 {
+                let ours = RELEASING.load(std::sync::atomic::Ordering::Relaxed);
+                if !ours && HWND(lp.0 as _) != hwnd && GetAsyncKeyState(input::primary_button().0 as i32) < 0 {
                     with_app(|a| {
                         if a.dock.is_interacting() {
                             info!("dock: fare yakalaması kayboldu, basma iptal edildi");
@@ -76,7 +81,9 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
+                RELEASING.store(true, std::sync::atomic::Ordering::Relaxed);
                 let _ = ReleaseCapture();
+                RELEASING.store(false, std::sync::atomic::Ordering::Relaxed);
                 let (x, y) = xy(lp);
                 with_app(|a| {
                     let clicked = a.dock.mouse_up(&a.gfx, &a.tracker, x, y);

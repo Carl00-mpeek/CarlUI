@@ -304,8 +304,8 @@ pub fn run(sp: &Sp) -> Option<String> {
     if e == SpErr::NotConnected && (solo || matches!(sp, Sp::Volume(_) | Sp::Transport(_) | Sp::Skip(_))) {
         carlui_core::info!("Spotify: hesap bağlı değil");
         return Some(t!(
-            "Spotify hesabı bağlı değil. Ayarlar › Arama › Spotify › Hesap'tan bağla.",
-            "No Spotify account is connected. Connect it in Settings › Search › Spotify › Account."
+            "Spotify hesabı bağlı değil. Ayarlar › Arama ve pano › Spotify › Hesap'tan bağla.",
+            "No Spotify account is connected. Connect it in Settings › Search and clipboard › Spotify › Account."
         ).into());
     }
     if let Sp::Volume(_) | Sp::Transport(_) | Sp::Skip(_) = sp {
@@ -356,7 +356,7 @@ fn connect_item(prefix: &str, rest: &str) -> Item {
     let exe = carlui_core::paths::sibling_exe("carlui-settings.exe").to_string_lossy().into_owned();
     let mut it = Item::new(
         t!("Spotify hesabı bağlı değil", "No Spotify account connected"),
-        t!("Çalmak için önce bağla · Enter: Ayarlar › Arama › Spotify › Hesap", "Connect it to play · Enter: Settings › Search › Spotify › Account"),
+        t!("Çalmak için önce bağla · Enter: Ayarlar › Arama ve pano › Spotify › Hesap", "Connect it to play · Enter: Settings › Search and clipboard › Spotify › Account"),
         Icon::Glyph(GLYPH),
         Act::Run { exe, args: format!("--jump search \"{}\"", t!("Hesap", "Account")) },
         "Spotify",

@@ -539,7 +539,7 @@ fn main() -> Result<()> {
         let target = gfx.comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)?;
         let mut tracker = Tracker::new(hwnd);
         tracker.set_monitor(screens::filter(cfg.dock.other_screens));
-        let dock = Dock::new(&gfx, hwnd, &target, &cfg, &tracker, screens::rect())?;
+        let dock = Dock::new(&gfx, hwnd, &target, &cfg, &tracker, screens::rect(), Vec::new())?;
         let popup = Popup::new(&gfx, popup_hwnd, &dock.theme, dock.scale())?;
         // Yönetici penceresinin üstünde kancanın göremediği Win basışları için.
         if child.is_none() && !sandboxed {

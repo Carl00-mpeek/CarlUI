@@ -115,7 +115,7 @@ pub fn highlights(c: &Config) -> Vec<Highlight> {
         let keys = if search_key.is_empty() { vec![] } else { vec![(t!("Aç", "Open"), search_key.to_string())] };
         Highlight { glyph: '\u{E721}', title: t!("Arama", "Search"), desc: t!("Uygulama, dosya ve web'i tek kutudan bul.", "Find apps, files and the web from one box."), keys }
     } else {
-        Highlight { glyph: '\u{E721}', title: t!("Arama", "Search"), desc: t!("Kapalı; Ayarlar > Arama'dan açabilirsin.", "Off; turn it on in Settings > Search."), keys: vec![] }
+        Highlight { glyph: '\u{E721}', title: t!("Arama", "Search"), desc: t!("Kapalı; Ayarlar > Arama ve pano'dan açabilirsin.", "Off; turn it on in Settings > Search and clipboard."), keys: vec![] }
     };
     let keys: Vec<_> = model::shortcut_list(c, false).into_iter().take(2).collect();
     let shortcuts = Highlight { glyph: '\u{E765}', title: t!("Kısayollar", "Shortcuts"), desc: t!("Hepsi Ayarlar > Kısayollar'dan değişir.", "All of them change in Settings > Shortcuts."), keys };

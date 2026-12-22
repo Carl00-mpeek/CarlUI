@@ -24,6 +24,7 @@ pub use live_view::LiveView;
 mod mouse;
 mod places;
 pub mod quick;
+mod reorder;
 mod status;
 mod axis;
 pub use layout::cursor_in_window;
@@ -154,8 +155,10 @@ struct Drag {
     index: usize,
     /// İmlecin slot merkezine göre yatay farkı.
     grab: f32,
-    /// Bırakılırsa sabitlenmişler içindeki hedef sıra (None: sabitleme alanının dışı).
-    insert: Option<usize>,
+    /// Uygulamalar (sabitlenmişler ve açıklar) arasında tutulduğu sıra.
+    from: usize,
+    /// İmlecin altındaki sıra: bırakılınca burada kalır.
+    at: usize,
 }
 
 pub struct Dock {
@@ -195,6 +198,9 @@ pub struct Dock {
     hovered: Option<usize>,
     press: Option<(usize, i32, i32)>,
     drag: Option<Drag>,
+    /// Sürükleyerek kurulan uygulama sırası (anahtarlar); hiç sürüklenmediyse boş.
+    /// Sabitlenmişlerin sırası ayrıca ayara yazılır, açıklarınki oturum boyunca burada.
+    order: Vec<String>,
     suppressed: bool,
     /// Otomatik gizlemede aşağı kaymış durumda mı?
     pub slid_away: bool,
@@ -236,7 +242,8 @@ fn window_bounds(hwnd: HWND) -> Option<RECT> {
 
 impl Dock {
     /// `screen`: dock'un durduğu monitörün dikdörtgeni (ana dock'ta ana monitör).
-    pub fn new(gfx: &Gfx, hwnd: HWND, target: &DesktopWindowTarget, cfg: &Config, tracker: &Tracker, screen: RECT) -> Result<Self> {
+    /// `order`: yeniden kuruluşta eski dock'un uygulama sırası (`app_order`).
+    pub fn new(gfx: &Gfx, hwnd: HWND, target: &DesktopWindowTarget, cfg: &Config, tracker: &Tracker, screen: RECT, order: Vec<String>) -> Result<Self> {
         let theme = Theme::from_config(&cfg.theme);
         let s = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
         let icon = (cfg.dock.icon_size.clamp(20.0, 64.0) * s).round();
@@ -374,6 +381,7 @@ impl Dock {
             hovered: None,
             press: None,
             drag: None,
+            order,
             suppressed: false,
             slid_away: false,
             mouse_inside: false,
@@ -640,6 +648,15 @@ impl Dock {
                 // Açık uygulamalar sabitlenmişlerle aynı grupta: aralarında ayırıcı yok.
                 want.push(Want { key, kind: Kind::App, group: 1, name, pin: None, app: w.app.clone(), exe, windows: vec![w.hwnd], src });
             }
+        }
+        // Kullanıcının sürükleyerek kurduğu sıra (kapanan uygulamalar sıradan düşer).
+        if !self.order.is_empty() {
+            let apps = want.split_off(want.iter().position(|w| w.group == 1).unwrap_or(want.len()));
+            let at = reorder::arrange(&apps.iter().map(|w| (w.key.as_str(), w.pin.is_some())).collect::<Vec<_>>(), &self.order);
+            let mut apps: Vec<Option<Want>> = apps.into_iter().map(Some).collect();
+            let first = want.len();
+            want.extend(at.into_iter().filter_map(|i| apps[i].take()));
+            self.order = want[first..].iter().map(|w| w.key.clone()).collect();
         }
         // Sağ uç (macOS'taki gibi ayrı grup): İndirilenler yığını, Geri Dönüşüm Kutusu.
         let place = |key: &str, kind, name: &str, icon: String| Want {

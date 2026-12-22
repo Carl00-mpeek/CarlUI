@@ -6,7 +6,7 @@
 //! Buradaki ağ çağrıları beklemeli; pencere iş parçacığından çağrılmamalı.
 
 use std::path::PathBuf;
-use windows::{core::HSTRING, Foundation::Uri, Storage::Streams::DataReader, Web::Http::HttpClient};
+use windows::{core::HSTRING, Foundation::Uri, Storage::Streams::DataReader, Web::Http::{HttpClient, HttpStatusCode}};
 
 pub const API: &str = "https://api.github.com/repos/Carl00-mpeek/CarlUI/releases/latest";
 pub const ASSET: &str = "CarlUI-Setup.exe";
@@ -117,15 +117,31 @@ fn client() -> Option<HttpClient> {
     Some(client)
 }
 
+/// GitHub'a ulaşıldı ama yanıt hata: saatlik sorgu sınırı (403/429) ayrı söylenir.
+fn refused(code: HttpStatusCode) -> String {
+    if matches!(code, HttpStatusCode::Forbidden | HttpStatusCode::TooManyRequests) {
+        t!("GitHub bu bağlantıdan gelen sorguları kısa süreliğine sınırladı. En geç bir saat sonra yeniden dene.", "GitHub is limiting requests from this connection for now. Try again within an hour.").to_string()
+    } else {
+        t!(format!("GitHub hata döndürdü (HTTP {}). Biraz sonra yeniden dene.", code.0), format!("GitHub returned an error (HTTP {}). Try again in a bit.", code.0))
+    }
+}
+
 /// Son sürümü sorar (bekler). Hata metni kullanıcıya gösterilebilir.
 pub fn latest(api: &str) -> Result<Release, String> {
     let offline = || t!("GitHub'a bağlanılamadı. İnternet bağlantını denetleyip yeniden dene.", "Couldn't reach GitHub. Check your internet connection and try again.").to_string();
     let c = client().ok_or_else(offline)?;
     let uri = Uri::CreateUri(&HSTRING::from(api)).map_err(|e| e.to_string())?;
-    let text = c.GetStringAsync(&uri).and_then(|op| op.get()).map_err(|e| {
+    let failed = |e: windows::core::Error| {
         crate::warn!("güncelleme denetimi: {e}");
         offline()
-    })?;
+    };
+    let reply = c.GetAsync(&uri).and_then(|op| op.get()).map_err(failed)?;
+    if !reply.IsSuccessStatusCode().unwrap_or(false) {
+        let code = reply.StatusCode().unwrap_or_default();
+        crate::warn!("güncelleme denetimi: HTTP {}", code.0);
+        return Err(refused(code));
+    }
+    let text = reply.Content().and_then(|c| c.ReadAsStringAsync()).and_then(|op| op.get()).map_err(failed)?;
     let v: serde_json::Value = serde_json::from_str(&text.to_string()).map_err(|_| t!("GitHub'ın yanıtı okunamadı.", "GitHub's reply couldn't be read.").to_string())?;
     release_from(&v).ok_or_else(|| t!("Yayımlanmış bir sürüm bulunamadı.", "No published release was found.").to_string())
 }

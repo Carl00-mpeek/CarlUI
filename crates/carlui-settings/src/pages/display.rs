@@ -169,6 +169,12 @@ fn mode_name(v: u8) -> String {
 }
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
+    brightness(app, p, f);
+    super::windows::paint(app, p, f);
+}
+
+/// Ekranların parlaklığı ve monitörlerin ek ayarları.
+fn brightness(app: &App, p: &mut P, f: &mut Flow) {
     let (list, extras) = with(|s| (s.list.clone(), s.extras.clone()));
     if list.is_none() && app.page == super::Page::Display {
         load(app.hwnd, true);

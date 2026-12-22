@@ -37,6 +37,7 @@ mod tools;
 pub mod update;
 mod update_state;
 mod vault;
+mod windows;
 
 use crate::{ui::Flow, ui::P, App};
 
@@ -49,31 +50,25 @@ pub enum Page {
     Island,
     Downloads,
     Search,
-    Clipboard,
-    Game,
     Shortcuts,
-    Vault,
     Tools,
     Ai,
     Update,
 }
 
 impl Page {
-    pub const ALL: [Page; 14] = [Page::General, Page::Look, Page::Display, Page::Dock, Page::Island, Page::Downloads, Page::Search, Page::Clipboard, Page::Tools, Page::Ai, Page::Game, Page::Vault, Page::Shortcuts, Page::Update];
+    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Display, Page::Dock, Page::Island, Page::Search, Page::Downloads, Page::Tools, Page::Ai, Page::Shortcuts, Page::Update];
 
     pub fn title(self) -> &'static str {
         match self {
             Page::General => carlui_core::t!("Genel", "General"),
             Page::Look => carlui_core::t!("Görünüm", "Appearance"),
-            Page::Display => carlui_core::t!("Ekranlar", "Displays"),
+            Page::Display => carlui_core::t!("Ekranlar ve pencereler", "Displays and windows"),
             Page::Dock => "Dock",
             Page::Island => carlui_core::t!("Ada ve bildirimler", "Island and notifications"),
             Page::Downloads => carlui_core::t!("İndirmeler", "Downloads"),
-            Page::Search => carlui_core::t!("Arama", "Search"),
-            Page::Clipboard => carlui_core::t!("Pano", "Clipboard"),
-            Page::Game => carlui_core::t!("Oyun modu", "Game mode"),
+            Page::Search => carlui_core::t!("Arama ve pano", "Search and clipboard"),
             Page::Shortcuts => carlui_core::t!("Kısayollar", "Shortcuts"),
-            Page::Vault => "Carl Vault",
             Page::Tools => carlui_core::t!("Araçlar", "Tools"),
             Page::Ai => carlui_core::t!("Yapay zekâ", "AI"),
             Page::Update => carlui_core::t!("Güncelleme", "Update"),
@@ -89,10 +84,7 @@ impl Page {
             Page::Island => '\u{EA8F}',
             Page::Downloads => '\u{E896}',
             Page::Search => '\u{E721}',
-            Page::Clipboard => '\u{E77F}',
-            Page::Game => '\u{E7FC}',
             Page::Shortcuts => '\u{E765}',
-            Page::Vault => '\u{E72E}',
             Page::Tools => '\u{E90F}',
             Page::Ai => '\u{E945}',
             Page::Update => '\u{E895}',
@@ -109,31 +101,25 @@ impl Page {
             Page::Island => "island",
             Page::Downloads => "downloads",
             Page::Search => "search",
-            Page::Clipboard => "clipboard",
-            Page::Game => "game",
             Page::Shortcuts => "shortcuts",
-            Page::Vault => "vault",
             Page::Tools => "tools",
             Page::Ai => "ai",
             Page::Update => "update",
         }
     }
 
-    /// `--page` argümanındaki ad.
+    /// `--page` argümanındaki ad. Birleştirilen sayfaların eski adları da geçerlidir.
     pub fn from_arg(s: &str) -> Option<Page> {
         Some(match s.to_lowercase().as_str() {
-            "general" | "genel" => Page::General,
+            "general" | "genel" | "game" | "oyun" => Page::General,
             "look" | "theme" | "gorunum" | "görünüm" => Page::Look,
-            "display" | "displays" | "ekran" | "ekranlar" | "brightness" | "parlaklik" | "parlaklık" => Page::Display,
+            "display" | "displays" | "ekran" | "ekranlar" | "brightness" | "parlaklik" | "parlaklık" | "windows" | "pencereler" => Page::Display,
             "dock" => Page::Dock,
             "island" | "ada" | "sensors" | "sicaklik" | "sıcaklık" => Page::Island,
             "downloads" | "indirmeler" | "indirme" => Page::Downloads,
-            "search" | "arama" => Page::Search,
-            "clipboard" | "pano" => Page::Clipboard,
-            "game" | "oyun" => Page::Game,
+            "search" | "arama" | "clipboard" | "pano" => Page::Search,
             "shortcuts" | "kisayollar" | "kısayollar" => Page::Shortcuts,
-            "vault" | "kasa" => Page::Vault,
-            "tools" | "araclar" | "araçlar" => Page::Tools,
+            "tools" | "araclar" | "araçlar" | "vault" | "kasa" => Page::Tools,
             "replay" | "kayit" | "kayıt" | "tekrar" => Page::Tools,
             "ai" | "yapay-zeka" | "yz" => Page::Ai,
             "update" | "updates" | "guncelleme" | "güncelleme" => Page::Update,
@@ -158,10 +144,7 @@ pub fn paint_page(app: &App, page: Page, p: &mut P, f: &mut Flow) {
         Page::Island => island::paint(app, p, f),
         Page::Downloads => downloads::paint(app, p, f),
         Page::Search => search::paint(app, p, f),
-        Page::Clipboard => clipboard::paint(app, p, f),
-        Page::Game => game::paint(app, p, f),
         Page::Shortcuts => shortcuts::paint(app, p, f),
-        Page::Vault => vault::paint(app, p, f),
         Page::Tools => tools::paint(app, p, f),
         Page::Ai => ai::paint(app, p, f),
         Page::Update => update::paint(app, p, f),

@@ -263,8 +263,8 @@ pub fn start() -> Result<bool, Error> {
     if running() {
         return Ok(false);
     }
-    let key = store::soloist_key(&store::load()).ok_or_else(|| Error::Soloist(t!("Soloist anahtarı kayıtlı değil (Ayarlar → Arama).", "No Soloist key saved (Settings → Search).").into()))?;
-    let exe = exe().ok_or_else(|| Error::Soloist(t!("Soloist indirilmemiş (Ayarlar → Arama).", "Soloist isn't downloaded (Settings → Search).").into()))?;
+    let key = store::soloist_key(&store::load()).ok_or_else(|| Error::Soloist(t!("Soloist anahtarı kayıtlı değil (Ayarlar → Arama ve pano).", "No Soloist key saved (Settings → Search and clipboard).").into()))?;
+    let exe = exe().ok_or_else(|| Error::Soloist(t!("Soloist indirilmemiş (Ayarlar → Arama ve pano).", "Soloist isn't downloaded (Settings → Search and clipboard).").into()))?;
     let root = root();
     let (data, cache) = (root.join("data"), root.join("cache"));
     for d in [&data, &cache] {
@@ -305,8 +305,8 @@ pub fn start() -> Result<bool, Error> {
                     let c = c.unwrap_or(-1);
                     warn!("Soloist açılışta kapandı: {c}");
                     Error::Soloist(t!(
-                        format!("Soloist açılamadı (kod {c}). Anahtarı Ayarlar → Arama'dan denetle."),
-                        format!("Soloist didn't start (code {c}). Check the key in Settings → Search.")
+                        format!("Soloist açılamadı (kod {c}). Anahtarı Ayarlar → Arama ve pano'dan denetle."),
+                        format!("Soloist didn't start (code {c}). Check the key in Settings → Search and clipboard.")
                     ))
                 }
             });

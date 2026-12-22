@@ -33,12 +33,9 @@ pub fn cursor_in_window(hwnd: HWND) -> bool {
 
 impl Dock {
     /// Aktif (çıkmayan) öğelerin, verilen sırayla dizilmiş konumlarını hesaplar ve uygular.
+    /// Sürükleme sürüyorsa sürüklenen öğe imlecin altındaki sırada sayılır.
     pub(super) fn relayout(&mut self, animate: bool) -> Result<()> {
-        let order: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].leaving.is_none()).collect();
-        self.relayout_order(&order, animate)
-    }
-
-    pub(super) fn relayout_order(&mut self, order: &[usize], animate: bool) -> Result<()> {
+        let order = self.visual_order();
         let m = self.m;
         let mut x = m.pad;
         let mut last = None;
@@ -48,7 +45,7 @@ impl Dock {
         let taskbar = self.taskbar();
         // Görev çubuğunda tray düğmesi ortadaki dizilime girmez, sağ uçta durur.
         let mut tray = Vec::new();
-        for &i in order {
+        for &i in &order {
             let g = self.entries[i].group;
             if taskbar && g == 3 {
                 tray.push(i);
@@ -62,7 +59,7 @@ impl Dock {
             x += m.slot;
             last = Some(g);
         }
-        let mut order = order.to_vec();
+        let mut order = order;
         let mut status_x = None;
         if taskbar && !self.taskbar_full() {
             // Compact: tray düğmesi ve durum alanı dizilimin sonuna eklenir,

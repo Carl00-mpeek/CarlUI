@@ -55,15 +55,15 @@ impl Error {
             Error::NotFound => t!("Spotify'da bulunamadı.", "Not found on Spotify.").into(),
             Error::Premium => t!("Arka planda çalma Spotify Premium ister.", "Background playback needs Spotify Premium.").into(),
             Error::Auth(m) | Error::Net(m) | Error::Soloist(m) => m.clone(),
-            Error::SoloistExpired => t!("Soloist'in süresi doldu. Ayarlar → Arama'dan güncelle.", "Soloist has expired. Update it in Settings → Search.").into(),
+            Error::SoloistExpired => t!("Soloist'in süresi doldu. Ayarlar → Arama ve pano'dan güncelle.", "Soloist has expired. Update it in Settings → Search and clipboard.").into(),
             Error::NotPaired if !soloist::lan_allowed() => t!(
-                "Telefon \"CarlUI\"yi göremiyor: güvenlik duvarı engelliyor. Ayarlar › Arama › Spotify › Kurulum › Yerel ağ izni'nde \"İzin ver\"e bas.",
-                "Your phone can't see \"CarlUI\": the firewall blocks it. Press \"Allow\" under Settings › Search › Spotify › Setup › Network access."
+                "Telefon \"CarlUI\"yi göremiyor: güvenlik duvarı engelliyor. Ayarlar › Arama ve pano › Spotify › Kurulum › Yerel ağ izni'nde \"İzin ver\"e bas.",
+                "Your phone can't see \"CarlUI\": the firewall blocks it. Press \"Allow\" under Settings › Search and clipboard › Spotify › Setup › Network access."
             )
             .into(),
             Error::Scope => t!(
-                "Bu iş için Spotify izni yok. Ayarlar → Arama'dan Spotify'ı yeniden bağla.",
-                "Spotify hasn't granted permission for this. Reconnect Spotify in Settings → Search."
+                "Bu iş için Spotify izni yok. Ayarlar → Arama ve pano'dan Spotify'ı yeniden bağla.",
+                "Spotify hasn't granted permission for this. Reconnect Spotify in Settings → Search and clipboard."
             )
             .into(),
             Error::NothingPlaying => t!("Spotify'da çalan bir şey yok.", "Nothing is playing on Spotify.").into(),

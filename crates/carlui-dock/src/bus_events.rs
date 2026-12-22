@@ -56,8 +56,20 @@ impl App {
 
     /// Dosyada değişen ayar bekliyorsa uygular.
     pub(super) fn take_config(&mut self) {
+        // Sürükleme sürerken dock baştan kurulursa sürükleme yarıda kalır: bırakınca bak.
+        if self.dock.is_interacting() && !self.press_lost() {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_PENDING, PENDING_RETRY_MS, None);
+            }
+            return;
+        }
         let cfg = self.pending_cfg.lock().ok().and_then(|mut p| p.take());
-        if let Some(cfg) = cfg {
+        if let Some(mut cfg) = cfg {
+            // Bekleyen kopya, dock'un az önce yazdığı sıradan eski olabilir: dosyanın son hâli geçerli.
+            if let Some(mut now) = config::load_checked() {
+                sandbox::tweak(&mut now);
+                cfg = now;
+            }
             self.apply_config(cfg);
         }
     }
@@ -210,7 +222,7 @@ impl App {
         }
         // Canlı dock eski camın görsellerine bağlı: dock'tan önce bırakılır.
         self.live = None;
-        match Dock::new(&self.gfx, self.hwnd, &self.target, &cfg, &self.tracker, screens::rect()) {
+        match Dock::new(&self.gfx, self.hwnd, &self.target, &cfg, &self.tracker, screens::rect(), self.dock.app_order()) {
             Ok(mut d) => {
                 d.set_suppressed(self.fullscreen);
                 self.dock = d;

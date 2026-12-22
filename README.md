@@ -281,7 +281,7 @@ compare the SHA-256 of your download with the one on the Releases page.
   official installer (pinned version, SHA-256 checked) and finish it in its own
   window; on AMD the AMDFamily17 module is downloaded too. It asks for admin
   rights once. If you install PawnIO later, the island tells you and a click
-  opens **Settings → Island → CPU temperature reader → Set up**. Without
+  opens **Settings → Island and notifications → CPU temperature reader → Set up**. Without
   a driver, CarlUI reads the temperature from [HWiNFO](https://www.hwinfo.com)
   when it's running with "Shared Memory Support" on (Intel and AMD), or else
   from Windows' ACPI thermal zone (approximate, mostly useful on laptops;
@@ -305,7 +305,7 @@ a notification on the island. Nothing happens until you click it: then CarlUI
 downloads the new installer, checks its SHA-256 against the release, installs
 it silently and restarts. Your settings are kept. If something goes wrong, the
 notification links to the release page so you can update by hand. Turn the
-check off in **Settings → General → System**.
+check off in **Settings → Update**.
 
 ### Uninstall
 
@@ -371,8 +371,8 @@ CarlUI collects no data and has no telemetry. It only connects to other
 systems when you ask it to (currency rates, translation, web search, the
 vault breach check, codes from Gmail if you connected it, downloads, model
 downloads) and for the daily update
-check against the GitHub API, which can be turned off in **Settings → General
-→ System**. AI features
+check against the GitHub API, which can be turned off in **Settings →
+Update**. AI features
 run entirely on your PC; your voice, text and images are never sent anywhere.
 
 ## License

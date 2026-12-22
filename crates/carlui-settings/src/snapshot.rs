@@ -18,7 +18,10 @@ use windows::{
 };
 
 const W: u32 = 1040;
-const H: u32 = 900;
+/// Uzun sayfanın tamamını görmek için CARLUI_SNAPSHOT_HEIGHT ile büyütülür.
+fn height() -> u32 {
+    std::env::var("CARLUI_SNAPSHOT_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(900).clamp(600, 4000)
+}
 
 pub fn run(app: &mut App, dir: &Path) -> Result<()> {
     let _ = std::fs::create_dir_all(dir);
@@ -41,6 +44,8 @@ pub fn run(app: &mut App, dir: &Path) -> Result<()> {
 }
 
 fn shot(app: &mut App, path: &Path) -> Result<()> {
+    #[allow(non_snake_case)]
+    let H = height();
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let bmp = wic.CreateBitmap(W, H, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;

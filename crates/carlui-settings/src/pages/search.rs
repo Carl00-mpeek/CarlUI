@@ -1,4 +1,5 @@
-//! Arama: adadaki arama, dosya araması, döviz çevirisi, web arama motoru.
+//! Arama ve pano: adadaki arama, dosya araması, döviz çevirisi, web arama
+//! motoru, Spotify, kişiler ve pano geçmişi.
 
 use crate::{
     input::Form,
@@ -51,7 +52,6 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     f.toggle(p, t!("CarlUI araması", "CarlUI search"), t!("Kapalıysa Windows'un kendi araması açılır.", "When off, the Windows search opens instead."), c.enabled, |c| c.launcher.enabled ^= true);
     f.toggle(p, t!("Dosya adı araması", "File name search"), t!("Kullanıcı klasörlerinde dosya adlarına bakar.", "Looks at file names in your user folders."), c.file_search, |c| c.launcher.file_search ^= true);
     f.toggle(p, t!("Döviz çevirisi", "Currency conversion"), t!("\"100 usd\" gibi yazınca güncel kurla çevirir (internet gerekir).", "Type something like \"100 usd\" to convert at the current rate (needs internet)."), c.currency, |c| c.launcher.currency ^= true);
-    f.toggle(p, t!("İndirme yöneticisi", "Download manager"), t!("Dosya bağlantısı yapıştırınca ya da \"indir <adres>\" yazınca dosya iner; yüzde ve hız adada görünür. Tarayıcı indirmeleri için aşağıdaki eklentiye bakın.", "Paste a file link or type \"download <address>\" to download it; progress and speed show on the island. For browser downloads, see the extension below."), c.download_manager, |c| c.launcher.download_manager ^= true);
 
     // Hazır motorlar + "+" ile eklenenler; listede olmayan adres "Özel" görünür.
     let mut all: Vec<(String, String)> = ENGINES.iter().map(|(n, u)| (n.to_string(), u.to_string())).collect();
@@ -75,12 +75,13 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     // Arama kısaltmalarının listesi bölüm başlığının "i" düğmesinde (paragraf başına bir satır).
     f.section_info(
         p,
-        t!("Kısayollar", "Shortcuts"),
+        t!("Arama kısaltmaları", "Search shortcuts"),
         t!(
             "yt · chatgpt · claude · grok · gemini · wp — yalnız yazınca açar, ardından metin yazınca arar/sorar. @ hepsini listeler.\nwp WhatsApp uygulamasında (kurulu değilse Web'de), wwp her zaman WhatsApp Web'de açar.\n/lock · /restart · /shutdown — kilitle, yeniden başlat, kapat (son ikisi iki kez Enter ister).\n:gül · :kalp — emoji kopyalar. > — açık pencereleri listeler. son — son açılan dosyalar.\nwifi kapat · bluetooth aç · ses 30 · sessiz · parlaklık 70 · karanlık mod — hızlı ayarlar.\nsp <şarkı> — Spotify'da çalar; sp @<liste> — çalma listelerin (aşağıdaki Spotify bölümüne bakın).",
             "yt · chatgpt · claude · grok · gemini · wp — on their own they open the site; followed by text they search or ask. @ lists them all.\nwp opens in the WhatsApp app (or on the web if it's not installed); wwp always opens WhatsApp Web.\n/lock · /restart · /shutdown — lock, restart, shut down (the last two need Enter twice).\n:smile · :heart — copies an emoji. > — lists open windows. recent — recently opened files.\nwifi off · bluetooth on · volume 30 · mute · brightness 70 · dark mode — quick settings.\nsp <song> — plays on Spotify; sp @<playlist> — your playlists (see the Spotify section below)."
         ),
     );
-    super::spotify::paint(app, p, f);
     super::contacts::paint(&app.cfg, p, f);
+    super::spotify::paint(app, p, f);
+    super::clipboard::paint(app, p, f);
 }

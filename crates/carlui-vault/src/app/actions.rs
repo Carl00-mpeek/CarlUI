@@ -319,7 +319,7 @@ impl App {
             }
             Act::OpenSettings => {
                 let exe = carlui_core::paths::sibling_exe("carlui-settings.exe");
-                let _ = std::process::Command::new(exe).args(["--page", "vault"]).spawn();
+                let _ = std::process::Command::new(exe).args(["--jump", "tools", t!("Boşta kalınca kilitle", "Lock when idle")]).spawn();
             }
         }
     }

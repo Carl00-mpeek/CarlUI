@@ -284,7 +284,7 @@ SHA-256 değerini Releases sayfasındakiyle karşılaştırabilirsin.
   "CPU sıcaklığı (PawnIO)" işaretlenirse PawnIO'nun resmî kurucusu (sabit
   sürüm, SHA-256 denetimli) indirilir, kurulum onun penceresinden tamamlanır;
   AMD'de AMDFamily17 modülü de indirilir. Bir kez yönetici izni ister.
-  PawnIO'yu sonradan kurarsan ada haber verir, tıklayınca **Ayarlar → Ada →
+  PawnIO'yu sonradan kurarsan ada haber verir, tıklayınca **Ayarlar → Ada ve bildirimler →
   CPU sıcaklığı okuyucusu → Kur** açılır. Sürücü
   yoksa CarlUI sıcaklığı, "Shared Memory Support" açıkken çalışan
   [HWiNFO](https://www.hwinfo.com)'dan (Intel ve AMD), o da yoksa Windows'un
@@ -308,7 +308,7 @@ bildirim çıkar. Sen tıklamadıkça hiçbir şey olmaz. Tıklayınca CarlUI ye
 kurucuyu indirir, SHA-256 değerini sürümdekiyle karşılaştırır, sessizce kurar
 ve yeniden başlar. Ayarların korunur. Bir sorun çıkarsa bildirim sürüm
 sayfasına yönlendirir, oradan elle güncelleyebilirsin. Denetim **Ayarlar →
-Genel → Sistem** bölümünden kapatılabilir.
+Güncelleme** sayfasından kapatılabilir.
 
 ### Kaldırma
 
@@ -374,7 +374,7 @@ CarlUI veri toplamaz, telemetri içermez. Yalnızca senin istediğin işlerde
 (döviz kuru, çeviri, web araması, kasa sızıntı denetimi, bağladıysan Gmail'deki
 kodlar, indirmeler, model indirme) ve günlük
 güncelleme denetiminde (GitHub API) internete bağlanır; denetim **Ayarlar →
-Genel → Sistem** bölümünden kapatılabilir. Yapay zekâ özellikleri
+Güncelleme** sayfasından kapatılabilir. Yapay zekâ özellikleri
 tamamen bilgisayarında çalışır; ses, metin ve görüntülerin hiçbir yere
 gönderilmez.
 

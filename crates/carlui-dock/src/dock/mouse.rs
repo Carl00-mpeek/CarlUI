@@ -174,7 +174,10 @@ impl Dock {
             let (a, pa) = (self.along_of(x, y), self.along_of(px, py));
             if self.drag.is_none() && draggable && (a - pa).abs() as f32 > 6.0 * self.m.s {
                 let grab = self.local_a(pa) - self.entries[i].x;
-                self.drag = Some(Drag { index: i, grab, insert: None });
+                let from = self.visual_apps().iter().position(|&k| k == i).unwrap_or(0);
+                self.drag = Some(Drag { index: i, grab, from, at: from });
+                // Önceki bırakmanın yaylanması sürüyorsa ikonu imleçten geri çekmesin.
+                let _ = self.entries[i].slot.StopAnimation(&self.along_prop());
                 let _ = self.motion.scale(&self.entries[i].slot, 1.12, 0.7, 40, 0);
                 let _ = self.set_hover(None);
             }
@@ -204,9 +207,10 @@ impl Dock {
     /// Bırakınca tıklanan öğeyi döndürür (sürükleme değilse).
     pub fn mouse_up(&mut self, gfx: &Gfx, tracker: &Tracker, x: i32, y: i32) -> Option<usize> {
         let (p, _, _) = self.press.take()?;
+        let apps = self.visual_apps();
         if let Some(drag) = self.drag.take() {
             let _ = self.motion.scale(&self.entries[drag.index].slot, 1.0, 0.7, 40, 0);
-            self.finish_drag(gfx, tracker, drag);
+            self.finish_drag(gfx, tracker, drag, &apps);
             return None;
         }
         // Tıklamadan sonra vurgu söner (iz kalmasın); fare kımıldayınca hover yeniden başlar.
@@ -218,105 +222,80 @@ impl Dock {
 
     // ---- sürükle-bırak ------------------------------------------------------
 
-    /// Sabitlenmişler alanındaki öğe indeksleri, görsel sırayla.
-    pub(super) fn pinned_indices(&self) -> Vec<usize> {
-        (0..self.entries.len())
-            .filter(|&i| {
-                let e = &self.entries[i];
-                e.leaving.is_none() && e.pin.is_some()
-            })
-            .collect()
+    /// Görünen (çıkmayan) öğeler ekrandaki sırayla; sürüklenen öğe imlecin altındaki sırada.
+    pub(super) fn visual_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].leaving.is_none()).collect();
+        if let Some(d) = &self.drag {
+            let first = order.iter().position(|&i| self.entries[i].group == 1);
+            let from = order.iter().position(|&i| i == d.index);
+            if let (Some(first), Some(from)) = (first, from) {
+                reorder::shift(&mut order, from, first + d.at);
+            }
+        }
+        order
     }
 
-    /// Başlat/Ara düğmelerinden sonraki ilk konum (sabitleme alanının sol kenarı).
-    fn last_glyph(&self, order: &[usize]) -> Option<usize> {
-        order.iter().rposition(|&i| self.entries[i].group == 0)
+    /// Uygulamalar (sabitlenmişler ve açıklar) ekrandaki sırayla.
+    fn visual_apps(&self) -> Vec<usize> {
+        self.visual_order().into_iter().filter(|&i| self.entries[i].group == 1).collect()
+    }
+
+    /// Dock yeniden kurulurken yenisine verilecek uygulama sırası.
+    pub fn app_order(&self) -> Vec<String> {
+        self.order.clone()
     }
 
     /// `a`: imlecin boyuna istemci konumu.
     pub(super) fn drag_to(&mut self, a: i32) -> Result<()> {
-        let Some(drag) = self.drag.as_ref() else { return Ok(()) };
-        let di = drag.index;
-        let lx = self.local_a(a) - drag.grab;
+        let Some((di, grab, cur)) = self.drag.as_ref().map(|d| (d.index, d.grab, d.at)) else { return Ok(()) };
+        let lx = self.local_a(a) - grab;
         self.entries[di].slot.SetOffset(self.pv(lx - self.m.slot / 2.0, 0.0))?;
 
-        // Hedef sıra: imlecin geçtiği sabitlenmiş öğe merkezlerine göre.
-        let pinned: Vec<usize> = self.pinned_indices().into_iter().filter(|&i| i != di).collect();
-        let first_pinned_left = self
-            .entries
-            .iter()
-            .filter(|e| e.leaving.is_none() && e.group == 0)
-            .map(|e| e.x + self.m.slot / 2.0)
-            .reduce(f32::max)
-            .unwrap_or(f32::MIN);
-        let last_edge = pinned.last().map(|&i| self.entries[i].x).unwrap_or(first_pinned_left) + self.m.slot;
-        let insert = if lx < first_pinned_left || lx > last_edge {
-            None
-        } else {
-            Some(pinned.iter().filter(|&&i| self.entries[i].x < lx).count())
-        };
-        // Sabitlenmemiş bir öğe sabitleme alanına girmediyse kendi yerinde kalır.
-        let from_running = self.entries[di].pin.is_none();
-        if insert == self.drag.as_ref().and_then(|d| d.insert) && insert.is_some() {
+        let apps = self.visual_apps();
+        let Some(&first) = apps.first() else { return Ok(()) };
+        let at = reorder::target(lx, self.entries[first].x, self.m.slot, apps.len(), cur);
+        // Sıra değişmediyse dizilime dokunma: her fare hareketinde yaylar baştan
+        // başlarsa komşular yerinden kıpırdayamaz.
+        if at == cur {
             return Ok(());
         }
         if let Some(d) = self.drag.as_mut() {
-            d.insert = insert;
+            d.at = at;
         }
-
-        let mut order: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].leaving.is_none() && i != di).collect();
-        match insert {
-            Some(k) => {
-                let anchor = if k == 0 {
-                    Some(self.last_glyph(&order).map_or(0, |p| p + 1))
-                } else {
-                    order.iter().position(|&i| i == pinned[k - 1]).map(|p| p + 1)
-                };
-                order.insert(anchor.unwrap_or(order.len()), di);
-            }
-            None if from_running => {
-                let pos = (0..self.entries.len())
-                    .filter(|&i| self.entries[i].leaving.is_none())
-                    .position(|i| i == di)
-                    .unwrap_or(order.len());
-                order.insert(pos.min(order.len()), di);
-            }
-            None => {
-                // Sabitlenmiş öğe alan dışına çekildi: kendi eski yerinde göster.
-                let pos = (0..self.entries.len())
-                    .filter(|&i| self.entries[i].leaving.is_none())
-                    .position(|i| i == di)
-                    .unwrap_or(order.len());
-                order.insert(pos.min(order.len()), di);
-            }
-        }
-        // Sürüklenen sabitlenmemiş öğe geçici olarak sabitlenmiş grubunda sayılsın.
-        let saved_group = self.entries[di].group;
-        if insert.is_some() {
-            self.entries[di].group = 1;
-        }
-        let res = self.relayout_order(&order, true);
-        self.entries[di].group = saved_group;
-        res
+        self.relayout(true)
     }
 
-    pub(super) fn finish_drag(&mut self, gfx: &Gfx, tracker: &Tracker, drag: Drag) {
+    /// `apps`: bırakıldığı andaki uygulama sırası.
+    pub(super) fn finish_drag(&mut self, gfx: &Gfx, tracker: &Tracker, drag: Drag, apps: &[usize]) {
         let di = drag.index;
-        if let Some(k) = drag.insert {
-            let mut pins: Vec<Pinned> = self.cfg.dock.pinned.clone();
-            let pin = match &self.entries[di].pin {
-                Some(p) => {
-                    let key = pin_key(p);
-                    pins.retain(|q| pin_key(q) != key);
-                    p.clone()
+        if drag.at != drag.from {
+            let mut keys: Vec<String> = apps.iter().map(|&i| self.entries[i].key.clone()).collect();
+            let others: Vec<bool> = apps.iter().filter(|&&i| i != di).map(|&i| self.entries[i].pin.is_some()).collect();
+            let pin = match self.entries[di].pin.clone() {
+                Some(p) => Some(p),
+                // Açık uygulama sabitlenmişlerin yanına bırakıldı: sabitlenir.
+                None if reorder::pins_at(&others, drag.at) => {
+                    let p = self.pin_from_entry(di);
+                    self.add_to_active(&p);
+                    keys[drag.at] = pin_key(&p);
+                    Some(p)
                 }
-                None => self.pin_from_entry(di),
+                None => None,
             };
-            // Çalışma alanı etkinse sıra görünenler arasında: gerçek yere çevir.
-            let at = self.cfg.dock.abs_pin_index(&pins, k);
-            self.add_to_active(&pin);
-            pins.insert(at, pin);
-            self.save_pins(pins);
+            self.order = keys;
+            if let Some(pin) = pin {
+                let key = pin_key(&pin);
+                let mut pins: Vec<Pinned> = self.cfg.dock.pinned.clone();
+                pins.retain(|q| pin_key(q) != key);
+                // Çalışma alanı etkinse sıra görünenler arasında: gerçek yere çevir.
+                let k = others[..drag.at].iter().filter(|&&p| p).count();
+                let at = self.cfg.dock.abs_pin_index(&pins, k);
+                pins.insert(at, pin);
+                // Yalnızca açık uygulamaların arasında gezdiyse ayar aynı kalır.
+                if pins != self.cfg.dock.pinned {
+                    self.save_pins(pins);
+                }
+            }
             carlui_core::info!("dock sırası güncellendi");
         }
         let _ = self.sync(gfx, tracker, true);

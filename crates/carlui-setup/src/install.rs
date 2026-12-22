@@ -324,8 +324,8 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
         tick(rep, if shell::pawnio_installed() { t!("CPU sıcaklığı görevi kuruluyor (yönetici izni)", "Setting up the CPU temperature task (admin)") } else { t!("PawnIO indiriliyor · açılan pencereden kurulumu tamamlayın", "Downloading PawnIO · finish the setup in the window that opens") });
         match shell::run_elevated_wait(HWND(rep.hwnd as _), &o.dir.join("carlui-sensors.exe"), "--setup", 15 * 60_000) {
             shell::Elevated::Done(0) => {}
-            shell::Elevated::Done(259) => notes.push(t!("CPU sıcaklığı: PawnIO kurulumu hâlâ açık; bitince Ayarlar → Ada → CPU sıcaklığı → Kur", "CPU temperature: the PawnIO setup is still open; when done, Settings → Island → CPU temperature → Set up").into()),
-            shell::Elevated::Done(2) => notes.push(t!("CPU sıcaklığı: PawnIO kurulmadı; sonra Ayarlar → Ada → CPU sıcaklığı → Kur", "CPU temperature: PawnIO wasn't installed; later use Settings → Island → CPU temperature → Set up").into()),
+            shell::Elevated::Done(259) => notes.push(t!("CPU sıcaklığı: PawnIO kurulumu hâlâ açık; bitince Ayarlar → Ada ve bildirimler → CPU sıcaklığı → Kur", "CPU temperature: the PawnIO setup is still open; when done, Settings → Island and notifications → CPU temperature → Set up").into()),
+            shell::Elevated::Done(2) => notes.push(t!("CPU sıcaklığı: PawnIO kurulmadı; sonra Ayarlar → Ada ve bildirimler → CPU sıcaklığı → Kur", "CPU temperature: PawnIO wasn't installed; later use Settings → Island and notifications → CPU temperature → Set up").into()),
             shell::Elevated::Done(3) => notes.push(t!("CPU sıcaklığı: AMD modülü indirilemedi; sonra Ayarlar'dan tekrar deneyin", "CPU temperature: couldn't download the AMD module; retry later from Settings").into()),
             shell::Elevated::Done(_) => notes.push(t!("CPU sıcaklığı görevi kaydedilemedi", "Couldn't register the CPU temperature task").into()),
             shell::Elevated::Declined => notes.push(t!("CPU sıcaklığı: yönetici izni verilmedi, görev kurulmadı", "CPU temperature: admin rights declined, task not set up").into()),

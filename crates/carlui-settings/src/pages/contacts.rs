@@ -1,5 +1,5 @@
 //! Bu bölüm, `wp ad mesaj` için kişilerin ayar dosyasına elle yazılması
-//! sorununu şu yöntemle çözüyor: Arama sayfasında aç/kapa anahtarı ve
+//! sorununu şu yöntemle çözüyor: Arama ve pano sayfasında aç/kapa anahtarı ve
 //! "İçe aktar" düğmesi; seçilen rehber dosyası (.vcf) `carlui_core::vcard`
 //! ile okunup kişi listesine eklenir. Kapalıysa ya da kişi yoksa `wp`
 //! yalnızca WhatsApp'ı açar.

@@ -181,8 +181,8 @@ fn token_error(status: u32, v: &serde_json::Value) -> Error {
     let desc: String = v.get("error_description").and_then(|d| d.as_str()).unwrap_or("").chars().take(200).collect();
     if code == "invalid_grant" || code == "invalid_client" || status == 401 {
         return auth_err(t!(
-            "Spotify bağlantısının süresi doldu ya da geri alındı. Ayarlar → Arama'dan yeniden bağla.",
-            "The Spotify connection expired or was revoked. Reconnect it in Settings → Search."
+            "Spotify bağlantısının süresi doldu ya da geri alındı. Ayarlar → Arama ve pano'dan yeniden bağla.",
+            "The Spotify connection expired or was revoked. Reconnect it in Settings → Search and clipboard."
         ));
     }
     Error::Api(status, format!("{code} {desc}").trim().to_string())

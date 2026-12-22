@@ -1,6 +1,6 @@
 //! Güvenlik sayfası: ana parolayı değiştir, kurtarma anahtarı oluştur/kaldır,
 //! içe ve dışa aktarma (şifreli `.carlvault` yedeği ya da şifresiz CSV/JSON),
-//! otomatik kilit bilgisi (süre Ayarlar > Vault'tan değişir).
+//! otomatik kilit bilgisi (süre Ayarlar > Araçlar > Carl Vault'tan değişir).
 
 use super::{clipped, input, list::column, para, primary, P};
 use crate::app::{Act, App, Focus};

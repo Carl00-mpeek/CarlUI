@@ -134,12 +134,13 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
+| 1.8.0 (2026-12-22) | Ayarlar 14 sayfadan 11'e indi (`pages/windows.rs`; eski `--page` adları çalışır); dock'ta sıralama bütün uygulamalar arasında (`dock/reorder.rs`); GitHub sorgu sınırı ayrı ileti (`core/update.rs`) |
 | 1.7.9 (2026-12-22) | Ortak tasarım (`frost.rs`, `frame.rs`), köşe öğenin boyutundan seçiliyor (`carlui_core::corner`); Gezgin'de ZIP/7z/RAR sıkıştırma (`compress.rs`), zip içindeki değişiklik zip'e yazılıyor (`ui/edits.rs`), pencereler yerini hatırlıyor (`place.rs`); Win tuşu ve tepsi ikonu düzeltmeleri |
 | 1.7.8 (2026-12-22) | Pencere açma tek yerde (`carlui_core::raise`; dock, ada, arama), süre sınırı yerine bekleme; dock: menü açıkken kaçan olaylar, tam ekran videoda ve çok monitörde gizlenme, değiştirilmiş fare düğmeleri |
 | 1.7.7 (2026-12-20) | Dock küçültülmüş pencereyi önce geri yüklüyor, simgeden çıkınca öne alıyor (`tracker::activate`); Discord'daki uyarı sesi ve takılma giderildi |
 | 1.7.6 (2026-12-20) | Görev Yöneticisi'nde işlemci ve ekran kartının gördüğü en düşük ve en yüksek sıcaklık |
 | 1.7.5 (2026-12-19) | 2FA kodu siteye kendiliğinden yazılıyor (adressiz 2FA kaydı giriş kaydına bağlanır), Firefox'ta Mozilla 2FA sayfasına adanın kendi düğmesi (`pagecode`), Vault/Kod düğmesinin başlık kuralları sıkılaştı; eklenti 1.9.0 |
-| 1.7.4 (2026-12-18) | Her monitöre ayrı parlaklık kaydırıcısı, Ayarlar → Ekranlar (karşıtlık, keskinlik, ses, renk modu); hızlı kurulum için `fast` profili |
+| 1.7.4 (2026-12-18) | Her monitöre ayrı parlaklık kaydırıcısı, Ayarlar → Ekranlar ve pencereler (karşıtlık, keskinlik, ses, renk modu); hızlı kurulum için `fast` profili |
 | 1.7.3 (2026-12-18) | Oyundan çıkınca dock hemen dönüyor; Windows 10 Alt+Tab ekranı tam ekran sayılmıyor |
 | 1.7.2 (2026-12-18) | Kar küreme aracı yarıda kalmıyor, pencerelerin arkasından geçiyor, dock'taki karı döküyor |
 | 1.7.1 (2026-12-17) | Dar pencere kenarına dökülen kar dock'u çökertmiyor |
@@ -285,7 +286,7 @@ Notlar:
 | 6 | Panel açıkken boş bir yere tıkla | Panel kapanır |
 | 7 | Ses kaydırıcısını sürükle / ikonuna tıkla | Sistem sesi değişir / sessize alınır |
 | 8 | Wi-Fi / Bluetooth kutucuğu | Radyoyu açar/kapatır (cihazda yoksa kutucuk soluk görünür) |
-| 9 | Parlaklık kaydırıcısı | DDC/CI destekleyen her monitörün kendi kaydırıcısı var ve yalnızca onu değiştirir; desteklemeyen için kaydırıcı gizlenir. Ayarlar → Ekranlar: ek ayarlar (karşıtlık, keskinlik, ses, renk modu) yalnızca monitör destekliyorsa görünür |
+| 9 | Parlaklık kaydırıcısı | DDC/CI destekleyen her monitörün kendi kaydırıcısı var ve yalnızca onu değiştirir; desteklemeyen için kaydırıcı gizlenir. Ayarlar → Ekranlar ve pencereler: ek ayarlar (karşıtlık, keskinlik, ses, renk modu) yalnızca monitör destekliyorsa görünür |
 | 10 | Panel açıkken tam ekrana geç | Panel kendiliğinden kapanır |
 | 11 | Görev Yöneticisi → `carlui-tray.exe` → sonlandır | Bir saniye içinde geri gelir; uygulamalar ikonlarını birkaç saniye içinde (her biri kendi hızında) yeniden gönderir |
 
@@ -350,7 +351,7 @@ Notlar:
 - İlk açılışta Windows bildirimlere erişim izni isteyebilir: Ayarlar → Gizlilik ve
   güvenlik → Bildirimler.
 - Windows'un kendi bildirim balonu (sağ altta) ada çalışırken kapatılır
-  (`[notify] hide_windows_banners = true`, Ayarlar → Ada → "Windows bildirim
+  (`[notify] hide_windows_banners = true`, Ayarlar → Ada ve bildirimler → "Windows bildirim
   balonlarını gizle"): her uygulamanın `ShowBanner` değeri 0 yapılır, bildirimler
   Bildirim Merkezi'ne yine düşer. Ada kapanınca yalnızca CarlUI'nin kapattıkları
   geri açılır. Hiç bildirim göndermemiş bir uygulamanın ilk balonu görünebilir.

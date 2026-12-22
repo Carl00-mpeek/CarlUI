@@ -745,7 +745,7 @@ impl App {
         if p.hover(r) {
             p.row(r, 1.0);
         }
-        p.glyph('\u{E8A5}', R::new(r.x + 10.0, r.y, 24.0, r.h), 14.0, TEXT, 0.6);
+        p.glyph('\u{E8E5}', R::new(r.x + 10.0, r.y, 24.0, r.h), 14.0, TEXT, 0.6);
         p.text(carlui_core::t!("Ayar dosyasını aç", "Open settings file"), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 12.5, false, TEXT, 0.6, Align::Left);
         p.hit(r, Act::OpenFile);
     }

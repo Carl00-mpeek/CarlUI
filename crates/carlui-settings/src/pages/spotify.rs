@@ -1,4 +1,4 @@
-//! Arama sayfasındaki "Spotify" bölümü: hesabı bağlama rehberi (uygulama
+//! Arama ve pano sayfasındaki "Spotify" bölümü: hesabı bağlama rehberi (uygulama
 //! oluştur, dönüş adresini ekle, Client ID'yi yapıştır → Bağlan), bağlantı
 //! durumu ve "Bağlantıyı kes". Bağlanma (PKCE, tarayıcıda onay) arka plan iş
 //! parçacığında yürür; pencere donmaz. Anahtarlar `carlui_spotify` içinde

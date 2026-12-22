@@ -9,6 +9,13 @@ use crate::{
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let cfg = &app.cfg;
     f.section(p, t!("İndirme yöneticisi", "Download manager"));
+    f.toggle(
+        p,
+        t!("Bağlantıdan indir", "Download from a link"),
+        t!("Aramaya dosya bağlantısı yapıştırınca ya da \"indir <adres>\" yazınca dosya iner; yüzde ve hız adada görünür. Tarayıcı indirmeleri için aşağıdaki eklentiye bakın.", "Paste a file link into the search or type \"download <address>\" to download it; progress and speed show on the island. For browser downloads, see the extension below."),
+        cfg.launcher.download_manager,
+        |c| c.launcher.download_manager ^= true,
+    );
     let conns = [8, 16, 32, 64].iter().position(|&n| n == cfg.download.connections).unwrap_or(1);
     f.choice(
         p,

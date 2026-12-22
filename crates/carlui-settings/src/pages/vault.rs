@@ -46,7 +46,7 @@ fn hello_available(app: &App) -> bool {
 
 pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     let c = &app.cfg.vault;
-    f.section(p, t!("Otomatik kilit", "Auto-lock"));
+    f.section(p, "Carl Vault");
     f.slider(
         p,
         t!("Boşta kalınca kilitle", "Lock when idle"),
@@ -59,7 +59,6 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         |c, v| c.vault.auto_lock_minutes = v as u32,
     );
     f.toggle(p, t!("Uykuda ve oturum kilitlenince kilitle", "Lock on sleep and session lock"), t!("Bilgisayar uykuya geçerken ya da Win+L ile kilitlenirken.", "When the computer sleeps or is locked with Win+L."), c.lock_on_sleep, |c| c.vault.lock_on_sleep ^= true);
-    f.section(p, t!("Gizlilik", "Privacy"));
     f.toggle(
         p,
         t!("Panoya değer yerine belirteç koy", "Put a token on the clipboard, not the value"),
