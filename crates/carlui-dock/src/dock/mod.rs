@@ -244,6 +244,7 @@ impl Dock {
     /// `screen`: dock'un durduğu monitörün dikdörtgeni (ana dock'ta ana monitör).
     /// `order`: yeniden kuruluşta eski dock'un uygulama sırası (`app_order`).
     pub fn new(gfx: &Gfx, hwnd: HWND, target: &DesktopWindowTarget, cfg: &Config, tracker: &Tracker, screen: RECT, order: Vec<String>) -> Result<Self> {
+        carlui_core::corner::set_soft(!cfg.dock.taskbar);
         let theme = Theme::from_config(&cfg.theme);
         let s = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
         let icon = (cfg.dock.icon_size.clamp(20.0, 64.0) * s).round();

@@ -29,6 +29,7 @@ fn describe(pkg: &str) -> (&'static str, &'static str) {
         "carlui-taskmgr" => ("CarlUI Görev Yöneticisi", "CarlUI Task Manager"),
         "carlui-convert" => ("CarlUI Dönüştürücü", "CarlUI Converter"),
         "carlui-sensors" => ("CarlUI Sensörler", "CarlUI Sensors"),
+        "carlui-corners" => ("CarlUI Pencere Köşeleri", "CarlUI Window Corners"),
         "carlui-vault" => ("Carl Vault", "Carl Vault"),
         "carlui-remover" => ("CarlUI Tam Kaldırıcı", "CarlUI Uninstaller"),
         "carlui-tools" => ("CarlUI Araçlar", "CarlUI Tools"),

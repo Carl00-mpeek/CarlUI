@@ -193,6 +193,39 @@ impl Text {
         }
     }
 
+    /// Kelimeden satır kaydırılan etiket: sığmayan metin alt satıra geçer, kesilmez.
+    /// Yükseklik `max_h`'yi aşarsa sığan son satır "…" ile biter (en az bir satır çizilir).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_wrapped(&self, gfx: &Gfx, s: &str, size: f32, bold: bool, max_w: f32, max_h: f32, alpha: f32) -> Result<Rendered> {
+        let (layout, w, h) = self.wrapped(s, size, bold, max_w, max_h)?;
+        let surface = gfx.surface(w, h, |dc| unsafe {
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let (r, g, b) = crate::tone::unit(1.0, 1.0, 1.0);
+            let brush = dc.CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a: crate::tone::ink_alpha(alpha) }, None)?;
+            dc.DrawTextLayout(D2D_POINT_2F { x: 0.0, y: 0.0 }, &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+            Ok(())
+        })?;
+        Ok(Rendered { surface, width: w, height: h })
+    }
+
+    fn wrapped(&self, s: &str, size: f32, bold: bool, max_w: f32, max_h: f32) -> Result<(IDWriteTextLayout, f32, f32)> {
+        let max_w = max_w.max(1.0);
+        let (layout, _, _) = self.layout(s, carlui_core::os::ui_font(), size, bold, max_w)?;
+        unsafe {
+            layout.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK)?;
+            layout.SetMaxHeight(100_000.0)?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut m)?;
+            let w = m.widthIncludingTrailingWhitespace.min(max_w).ceil().max(1.0);
+            let line = m.height / m.lineCount.max(1) as f32;
+            let lines = whole_lines(m.lineCount, line, max_h);
+            if lines < m.lineCount {
+                layout.SetMaxHeight(lines as f32 * line + 0.5)?;
+            }
+            Ok((layout, w, (lines as f32 * line).ceil().max(1.0)))
+        }
+    }
+
     /// Yazı kutusu metni: `max_w` genişlikte kelimeden satır kaydırır, en fazla
     /// `max_lines` satır gösterir (fazlasında imlecin olduğu satırlar görünür).
     pub fn render_field(&self, gfx: &Gfx, s: &str, size: f32, max_w: f32, max_lines: u32, caret: usize, alpha: f32) -> Result<FieldText> {
@@ -249,9 +282,40 @@ impl Text {
     }
 }
 
+/// `max_h` yüksekliğe tam sığan satır sayısı; en az bir, en çok `lines`.
+fn whole_lines(lines: u32, line_h: f32, max_h: f32) -> u32 {
+    if line_h <= 0.0 {
+        return lines.max(1);
+    }
+    ((max_h / line_h + 0.01).floor() as u32).clamp(1, lines.max(1))
+}
+
 #[cfg(test)]
 mod ink_tests {
     use super::*;
+
+    #[test]
+    fn wrapped_text_grows_down_and_respects_the_limit() {
+        let t = Text::new().unwrap();
+        let s = "Sığmayan uzun bir çeviri sonucu birkaç satıra bölünür ve hepsi görünür, sonunda üç nokta olmaz.";
+        let (_, w1, one) = t.wrapped("Kısa", 14.0, true, 160.0, 1000.0).unwrap();
+        let (_, w, all) = t.wrapped(s, 14.0, true, 160.0, 1000.0).unwrap();
+        assert!(w1 < 160.0 && w <= 160.0);
+        assert!(all > one * 3.0, "{all} {one}");
+        let (_, _, cut) = t.wrapped(s, 14.0, true, 160.0, one * 2.5).unwrap();
+        assert!(cut <= one * 2.0 + 1.0, "{cut} {one}");
+        // Boşluksuz uzun ad da bölünür.
+        let (_, w, h) = t.wrapped(&"a".repeat(80), 14.0, false, 160.0, 1000.0).unwrap();
+        assert!(w <= 160.0 && h > one * 2.0);
+    }
+
+    #[test]
+    fn at_least_one_line_is_drawn() {
+        assert_eq!(whole_lines(5, 20.0, 3.0), 1);
+        assert_eq!(whole_lines(5, 20.0, 60.0), 3);
+        assert_eq!(whole_lines(2, 20.0, 600.0), 2);
+        assert_eq!(whole_lines(0, 0.0, 10.0), 1);
+    }
 
     #[test]
     fn digit_ink_sits_inside_the_box() {

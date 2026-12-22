@@ -2,6 +2,7 @@
 //! değişiklik `Act::Edit` kapanışıyla `Config`'e uygulanır ve hemen kaydedilir.
 
 pub mod admin_keys;
+pub mod dwm_corners;
 pub mod ai;
 pub mod backup;
 mod backup_set;

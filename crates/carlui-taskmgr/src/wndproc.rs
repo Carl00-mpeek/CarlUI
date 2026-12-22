@@ -94,6 +94,10 @@ pub(super) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             with_app(|a| {
                 let (x, y) = xy(hwnd, lp);
                 let pt = (x / a.scale, y / a.scale);
+                if a.filter_all.on() {
+                    a.filter_all.clear();
+                    a.invalidate();
+                }
                 if let Some(act) = a.hit_at(pt) {
                     a.act(act);
                 }
@@ -130,6 +134,13 @@ pub(super) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 if !matches!(a.tab, Tab::Processes | Tab::Startup) {
                     return;
                 }
+                if a.filter_all.apply(&mut a.filter, wp.0 as u32, false) {
+                    if a.filter.is_empty() {
+                        a.scroll.insert(a.tab, 0.0);
+                    }
+                    a.invalidate();
+                    return;
+                }
                 let c = char::from_u32(wp.0 as u32).unwrap_or('\0');
                 match c {
                     '\u{8}' => {
@@ -147,7 +158,13 @@ pub(super) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_KEYDOWN => {
             if VIRTUAL_KEY(wp.0 as u16) == VK_DELETE {
                 with_app(|a| {
-                    if a.tab == Tab::Processes {
+                    // Süzgeç seçiliyken Delete yazıyı siler, süreci sonlandırmaz.
+                    if a.filter_all.on() {
+                        a.filter_all.clear();
+                        a.filter.clear();
+                        a.scroll.insert(a.tab, 0.0);
+                        a.invalidate();
+                    } else if a.tab == Tab::Processes {
                         a.act(Act::Kill);
                     }
                 });

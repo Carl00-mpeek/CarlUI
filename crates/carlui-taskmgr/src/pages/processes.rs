@@ -70,7 +70,11 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     if app.filter.is_empty() {
         p.text(t!("Ara (yazmaya başla)", "Search (start typing)"), R::new(fr.x + 28.0, fr.y, fr.w - 34.0, fr.h), 12.5, false, TEXT, 0.4, Align::Left);
     } else {
-        p.text(&app.filter, R::new(fr.x + 28.0, fr.y, fr.w - 56.0, fr.h), 12.5, false, TEXT, 0.95, Align::Left);
+        let tr = R::new(fr.x + 28.0, fr.y, fr.w - 56.0, fr.h);
+        if app.filter_all.on() {
+            p.marked(tr, p.fonts.width(&app.filter, 12.5, false));
+        }
+        p.text(&app.filter, tr, 12.5, false, TEXT, 0.95, Align::Left);
         let xr = R::new(fr.right() - 26.0, fr.y, 26.0, fr.h);
         p.glyph('\u{E711}', xr, 10.0, TEXT, if p.hover(xr) { 0.9 } else { 0.5 });
         p.hit(xr, Act::ClearFilter);

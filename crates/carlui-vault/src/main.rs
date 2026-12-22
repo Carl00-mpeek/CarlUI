@@ -243,6 +243,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 let (x, y) = xy(hwnd, lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 a.app.caret_since = Instant::now();
+                a.app.drop_selection();
                 match a.hit_at(a.mouse) {
                     Some(act) => {
                         // Uzun süren işlemler (Argon2) sırasında bekleme imleci.
@@ -272,6 +273,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             });
             LRESULT(0)
         }
+        // Ctrl+A ile seçili yazıda Delete, Geri gibi hepsini siler.
+        WM_KEYDOWN if wp.0 == 0x2E && with(|a| a.app.text_selected()) == Some(true) => wnd_proc(hwnd, WM_CHAR, WPARAM(0x08), lp),
         WM_CHAR => {
             if with(|a| {
                 let r = a.app.char(wp.0 as u32);

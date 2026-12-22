@@ -149,7 +149,7 @@ impl Viewer {
         let layer = self.comp.CreateContainerVisual()?;
         layer.SetSize(v2(tw, th))?;
         let mut frame: Vec<Visual> = Vec::new();
-        let r = (carlui_core::corner::FLOAT * s).round();
+        let r = (carlui_core::corner::float() * s).round();
         for (k, a) in [(3.0, 0x26u8), (9.0, 0x1A), (17.0, 0x10), (27.0, 0x08)] {
             let k = k * s;
             let sh = carlui_ui::tone::literal(|| self.rrect(tw + 2.0 * k, th + 2.0 * k, r + k, Rgba(0, 0, 0, a)))?;

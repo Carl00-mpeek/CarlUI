@@ -202,9 +202,12 @@ fn name_row(app: &App, p: &mut P, f: &mut Flow, s: &State) {
     if val.is_empty() {
         p.text(t!("ör. Pamuk", "e.g. Biscuit"), tr, 13.0, false, TEXT, 0.3, Align::Left);
     } else {
+        if editing.is_some_and(|i| i.all.on()) {
+            p.marked(tr, p.fonts.width(val, 13.0, false));
+        }
         p.text(val, tr, 13.0, false, TEXT, 0.95, Align::Left);
     }
-    if let Some(i) = editing {
+    if let Some(i) = editing.filter(|i| !i.all.on()) {
         if (i.since.elapsed().as_millis() / 530) % 2 == 0 {
             let cx = (tr.x + p.fonts.width(val, 13.0, false) + 1.0).min(tr.right());
             p.fill(R::new(cx, field.y + 9.0, 1.5, field.h - 18.0), p.accent, 1.0);

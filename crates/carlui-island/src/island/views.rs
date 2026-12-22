@@ -205,6 +205,7 @@ impl Island {
         self.volume = None;
         self.elapsed = None;
         self.shift_want = 0.0;
+        self.wide = 0.0;
         let compact_h = (30.0 * s).round();
         let (_, _, time, date) = now_hm();
         let time = m.timer.clone().unwrap_or(time);
@@ -257,14 +258,18 @@ impl Island {
                 // Logolar çoğaldıkça hap biraz uzar.
                 let grow = badge.as_ref().map_or(0.0, |b| (b.1 - 18.0 * s).max(0.0) * 2.0);
                 // Sözler varsa saatin yerinde o anki satır akar; hap sabit genişlikte
-                // kalır ki her satırda boyu oynamasın.
+                // kalır ki her satırda boyu oynamasın. Yalnızca sığmayan satırda iki
+                // yana uzar, satır geçince geri döner (bkz. `lyricview`).
                 let lyr = m.lyrics.clone();
                 let w = if lyr.is_some() { (320.0 * s + grow).round() } else { ((tw + 130.0 * s).max(196.0 * s) + grow).round() };
+                let lyric_mode = lyr.is_some();
+                // Kapak sol, rozet/ekolayzır/indirme sağ kenarla birlikte gider.
+                let base = w + if m.dl.is_some() { (dlview::CHIP_EXTRA * s).round() } else { 0.0 };
+                let (left, right_side) = if lyric_mode { (self.edge_group(&kids, base, -1.0)?, self.edge_group(&kids, base, 1.0)?) } else { (kids.clone(), kids.clone()) };
                 let apx = (20.0 * s).round();
                 let a = self.art_or_glyph(gfx, snap, apx, 6.0 * s)?;
                 Self::place(&a, (6.0 * s).round(), ((compact_h - apx) / 2.0).round())?;
-                kids.InsertAtTop(&a)?;
-                let lyric_mode = lyr.is_some();
+                left.InsertAtTop(&a)?;
                 let eq_w = self.eq_width();
                 // Rozet: sözlerde ekolayzırın soluna, yoksa saatin sağına.
                 let badge_x = match &badge {
@@ -274,7 +279,7 @@ impl Island {
                 if let Some(l) = lyr {
                     let x = (6.0 * s + apx + 10.0 * s).round();
                     let right = if badge.is_some() { w - badge_x + 4.0 * s } else { 17.0 * s + eq_w };
-                    self.lyric_line(gfx, &kids, x, w - x - right, compact_h, l, snap.position())?;
+                    self.lyric_line(gfx, &kids, base, (x, w - x - right, compact_h), l, snap.position())?;
                 } else {
                     Self::place(&t, (w - tw) / 2.0, self.mid_top(&time, 13.5, true, 200.0 * s, th, compact_h))?;
                     kids.InsertAtTop(&t)?;
@@ -284,15 +289,15 @@ impl Island {
                 }
                 if let Some((b, _)) = badge {
                     Self::place(&b, badge_x, 0.0)?;
-                    kids.InsertAtTop(&b)?;
+                    right_side.InsertAtTop(&b)?;
                 }
-                self.equalizer(&kids, (w - 12.0 * s - eq_w).round(), ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
+                self.equalizer(&right_side, (w - 12.0 * s - eq_w).round(), ((compact_h - 13.0 * s) / 2.0).round(), snap.playing)?;
                 self.source_dots(&kids, w / 2.0, (compact_h - 4.0 * s).round(), 3.0)?;
                 // İndirme: ekolayzırın sağına simge; hap sağa doğru uzar.
                 match &m.dl {
                     Some(d) => {
                         let more = (dlview::CHIP_EXTRA * s).round();
-                        self.dl_chip(gfx, &kids, w - 4.0 * s, compact_h, d)?;
+                        self.dl_chip(gfx, &right_side, w - 4.0 * s, compact_h, d)?;
                         self.shift_want = more / 2.0;
                         (w + more, compact_h)
                     }
@@ -322,7 +327,8 @@ impl Island {
                     Self::place(&a, pad, pad)?;
                     kids.InsertAtTop(&a)?;
                     let tx = pad + apx + 12.0 * s;
-                    let tmax = 300.0 * s;
+                    // Kart yazıya göre genişler; ancak bundan uzunu kısaltılır.
+                    let tmax = 480.0 * s;
                     let (t, tw, th) = self.label(gfx, &snap.title, 13.5, true, tmax, 0.96)?;
                     let artist = if snap.artist.is_empty() { t!("Bilinmeyen sanatçı", "Unknown artist") } else { &snap.artist };
                     let (ar, aw, ah) = self.label(gfx, artist, 12.0, false, tmax, 0.62)?;
@@ -474,7 +480,18 @@ impl Island {
                 let pad = (14.0 * s).round();
                 let ipx = (40.0 * s).round();
                 let has_body = !n.body.is_empty();
-                let head = if has_body { (74.0 * s).round() } else { (62.0 * s).round() };
+                let base = if has_body { (74.0 * s).round() } else { (62.0 * s).round() };
+                let tx = pad + ipx + 12.0 * s;
+                let tmax = w - tx - pad;
+                // Sığmayan başlık ve içerik alt satırlara iner; kart da o kadar uzar.
+                let (an, _, ah) = self.label(gfx, &n.app, 11.0, false, tmax - 50.0 * s, 0.55)?;
+                let (nowl, nw, _) = self.label(gfx, t!("şimdi", "now"), 11.0, false, 60.0 * s, 0.45)?;
+                let (t, _, th) = self.label_wrap(gfx, &n.title, 13.5, true, tmax, 80.0 * s, 0.96)?;
+                let body = if has_body { Some(self.label_wrap(gfx, &n.body, 12.5, false, tmax, 260.0 * s, 0.7)?) } else { None };
+                let y0 = if has_body { 10.0 * s } else { 12.0 * s };
+                let ty = y0 + ah + 1.0 * s;
+                let end = ty + th + body.as_ref().map_or(0.0, |b| 1.0 * s + b.2);
+                let head = base.max((end + 8.0 * s).round());
                 // Güncelleme bildiriminin düğmeleri hep açık; ekran görüntüsününkiler tıklayınca.
                 let open = (m.note_open && n.shot.is_some()) || n.update.is_some();
                 let h = if open { head + (34.0 * s).round() } else { head };
@@ -489,24 +506,16 @@ impl Island {
                         c.cast()?
                     }
                 };
-                Self::place(&icon, pad, ((head - ipx) / 2.0).round())?;
+                Self::place(&icon, pad, ((base - ipx) / 2.0).round())?;
                 kids.InsertAtTop(&icon)?;
-                let tx = pad + ipx + 12.0 * s;
-                let tmax = w - tx - pad;
-                let (an, _, ah) = self.label(gfx, &n.app, 11.0, false, tmax - 50.0 * s, 0.55)?;
-                let (nowl, nw, _) = self.label(gfx, t!("şimdi", "now"), 11.0, false, 60.0 * s, 0.45)?;
-                let (t, _, th) = self.label(gfx, &n.title, 13.5, true, tmax, 0.96)?;
-                let mut y = if has_body { 10.0 * s } else { 12.0 * s };
-                Self::place(&an, tx, y)?;
-                Self::place(&nowl, w - pad - nw, y)?;
-                y += ah + 1.0 * s;
-                Self::place(&t, tx, y)?;
+                Self::place(&an, tx, y0)?;
+                Self::place(&nowl, w - pad - nw, y0)?;
+                Self::place(&t, tx, ty)?;
                 kids.InsertAtTop(&an)?;
                 kids.InsertAtTop(&nowl)?;
                 kids.InsertAtTop(&t)?;
-                if has_body {
-                    let (b, _, _) = self.label(gfx, &n.body, 12.5, false, tmax, 0.7)?;
-                    Self::place(&b, tx, y + th + 1.0 * s)?;
+                if let Some((b, _, _)) = body {
+                    Self::place(&b, tx, ty + th + 1.0 * s)?;
                     kids.InsertAtTop(&b)?;
                 }
                 if open {

@@ -650,6 +650,7 @@ fn main() -> Result<()> {
         let cfg = config::load();
         carlui_ui::tone::follow(&cfg.theme);
         island::set_date_format(&cfg.clock);
+        carlui_core::corner::set_soft(!cfg.dock.taskbar);
         let theme = Theme::from_config(&cfg.theme);
         carlui_ui::gfx::set_software(cfg.general.low_memory);
         let gfx = Gfx::new()?;

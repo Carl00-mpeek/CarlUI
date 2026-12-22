@@ -86,6 +86,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_LBUTTONDOWN => {
             with_app(|a| {
+                a.all.clear();
                 let (x, y) = xy(lp);
                 a.mouse = (x / a.scale, y / a.scale);
                 if !a.visible {
@@ -143,6 +144,8 @@ pub(crate) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             });
             LRESULT(0)
         }
+        // Ctrl+A ile seçili yazıda Delete, Geri gibi hepsini siler.
+        WM_KEYDOWN if wp.0 == VK_DELETE.0 as usize && with_app(|a| a.all.on()) == Some(true) => wnd_proc(hwnd, WM_CHAR, WPARAM(0x08), lp),
         WM_CHAR => {
             with_app(|a| a.char(wp.0 as u16));
             LRESULT(0)

@@ -253,7 +253,7 @@ impl App {
     /// doğrulanır, uygulamanın sitesinden gelen kod öne alınır.
     pub(super) fn app_mail_code(&mut self, hwnd: isize, since: i64, client_pid: u32) -> Reply {
         if !self.cfg.vault.app_fill {
-            return Reply::no(t!("Uygulamalarda doldurma Ayarlar'da kapalı.", "App filling is turned off in Settings."));
+            return Reply::no(t!("Uygulamalarda Vault düğmesi Ayarlar'da kapalı.", "The Vault button in apps is turned off in Settings."));
         }
         if !self.has_code_source() {
             return Reply::no(t!("Carl Vault'ta Gmail bağlı değil, 2FA anahtarlı kayıt da yok.", "Carl Vault has no Gmail connected and no item with a 2FA key."));

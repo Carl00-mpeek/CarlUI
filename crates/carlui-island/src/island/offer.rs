@@ -94,17 +94,17 @@ impl Island {
         // Ad, boyut · kaynak, klasör
         let tx = pad + ipx + 12.0 * s;
         let tmax = w - tx - pad;
-        let (nm, _, nh) = self.label(gfx, o.name, 14.0, true, tmax, 0.97)?;
+        let (nm, _, nh) = self.label_wrap(gfx, o.name, 14.0, true, tmax, 100.0 * s, 0.97)?;
         Self::place(&nm, tx, iy + 2.0 * s)?;
         kids.InsertAtTop(&nm)?;
         self.stagger(&nm, iy + 2.0 * s, 90, quiet)?;
         let size = if o.size > 0 { carlui_sys::bytes(o.size as f64) } else { t!("Boyut bilinmiyor", "Unknown size").into() };
-        let (meta, _, mh) = self.label(gfx, &format!("{size} · {}", o.host), 12.0, false, tmax, 0.66)?;
+        let (meta, _, mh) = self.label_wrap(gfx, &format!("{size} · {}", o.host), 12.0, false, tmax, 40.0 * s, 0.66)?;
         let my = iy + 2.0 * s + nh + 2.0 * s;
         Self::place(&meta, tx, my)?;
         kids.InsertAtTop(&meta)?;
         self.stagger(&meta, my, 130, quiet)?;
-        let (fd, _, fh) = self.label(gfx, &format!("\u{2192} {}", o.folder), 11.5, false, tmax, 0.48)?;
+        let (fd, _, fh) = self.label_wrap(gfx, &format!("\u{2192} {}", o.folder), 11.5, false, tmax, 64.0 * s, 0.48)?;
         let fy = my + mh + 2.0 * s;
         Self::place(&fd, tx, fy)?;
         kids.InsertAtTop(&fd)?;

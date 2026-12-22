@@ -287,12 +287,22 @@ impl Island {
             Self::place(&p, tx, fy + (fh - ph) / 2.0)?;
             kids.InsertAtTop(&p)?;
         } else {
+            if v.all {
+                let Rgba(r, g, b, _) = self.accent_colors().0;
+                let h = (22.0 * s).round();
+                let w = self.text.measure(v.filter, size * s, false).min(tmax).round();
+                let (mark, _) = self.rrect(w, h, 3.0 * s, &self.solid(Rgba(r, g, b, 115))?)?;
+                Self::place(&mark, tx, fy + (fh - h) / 2.0)?;
+                kids.InsertAtTop(&mark)?;
+            }
             let (q, _, qh) = self.label(gfx, v.filter, size, false, tmax, 0.96)?;
             Self::place(&q, tx, fy + (fh - qh) / 2.0)?;
             kids.InsertAtTop(&q)?;
         }
         let cx = tx + self.text.measure(v.filter, size * s, false).min(tmax);
-        self.caret(kids, cx.round(), fy + (fh - 20.0 * s) / 2.0, (20.0 * s).round())?;
+        if !v.all {
+            self.caret(kids, cx.round(), fy + (fh - 20.0 * s) / 2.0, (20.0 * s).round())?;
+        }
 
         // ---- Liste ----
         let by = fy + fh + (8.0 * s).round();

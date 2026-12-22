@@ -107,9 +107,12 @@ fn top_field(app: &App, p: &mut P) {
         if app.filter.is_empty() {
             p.text(t!("Uygulama ara…", "Search apps…"), t, 14.0, false, TEXT, 0.45, Align::Left);
         } else {
+            if app.rename.is_none() && app.all.on() {
+                p.marked(t, p.fonts.width(&app.filter, 14.0, false));
+            }
             p.text(&app.filter, t, 14.0, false, TEXT, 0.95, Align::Left);
         }
-        if app.rename.is_none() {
+        if app.rename.is_none() && !app.all.on() {
             let cx = t.x + p.fonts.width(&app.filter, 14.0, false) + 1.0;
             p.fill(R::new(cx, r.y + 11.0, 1.5, r.h - 22.0), TEXT, 0.85);
         }
@@ -146,9 +149,13 @@ fn header(app: &App, p: &mut P) {
                     p.round(nr, 6.0, 0xFFFFFF, 0.08);
                     p.outline(nr, 6.0, p.accent, 0.9);
                     let t = R::new(nr.x + 10.0, nr.y, nr.w - 16.0, nr.h);
+                    let w = p.fonts.width(s, 14.0, true);
+                    if app.all.on() {
+                        p.marked(t, w);
+                    } else {
+                        p.fill(R::new(t.x + w + 1.0, nr.y + 7.0, 1.5, nr.h - 14.0), TEXT, 0.85);
+                    }
                     p.text(s, t, 14.0, true, TEXT, 0.95, Align::Left);
-                    let cx = t.x + p.fonts.width(s, 14.0, true) + 1.0;
-                    p.fill(R::new(cx, nr.y + 7.0, 1.5, nr.h - 14.0), TEXT, 0.85);
                 }
                 None => {
                     if p.hover(nr) {

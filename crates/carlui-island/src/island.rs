@@ -266,6 +266,9 @@ pub struct Island {
     /// saat yerinde kalır. `build` istediğini `shift_want`e yazar.
     shift: f32,
     shift_want: f32,
+    /// Uzun söz satırı için hapa eklenen genişlik (bkz. `lyricview`); `size` bunu
+    /// içerir, içerik ise eksiz genişliğe göre kuruludur.
+    wide: f32,
     content: Option<ContainerVisual>,
     old: Vec<ContainerVisual>,
     pub win_w: f32,
@@ -351,7 +354,7 @@ impl Island {
         target.SetRoot(&root)?;
         // En büyük görünüm arama paneli; pencere onu kapsayacak kadar.
         let win_w = (680.0 * s).round();
-        let win_h = (top_margin * s + 600.0 * s).round();
+        let win_h = (top_margin * s + 720.0 * s).round();
         let glass = Glass::new(&comp, theme, 15.0 * s)?;
         glass.root.SetAnchorPoint(v2(0.5, 0.0))?;
         glass.root.SetOffset(v3(win_w / 2.0, (top_margin * s).round()))?;
@@ -382,6 +385,7 @@ impl Island {
             size: (80.0 * s, 30.0 * s),
             shift: 0.0,
             shift_want: 0.0,
+            wide: 0.0,
             content: None,
             old: Vec::new(),
             win_w,
@@ -457,7 +461,7 @@ impl Island {
             let _ = self.glass.root.SetSize(v2(w, h + self.lift));
             let _ = self.glass.set_radius(self.radius_for(h));
             if let Some(c) = &self.content {
-                let _ = self.follow_content(c, w);
+                let _ = self.follow_content(c, w - self.wide);
             }
             if !self.slid_up {
                 self.region_done();
@@ -494,6 +498,8 @@ impl Island {
         if lx < 0 || ly < 0 || lx >= self.size.0 as i32 || ly >= self.size.1 as i32 {
             return Hit::None;
         }
+        // Basma alanları eksiz genişliğe göre; hap uzunken sağdakiler kenarla birlikte kayar.
+        let lx = lx - self.wide as i32;
         self.hits
             .iter()
             .find(|(_, r)| lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom)
@@ -574,15 +580,16 @@ impl Island {
             return Ok(());
         }
 
-        let (c, w, h) = self.build(gfx, view, m)?;
+        let (c, base, h) = self.build(gfx, view, m)?;
+        let w = base + self.wide;
         if self.shift_want != self.shift {
             self.shift = self.shift_want;
             // Yukarı saklıyken de uygulanır: `slide` yalnızca Y'yi geri getirir,
             // X eski kaymada kalırsa kart kırpma bölgesinden taşıp sağdan kesilir.
             mo.animate(&self.glass.root, h!("Offset.X"), self.win_w / 2.0 + self.shift, 0.85, 50, 0)?;
         }
-        self.follow_content(&c, w)?;
-        c.SetSize(v2(w, h))?;
+        self.follow_content(&c, base)?;
+        c.SetSize(v2(base, h))?;
         self.glass.content.Children()?.InsertAtTop(&c)?;
         let radius = self.radius_for(h);
         // Camın yüksekliği: çentikte ekranın üstüne taşan kısım da dahil.
@@ -605,7 +612,7 @@ impl Island {
             }
             c.SetOpacity(0.0)?;
             c.SetScale(Vector3 { X: 0.94, Y: 0.94, Z: 1.0 })?;
-            c.SetCenterPoint(Vector3 { X: w / 2.0, Y: 0.0, Z: 0.0 })?;
+            c.SetCenterPoint(Vector3 { X: base / 2.0, Y: 0.0, Z: 0.0 })?;
             let pop = if was == View::Hidden { self.pop_from.take() } else { None };
             let delay = if pop.is_some() { 130 } else if was == View::Hidden { 60 } else { 110 };
             mo.fade(&c, h!("Opacity"), 1.0, if pop.is_some() { 110 } else { 170 }, delay)?;
@@ -662,7 +669,10 @@ impl Island {
         } else if self.swipe_in != (0.0, 0.0) {
             self.swipe_back();
         }
-        self.fx_sync(gfx, w, h);
+        // Söz satırında sahne en geniş hâle göre kurulur: hap uzayınca yanlar boş kalmaz,
+        // satır değiştikçe sahne baştan başlamaz.
+        let fx_w = if self.lyric_stretches() { base + self.wide_max(base) } else { w };
+        self.fx_sync(gfx, fx_w, h);
         self.fx_begin();
         if !self.slid_up {
             let new_rect = self.pill_rect();

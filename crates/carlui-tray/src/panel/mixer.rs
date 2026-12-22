@@ -34,7 +34,7 @@ impl Panel {
     fn label(&self, gfx: &Gfx, kids: &VisualCollection, text: &str, y: f32) -> Result<f32> {
         let s = self.s;
         let pad = (16.0 * s).round();
-        let t = self.text.render(gfx, text, 11.5 * s, true, self.width - pad * 2.0, 0.55)?;
+        let t = self.text.render_wrapped(gfx, text, 11.5 * s, true, self.width - pad * 2.0 - 4.0 * s, 80.0 * s, 0.55)?;
         kids.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, pad + 4.0 * s, y)?)?;
         Ok(t.height + (6.0 * s).round())
     }
@@ -51,10 +51,11 @@ impl Panel {
         y += self.label(gfx, &kids, t!("Çıkış aygıtı", "Output device"), y)?;
         self.devices = audio::devices();
         let row_w = w - pad * 2.0;
-        let row_h = (34.0 * s).round();
         let off: CompositionBrush = self.comp.CreateColorBrushWithColor(color(carlui_core::theme::Rgba(255, 255, 255, 0x10)))?.cast()?;
         for d in &self.devices {
-            let row = self.comp.CreateContainerVisual()?;
+            // Uzun aygıt adı alt satıra iner, satır da o kadar uzar.
+            let t = self.text.render_wrapped(gfx, &d.name, 12.5 * s, d.default, row_w - 72.0 * s, 90.0 * s, if d.default { 0.95 } else { 0.8 })?;
+            let row_h = (34.0 * s).max(t.height + 14.0 * s).round();            let row = self.comp.CreateContainerVisual()?;
             row.SetOffset(v3(pad, y))?;
             row.SetSize(v2(row_w, row_h))?;
             let rk = row.Children()?;
@@ -67,7 +68,6 @@ impl Panel {
             }
             let g = self.text.glyph(gfx, '\u{E7F5}', 14.0 * s, if d.default { 0.95 } else { 0.7 })?;
             rk.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, 12.0 * s, (row_h - g.height) / 2.0)?)?;
-            let t = self.text.render(gfx, &d.name, 12.5 * s, d.default, row_w - 72.0 * s, if d.default { 0.95 } else { 0.8 })?;
             rk.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, 38.0 * s, (row_h - t.height) / 2.0)?)?;
             if d.default {
                 let c = self.text.glyph(gfx, '\u{E73E}', 12.0 * s, 0.95)?;

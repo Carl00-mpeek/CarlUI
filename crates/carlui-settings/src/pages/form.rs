@@ -48,9 +48,12 @@ pub fn draw(app: &App, p: &mut P, f: &mut Flow, kind: Form, fields: &[(&str, &st
         if val.is_empty() {
             p.text(hint, tr, 13.0, false, TEXT, 0.3 * a, Align::Left);
         } else {
+            if focus && inp.all.on() {
+                p.marked(tr, p.fonts.width(&shown, 13.0, false));
+            }
             p.text(&shown, tr, 13.0, false, TEXT, 0.95 * a, Align::Left);
         }
-        if focus && blink {
+        if focus && blink && !inp.all.on() {
             let cx = (tr.x + p.fonts.width(&shown, 13.0, false) + 1.0).min(tr.right());
             p.fill(R::new(cx, field.y + 9.0, 1.5, field.h - 18.0), p.accent, a);
         }

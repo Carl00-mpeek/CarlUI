@@ -8,11 +8,13 @@
 //! aynen explorer'ın gerçek tepsisine iletiriz: explorer'ın durumu hep tam kalır,
 //! bu modül kapanır ya da çökerse hiçbir ikon kaybolmaz. Açılışta
 //! "TaskbarCreated" yayınıyla uygulamalardan ikonlarını yeniden istemeleri
-//! sağlanır.
+//! sağlanır; buna cevap vermeyenler explorer'ın listesinden tamamlanır (bkz.
+//! `shell_list`).
 //!
 //! Tıklamalar, uygulamanın istediği bildirim sürümüne göre (v4 ya da eski)
 //! uygulamanın kendi geri çağırma mesajıyla iletilir.
 
+use crate::shell_list::ShellIcon;
 use carlui_core::{info, win};
 use windows::{
     core::*,
@@ -156,7 +158,12 @@ pub struct Host {
     /// sil+ekle sonrası ikonu NIF_MESSAGE'sız MODIFY ile geri getirir; o zaman
     /// tıklama iletilemezdi.
     gone: Vec<(HWND, u32, u32, u32)>,
+    /// Yeni silinen ikonlar: explorer'ın listesi silmeden önce okunmuş olabilir.
+    deleted: Vec<(HWND, u32, std::time::Instant)>,
 }
+
+/// Silinen ikon bu süre boyunca explorer'ın listesinden geri eklenmez (okuma ve iletme bundan kısa sürer).
+const DELETED_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Üst düzey pencereler ve yalnızca-mesaj pencereleri (tepsi ikonu sahipleri çoğu zaman bunlardır).
 fn all_windows() -> Vec<HWND> {
@@ -241,7 +248,7 @@ fn short_name(desc: Option<String>, tip: &str) -> String {
 
 impl Host {
     pub fn new(hwnd: HWND) -> Self {
-        Self { hwnd, icons: Vec::new(), anchor: RECT::default(), gone: Vec::new() }
+        Self { hwnd, icons: Vec::new(), anchor: RECT::default(), gone: Vec::new(), deleted: Vec::new() }
     }
 
     /// Uygulamaların bulduğu ilk Shell_TrayWnd biz miyiz (tanı için).
@@ -306,6 +313,52 @@ impl Host {
             alive
         });
         before != self.icons.len()
+    }
+
+    /// Explorer'ın listesinde olup bizde olmayan ikonları ekler. Var olanın yalnızca
+    /// eksik kalmış tıklama bilgisi tamamlanır; gerisi uygulamanın mesajlarından gelir.
+    pub fn merge(&mut self, list: &[ShellIcon]) -> bool {
+        self.deleted.retain(|d| d.2.elapsed() < DELETED_FOR);
+        let mut added = false;
+        for s in list {
+            let hwnd = HWND(s.hwnd as _);
+            if let Some(i) = self.icons.iter_mut().find(|i| i.hwnd == hwnd && i.uid == s.uid) {
+                if i.callback == 0 {
+                    i.callback = s.callback;
+                }
+                if i.version == 0 {
+                    i.version = s.version;
+                }
+                continue;
+            }
+            if self.deleted.iter().any(|d| d.0 == hwnd && d.1 == s.uid) || !unsafe { IsWindow(hwnd).as_bool() } {
+                continue;
+            }
+            let mut pid = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            let theirs = HICON(s.hicon as _);
+            let own = OwnIcon::copy(theirs);
+            let name = short_name(exe_description(pid), "");
+            info!("explorer'ın listesinden eklendi: {name} (pid {pid}, uid {}, sürüm {}, gizli {})", s.uid, s.version, s.hidden);
+            self.icons.push(TrayIcon {
+                hwnd,
+                uid: s.uid,
+                guid: None,
+                callback: s.callback,
+                hicon: own.as_ref().map_or(theirs, |o| o.0),
+                own,
+                tip: String::new(),
+                version: s.version,
+                hidden: s.hidden,
+                pid,
+                name,
+                icon_dirty: true,
+            });
+            added = true;
+        }
+        added
     }
 
     /// WM_COPYDATA: ikon mesajını işler. Explorer'a iletmeyi çağıran yapar (bkz.
@@ -425,6 +478,10 @@ impl Host {
                     }
                 };
                 let icon = &mut self.icons[idx];
+                // Explorer'ın listesinden gelen ikonun GUID'i ilk mesajda öğrenilir.
+                if guid_ok && icon.guid.is_none() {
+                    icon.guid = Some(n.guid);
+                }
                 if n.flags & NIF_MESSAGE != 0 {
                     icon.callback = n.callback;
                 }
@@ -453,6 +510,8 @@ impl Host {
             NIM_DELETE => match self.find(n, guid_ok) {
                 Some(i) => {
                     let old = self.icons.remove(i);
+                    self.deleted.retain(|d| d.2.elapsed() < DELETED_FOR);
+                    self.deleted.push((old.hwnd, old.uid, std::time::Instant::now()));
                     info!("ikon silindi: {} (pid {})", old.name, old.pid);
                     if old.callback != 0 {
                         self.gone.retain(|g| !(g.0 == old.hwnd && g.1 == old.uid));
@@ -602,6 +661,34 @@ mod tests {
         h.handle(1, &msg(NIM_MODIFY, &nid(3, NIF_ICON), NID));
         assert_eq!(h.icons.len(), 1);
         assert_eq!(h.icons[0].callback, 0x6002);
+    }
+
+    /// Explorer'ın listesi: eksik ikon eklenir, var olan çoğalmaz, yeni silinen geri gelmez.
+    #[test]
+    fn merges_missing_shell_icons() {
+        let hwnd = unsafe { GetDesktopWindow() };
+        let s = |uid| ShellIcon { hwnd: hwnd.0 as isize, uid, callback: 0x8001, version: 3, hicon: 0, hidden: false };
+        let mut h = host();
+        assert!(h.merge(&[s(1), s(2)]));
+        assert!(!h.merge(&[s(1), s(2)]));
+        assert_eq!(h.icons.len(), 2);
+        assert_eq!((h.icons[0].callback, h.icons[0].version), (0x8001, 3));
+
+        // Uygulamanın kendi mesajı aynı ikonu günceller.
+        let mut n = nid(1, NIF_MESSAGE);
+        n.hwnd = hwnd.0 as usize as u32;
+        n.callback = 0x9000;
+        h.handle(1, &msg(NIM_ADD, &n, NID));
+        assert_eq!(h.icons.len(), 2);
+        h.merge(&[s(1)]);
+        assert_eq!(h.icons[0].callback, 0x9000);
+
+        h.handle(1, &msg(NIM_DELETE, &n, NID));
+        assert!(!h.merge(&[s(1)]));
+        assert_eq!(h.icons.len(), 1);
+
+        // Ölü pencere eklenmez.
+        assert!(!h.merge(&[ShellIcon { hwnd: 0x7FFF_FFF1, ..s(5) }]));
     }
 
     #[test]

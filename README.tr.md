@@ -146,7 +146,8 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   oluşturur (tüm çekirdeklerle; zaten sıkışık dosyaları boşuna sıkıştırmaz).
   Zip'in içinden açılıp değiştirilen dosya zip'e geri kaydedilir. İstenirse
   masaüstünün ve Gezgin'in sağ tık menüsünden ZIP, 7z ya da RAR yapılır (RAR
-  için WinRAR gerekir).
+  için WinRAR gerekir). Boş alana sağ tıklayınca yeni klasör, metin belgesi ya da
+  resim oluşturulur.
   Gezgin'den sürüklenen dosya, fare hangi klasörün ya da soldaki hızlı
   erişim öğesinin üstündeyse oraya gider; hedef vurgulanır (Ctrl kopyalar,
   Shift taşır). Adres çubuğuna tıklayınca yol yazılabilir (Tab tamamlar),
@@ -253,7 +254,9 @@ sorulur.
 
 **Gereksinim:** Windows 10 veya Windows 11, 64 bit. Windows
 10'da her şey çalışır; yalnızca görünüm biraz farklıdır: cam bulanıklığı yerine
-düz, hafif saydam bir katman kullanılır, pencere köşeleri yuvarlanmaz, Windows
+düz, hafif saydam bir katman kullanılır, diğer uygulamaların pencere köşeleri
+yuvarlanmaz (deneysel, varsayılan kapalı bir ayar bunları desteklenen tek Windows 10
+sürümünde yuvarlar; önce hile korumalarıyla ilgili uyarısını oku), Windows
 11 yazı tipleri yoksa simgeler Segoe MDL2 Assets, metinler Segoe UI ile
 gösterilir.
 
@@ -271,7 +274,7 @@ bu bilgisayarda olur. CarlUI veri toplamaz; yalnızca senin istediğin işlerde
 (döviz kuru, çeviri, web araması, indirmeler, günlük sürüm denetimi) internete
 bağlanır. Kaynak kodun tamamı bu depoda.
 
-Güncel kurucunun [VirusTotal taraması](https://www.virustotal.com/gui/file/3563d3310a40bc053c981eb4d83b9694dc96d62a26b3439e282ff4ace31e3597)
+Önceki bir kurucunun (Kasım 2026) [VirusTotal taraması](https://www.virustotal.com/gui/file/3563d3310a40bc053c981eb4d83b9694dc96d62a26b3439e282ff4ace31e3597)
 sonucunda 71 antivirüsten 68'i temiz buldu, Microsoft Defender da temiz
 buldu. Yalnızca ESET'in genel "Kryptik" tahmini, Bkav ve SecureAge
 işaretledi; üçü de imzasız kurucularda sık görülen yanlış alarm türleri. İndirdiğin dosyanın

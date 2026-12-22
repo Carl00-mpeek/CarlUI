@@ -59,7 +59,7 @@ use windows::{
     },
 };
 
-/// Ayarlardaki Carl Vault → "Uygulamalarda doldurma".
+/// Ayarlardaki Carl Vault → "Uygulamalarda "Vault" düğmesi".
 pub static ENABLED: AtomicBool = AtomicBool::new(true);
 
 const TIMER: usize = 1;

@@ -49,11 +49,13 @@ pub struct Search {
     pub since: Instant,
     pub scroll: f32,
     pub max_scroll: f32,
+    /// Ctrl+A ile sorgunun tamamı seçili.
+    pub all: carlui_ui::select::All,
 }
 
 impl Search {
     pub fn new() -> Self {
-        Self { query: String::new(), focus: false, index: None, since: Instant::now(), scroll: 0.0, max_scroll: 0.0 }
+        Self { query: String::new(), focus: false, index: None, since: Instant::now(), scroll: 0.0, max_scroll: 0.0, all: Default::default() }
     }
 
     pub fn active(&self) -> bool {
@@ -65,12 +67,20 @@ impl Search {
         self.focus = false;
         self.index = None;
         self.scroll = 0.0;
+        self.all.clear();
     }
 
     /// Bir karakteri işler; Enter ilk sonucu döndürür.
     pub fn char(&mut self, hwnd: windows::Win32::Foundation::HWND, c: u32) -> Option<Entry> {
         self.since = Instant::now();
         self.focus = true;
+        if self.all.apply(&mut self.query, c, false) {
+            if self.query.is_empty() {
+                self.index = None;
+                self.scroll = 0.0;
+            }
+            return None;
+        }
         match c {
             0x0D => return self.results().into_iter().next(),
             0x1B => self.clear(),
@@ -223,10 +233,15 @@ pub fn field(app: &App, p: &mut P, r: R) {
     p.glyph('\u{E721}', R::new(r.x + 8.0, r.y, 18.0, r.h), 12.0, TEXT, 0.55);
     let tr = R::new(r.x + 32.0, r.y, r.w - 32.0 - 28.0, r.h);
     p.hit(r, Act::SearchFocus);
+    let marked = s.focus && s.all.on();
     if s.query.is_empty() {
         p.text(t!("Ayarlarda ara", "Search settings"), tr, 12.5, false, TEXT, 0.4, Align::Left);
     } else {
-        p.text(tail(p, &s.query, tr.w - 4.0), tr, 12.5, false, TEXT, 0.95, Align::Left);
+        let shown = tail(p, &s.query, tr.w - 4.0);
+        if marked {
+            p.marked(tr, p.fonts.width(shown, 12.5, false));
+        }
+        p.text(shown, tr, 12.5, false, TEXT, 0.95, Align::Left);
         let c = R::new(r.right() - 26.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0);
         if p.hover(c) {
             p.row(c, 1.0);
@@ -234,7 +249,7 @@ pub fn field(app: &App, p: &mut P, r: R) {
         p.glyph('\u{E711}', c, 9.0, TEXT, 0.6);
         p.hit(c, Act::SearchClear);
     }
-    if s.focus && (s.since.elapsed().as_millis() / 530).is_multiple_of(2) {
+    if s.focus && !marked && (s.since.elapsed().as_millis() / 530).is_multiple_of(2) {
         let shown_w = p.fonts.width(tail(p, &s.query, tr.w - 4.0), 12.5, false);
         p.fill(R::new(tr.x + shown_w + 1.0, r.y + 8.0, 1.5, r.h - 16.0), p.accent, 1.0);
     }

@@ -62,6 +62,8 @@ pub enum ClipKey {
     Pin,
     Wrap,
     Undo,
+    /// Ctrl+A: süzgecin tamamını seç.
+    SelectAll,
 }
 
 pub enum ClipOut {
@@ -82,6 +84,8 @@ pub struct ClipView<'a> {
     pub store: &'a Store,
     pub items: Vec<&'a Clip>,
     pub filter: &'a str,
+    /// Süzgecin tamamı seçili.
+    pub all: bool,
     pub sel: usize,
     pub scroll: usize,
     pub mode: ClipMode,
@@ -100,6 +104,8 @@ pub struct Clipper {
     pub store: Arc<Mutex<Store>>,
     pub open: bool,
     pub filter: String,
+    /// Ctrl+A ile süzgecin tamamı seçili; sonraki tuşla kalkar.
+    all: bool,
     /// Süzgece uyan kayıtların kimlikleri (görünen sıra).
     shown: Vec<String>,
     pub sel: usize,
@@ -152,6 +158,7 @@ impl Clipper {
             store,
             open: false,
             filter: String::new(),
+            all: false,
             shown: Vec::new(),
             sel: 0,
             scroll: 0,
@@ -173,6 +180,7 @@ impl Clipper {
         self.open = true;
         self.prev_fg = prev;
         self.filter.clear();
+        self.all = false;
         self.mode = ClipMode::List;
         self.sel = 0;
         self.scroll = 0;
@@ -266,6 +274,7 @@ impl Clipper {
             store: st,
             items,
             filter: &self.filter,
+            all: self.all,
             sel: self.sel,
             scroll: self.scroll,
             mode: self.mode,
@@ -487,6 +496,7 @@ impl Clipper {
     }
 
     pub fn key(&mut self, k: ClipKey) -> ClipOut {
+        let all = std::mem::take(&mut self.all);
         // Silme sorusu açıkken: Enter/Delete onaylar, Esc vazgeçer, başka tuş soruyu kapatıp işini yapar.
         if self.confirm_delete.is_some() {
             match k {
@@ -536,7 +546,7 @@ impl Clipper {
                 if self.filter.is_empty() {
                     return ClipOut::Nothing;
                 }
-                if ctrl {
+                if ctrl || all {
                     self.filter.clear();
                 } else {
                     self.filter.pop();
@@ -545,6 +555,12 @@ impl Clipper {
                 self.rebuild();
                 ClipOut::Redraw
             }
+            ClipKey::SelectAll if self.mode == ClipMode::List => {
+                self.all = !self.filter.is_empty();
+                ClipOut::Redraw
+            }
+            // Süzgeç seçiliyken Delete yazıyı siler, kaydı değil.
+            ClipKey::Delete if all => self.key(ClipKey::Back { ctrl: true }),
             ClipKey::Delete if self.mode == ClipMode::List => self.run(Act::Delete),
             ClipKey::Edit => self.run(Act::Edit),
             ClipKey::Pin => self.run(Act::Pin),
@@ -572,6 +588,9 @@ impl Clipper {
             self.back_to_list();
         }
         self.confirm_delete = None;
+        if std::mem::take(&mut self.all) {
+            self.filter.clear();
+        }
         self.filter.push_str(&s);
         self.sel = 0;
         self.rebuild();

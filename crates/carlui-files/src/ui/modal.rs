@@ -21,6 +21,29 @@ impl Ui {
         self.focus = Focus::Modal;
     }
 
+    /// Klasörde boş bir belge oluşturur ve adını sorar (Gezgin'in "Yeni"
+    /// menüsü gibi: vazgeçilirse dosya bu adla kalır).
+    pub(super) fn new_file(&mut self, side: usize, name: &str, body: &[u8]) {
+        use std::io::Write;
+        let Some(d) = self.panels[side].writable_dir() else { return };
+        let path = fsx::unique(&d.join(name));
+        // `create_new`: araya giren aynı adlı dosyanın üstüne yazılmaz.
+        let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| f.write_all(body));
+        if let Err(e) = made {
+            return self.say(vec![t!("Dosya oluşturulamadı.", "The file could not be created.").to_string(), e.to_string()], true);
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for s in 0..2 {
+            if self.panels[s].loc.dir() == path.parent() {
+                self.panels[s].keep = vec![name.clone()];
+                self.load(s);
+            }
+        }
+        self.side = side;
+        self.modal = Some(Modal { kind: ModalKind::Rename, side, field: Field::rename(&name, false), old: Some(path), error: None });
+        self.focus = Focus::Modal;
+    }
+
     pub(super) fn modal_ok(&mut self) {
         let Some(m) = self.modal.as_ref() else { return };
         let (kind, side, old) = (m.kind, m.side, m.old.clone());

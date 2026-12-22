@@ -16,6 +16,7 @@ pub mod swap;
 use crate::config::{CursorConfig, CursorStyle};
 use shapes::Role;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -161,23 +162,59 @@ pub fn restore() {
 /// sık (32 piksellik imleçte 2 piksel): canlandırma ekranın yenileme hızında
 /// akarken her karede yeni bir boyut olsun, küçülme kademe kademe atlamasın.
 /// 3'ün üstü yalnızca sallama sürdükçe kat kat büyürken gerekir, o yüzden
-/// seyrek. Üst sınır kat değil `GROW_MAX_PX`: imleç 256 piksele kadar büyür.
+/// seyrek. Bu kareler `FINE_MAX_PX`'e kadar önceden üretilir; daha büyüğü
+/// `Grower` o an, `BIG_STEP` adımlarla hazırlar.
 pub const GROW: [f32; 44] = [
     1.0625, 1.125, 1.1875, 1.25, 1.3125, 1.375, 1.4375, 1.5, 1.5625, 1.625, 1.6875, 1.75, 1.8125, 1.875, 1.9375, 2.0, //
     2.0625, 2.125, 2.1875, 2.25, 2.3125, 2.375, 2.4375, 2.5, 2.5625, 2.625, 2.6875, 2.75, 2.8125, 2.875, 2.9375, 3.0, //
     3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 16.0,
 ];
 
-/// Windows'un imleç için kabul ettiği en büyük boyut.
-const GROW_MAX_PX: u32 = 256;
+/// Önceden üretilen en büyük kare (.cur dosyasındaki görüntünün üst sınırı).
+const FINE_MAX_PX: u32 = 256;
 
-/// `base` boyutlu imleçte kullanılabilen kademeler (256 pikseli aşmayanlar).
+/// Büyümenin tek sınırı: ok bu boyutta ekranı kaplar. Windows 256 pikselden
+/// büyük imleci de gösterir (donanım yerine DWM çizer; 2160 piksele kadar
+/// ölçüldü). Daha büyüğü yalnızca bellek ve takılma demek.
+const BIG_MAX_PX: u32 = 2048;
+
+/// Önceden üretilenlerin üstündeki kademelerin aralığı (kat).
+const BIG_STEP: f32 = 0.25;
+
+/// Büyük karelerin ölçeklendiği keskin çizimin boyutu.
+const SHARP_PX: u32 = 768;
+
+/// `base` boyutlu imleçte önceden üretilen kademeler (256 pikseli aşmayanlar).
 fn grow_levels(base: u32) -> usize {
-    GROW.iter().take_while(|&&k| (base as f32 * k).round() as u32 <= GROW_MAX_PX).count().max(1)
+    GROW.iter().take_while(|&&k| grow_size(base, k) <= FINE_MAX_PX).count()
 }
 
 fn grow_size(base: u32, k: f32) -> u32 {
-    ((base as f32 * k).round() as u32).min(GROW_MAX_PX)
+    (base as f32 * k).round() as u32
+}
+
+/// `n` ince kademenin sonuncusunun katı; ince kademe yoksa asıl boyut.
+fn fine_top(n: usize) -> f32 {
+    n.checked_sub(1).map_or(1.0, |i| GROW[i])
+}
+
+/// `base` boyutlu imlecin ulaşabildiği en büyük kat.
+fn grow_max(base: u32) -> f32 {
+    (BIG_MAX_PX as f32 / base as f32).max(2.0)
+}
+
+/// Kademenin katı: ilk `n` tanesi `GROW`'dan, sonrası `BIG_STEP` aralıkla.
+fn level_scale(n: usize, i: usize) -> f32 {
+    if i < n { GROW[i] } else { fine_top(n) + (i - n + 1) as f32 * BIG_STEP }
+}
+
+/// `k` katına en yakın kademe.
+fn level_at(n: usize, k: f32) -> usize {
+    let up = ((k - fine_top(n)) / BIG_STEP).round().max(0.0) as usize;
+    if up > 0 || n == 0 {
+        return n + up.max(1) - 1;
+    }
+    (0..n).min_by(|&a, &b| (GROW[a] - k).abs().total_cmp(&(GROW[b] - k).abs())).unwrap_or(0)
 }
 
 fn grow_sizes(base: u32) -> Vec<u32> {
@@ -192,6 +229,9 @@ fn grow_sizes(base: u32) -> Vec<u32> {
 pub fn prepare_grow(cfg: &CursorConfig) -> Option<PathBuf> {
     let l = look(cfg);
     let base = size(cfg);
+    if grow_levels(base) == 0 {
+        return None;
+    }
     let root = crate::paths::data_dir().join("cursors-grow");
     // Kademeler değişince eski önbellek kullanılmasın.
     let name = format!("{}-g4", key(&l, base));
@@ -269,21 +309,35 @@ fn load(file: &std::path::Path, s: u32) -> Option<HCURSOR> {
 /// istendiğinde hazırlanır ve saklanır. Kaynak: CarlUI imleci için önceden
 /// üretilmiş kareler; Windows şemasında şema dosyasının en büyük görüntüsü
 /// (yoksa görünen imleç) yumuşak ölçeklenerek.
+///
+/// 256 pikselin üstündeki kareler saklanmaz (her biri megabaytlarca), yalnızca
+/// gösterileni tutulur. CarlUI imlecinde bunlar `SHARP_PX` boyutlu bir çizimden
+/// ölçeklenir; çizim ayrı iş parçacığında yapılır, gelene kadar en büyük hazır
+/// kare kullanılır.
 pub struct Grower {
     base: u32,
     file: Option<PathBuf>,
     /// Ölçeklenecek görsel ve hangi imleç boyutuna karşılık geldiği.
     src: Option<(swap::Pixels, u32)>,
     frames: Vec<Option<HCURSOR>>,
+    /// Son büyük kare: kademesi, keskin çizimden mi geldiği, imleci.
+    big: Option<(usize, bool, HCURSOR)>,
+    big_src: Option<(swap::Pixels, u32)>,
+    /// Keskin çizilecek rol; çizim başlayınca alınır.
+    sharp: Option<(Role, draw::Look)>,
+    coming: Option<Receiver<swap::Pixels>>,
+    is_sharp: bool,
 }
 
 impl Grower {
     pub fn new(cfg: &CursorConfig, id: u32, cur: HCURSOR) -> Option<Grower> {
         let base = if cfg.enabled { size(cfg) } else { system_size() as u32 };
         let n = grow_levels(base);
+        let role = Role::ALL.into_iter().find(|r| cfg.enabled && r.ocr() == id && !r.animated());
         let (file, src) = if cfg.enabled {
-            let f = Role::ALL.into_iter().find(|r| r.ocr() == id && !r.animated()).and_then(|r| prepare_grow(cfg).map(|d| d.join(r.file())));
-            (f, None)
+            let f = role.and_then(|r| prepare_grow(cfg).map(|d| d.join(r.file())));
+            let src = if f.is_none() { swap::pixels(cur).map(|p| (p, base)) } else { None };
+            (f, src)
         } else {
             // Şemanın en büyük görüntüsü imleçten büyükse onu kaynak al: büyütme daha keskin olur.
             let big = scheme_file(id).and_then(|f| {
@@ -300,25 +354,85 @@ impl Grower {
         if file.is_none() && src.is_none() {
             return None;
         }
-        Some(Grower { base, file, src, frames: vec![None; n] })
+        let sharp = role.map(|r| (r, look(cfg)));
+        Some(Grower { base, file, src, frames: vec![None; n], big: None, big_src: None, sharp, coming: None, is_sharp: false })
     }
 
-    /// Ulaşılabilen en büyük kat.
+    /// Ulaşılabilen en büyük kat (ok ekranı kapladığında).
     pub fn max(&self) -> f32 {
-        GROW[self.frames.len() - 1]
+        grow_max(self.base)
     }
 
     /// `k` katına en yakın kademe (0'dan başlar).
     pub fn level(&self, k: f32) -> usize {
-        (0..self.frames.len()).min_by(|&a, &b| (GROW[a] - k).abs().total_cmp(&(GROW[b] - k).abs())).unwrap_or(0)
+        level_at(self.frames.len(), k)
+    }
+
+    /// Bu kademe bulanık kaynaktan gösterildi ve keskin çizim artık hazır mı?
+    pub fn sharper(&mut self, i: usize) -> bool {
+        self.receive();
+        self.is_sharp && self.big.is_some_and(|(j, sharp, _)| j == i && !sharp)
+    }
+
+    fn receive(&mut self) {
+        if let Some(p) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.big_src = Some((p, SHARP_PX));
+            self.is_sharp = true;
+            self.coming = None;
+        }
+    }
+
+    /// Büyük karelerin keskin kaynağını arka planda çizdirir (bir kez).
+    fn sharpen(&mut self) {
+        let Some((role, l)) = self.sharp.take() else { return };
+        let (tx, rx) = channel();
+        self.coming = Some(rx);
+        let draw = move || {
+            let Some(px) = draw::Renderer::new(SHARP_PX).ok().and_then(|r| r.render(role, 0, &l).ok()) else { return };
+            let k = SHARP_PX as f32 / 32.0;
+            let n = SHARP_PX as usize;
+            let hot = ((role.hot().0 * k).round() as u32, (role.hot().1 * k).round() as u32);
+            let _ = tx.send(swap::crop(&swap::Pixels { w: n, h: n, hot, px }));
+        };
+        let _ = std::thread::Builder::new().name("cursor-sharp".into()).spawn(draw);
+    }
+
+    /// 256 pikselin üstündeki kare; öncekinin yerini alır.
+    fn big_frame(&mut self, i: usize) -> Option<HCURSOR> {
+        self.sharpen();
+        self.receive();
+        if let Some((_, _, h)) = self.big.filter(|&(j, sharp, _)| j == i && sharp == self.is_sharp) {
+            return Some(h);
+        }
+        if self.big_src.is_none() {
+            let n = self.frames.len();
+            self.big_src = match &self.src {
+                Some((p, nominal)) => Some((swap::crop(p), *nominal)),
+                None => {
+                    let top = grow_size(self.base, fine_top(n));
+                    let h = n.checked_sub(1).and_then(|t| self.frame(t))?;
+                    swap::pixels(h).map(|p| (swap::crop(&p), top))
+                }
+            };
+        }
+        let (p, nominal) = self.big_src.as_ref()?;
+        let s = grow_size(self.base, level_scale(self.frames.len(), i).min(self.max()));
+        let k = s as f32 / *nominal as f32;
+        let h = swap::make(&swap::scale(p, ((p.w as f32 * k).round() as usize).max(1), ((p.h as f32 * k).round() as usize).max(1)))?;
+        if let Some((_, _, old)) = self.big.replace((i, self.is_sharp, h)) {
+            unsafe {
+                let _ = DestroyCursor(old);
+            }
+        }
+        Some(h)
     }
 
     /// `upto` kademesine kadar henüz hazırlanmamış en büyük kareyi hazırlar.
     /// İmleç büyük beklerken çağrılır: küçülme sırasında dosya okunmasın.
     /// `false`: hepsi hazır.
     pub fn warm(&mut self, upto: usize) -> bool {
-        let upto = upto.min(self.frames.len() - 1);
-        match (0..=upto).rev().find(|&i| self.frames[i].is_none()) {
+        let end = (upto + 1).min(self.frames.len());
+        match (0..end).rev().find(|&i| self.frames[i].is_none()) {
             Some(i) => {
                 self.frame(i);
                 true
@@ -329,9 +443,15 @@ impl Grower {
 
     /// Kademenin imleci; sahibi `Grower` kalır.
     pub fn frame(&mut self, i: usize) -> Option<HCURSOR> {
-        let i = i.min(self.frames.len() - 1);
+        if i >= self.frames.len() {
+            return self.big_frame(i);
+        }
         if self.frames[i].is_none() {
             let s = grow_size(self.base, GROW[i]);
+            // Büyük kareler yaklaşıyor: keskin kaynakları şimdiden çizilsin.
+            if s > FINE_MAX_PX / 2 {
+                self.sharpen();
+            }
             let from_file = self.file.as_ref().and_then(|f| load(f, s));
             self.frames[i] = from_file.or_else(|| {
                 let (p, nominal) = self.src.as_ref()?;
@@ -345,7 +465,7 @@ impl Grower {
 
 impl Drop for Grower {
     fn drop(&mut self) {
-        for f in self.frames.iter().flatten() {
+        for f in self.frames.iter().flatten().chain(self.big.iter().map(|(_, _, h)| h)) {
             unsafe {
                 let _ = DestroyCursor(*f);
             }
@@ -358,7 +478,53 @@ mod grow_tests {
     use super::*;
 
     #[test]
-    fn buyume_256_piksele_kadar() {
+    fn buyuk_kademeler_ince_kademelerin_ustune_eklenir() {
+        for base in [16, 24, 32, 48, 128, 256, 300] {
+            let n = grow_levels(base);
+            let max = grow_max(base);
+            let scales: Vec<f32> = (0..=level_at(n, max)).map(|i| level_scale(n, i)).collect();
+            assert!(scales.windows(2).all(|w| w[0] < w[1]), "{base}");
+            assert!((scales[scales.len() - 1] - max).abs() <= BIG_STEP, "{base}");
+            // Her kademe kendi katının en yakınıdır.
+            for (i, &k) in scales.iter().enumerate() {
+                assert_eq!(level_at(n, k), i, "{base} {k}");
+            }
+        }
+        assert_eq!(grow_max(32), 64.0);
+    }
+
+    #[test]
+    fn keskin_kare_gelince_buyuk_imlec_yenilenir() {
+        let cfg = CursorConfig { enabled: true, ..Default::default() };
+        let px = [40u8, 80, 120, 255].repeat(32 * 32);
+        let src = (swap::Pixels { w: 32, h: 32, hot: (0, 0), px }, 32);
+        let role = Role::ALL.into_iter().find(|r| r.ocr() == 32512).unwrap();
+        let mut g = Grower {
+            base: 32,
+            file: None,
+            src: Some(src),
+            frames: vec![None; grow_levels(32)],
+            big: None,
+            big_src: None,
+            sharp: Some((role, look(&cfg))),
+            coming: None,
+            is_sharp: false,
+        };
+        let i = g.level(20.0);
+        let first = g.frame(i).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !g.sharper(i) {
+            assert!(std::time::Instant::now() < end, "keskin çizim gelmedi");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(g.frame(i).is_some_and(|h| h != first));
+        assert!(!g.sharper(i));
+        // Saklanan ince kareler büyüklerden etkilenmez.
+        assert!(g.frames.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn onceden_uretilenler_256_piksele_kadar() {
         assert_eq!(grow_sizes(32).last(), Some(&256));
         assert_eq!(grow_sizes(24).last(), Some(&240));
         assert_eq!(grow_sizes(16).last(), Some(&256));

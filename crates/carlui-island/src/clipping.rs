@@ -551,6 +551,7 @@ impl App {
             VK_DELETE => ClipKey::Delete,
             VK_F2 => ClipKey::Edit,
             VK_E if ctrl => ClipKey::Edit,
+            VK_A if ctrl && !alt => ClipKey::SelectAll,
             VK_P if ctrl => ClipKey::Pin,
             VK_Z if alt => ClipKey::Wrap,
             VK_Z if ctrl => ClipKey::Undo,
@@ -610,6 +611,7 @@ impl App {
                     "pin" => ClipKey::Pin,
                     "wrap" => ClipKey::Wrap,
                     "undo" => ClipKey::Undo,
+                    "all" => ClipKey::SelectAll,
                     _ => return,
                 };
                 let o = self.clip.key(k);

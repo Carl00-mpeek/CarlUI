@@ -137,6 +137,17 @@ impl Island {
         Ok((v, t.width, t.height))
     }
 
+    /// `label` gibi; genişliğe sığmayan metin kesilmez, `max_h` yüksekliğe kadar alt satırlara iner.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn label_wrap(&self, gfx: &Gfx, s: &str, size: f32, bold: bool, max_w: f32, max_h: f32, alpha: f32) -> Result<(SpriteVisual, f32, f32)> {
+        if !s.contains('\n') && self.text.measure(s, size * self.s, bold) <= max_w {
+            return self.label(gfx, s, size, bold, max_w, alpha);
+        }
+        let t = self.text.render_wrapped(gfx, s, size * self.s, bold, max_w, max_h, alpha)?;
+        let v = self.sprite(&t.surface, t.width, t.height, 0.0, 0.0)?;
+        Ok((v, t.width, t.height))
+    }
+
     /// `label` ile çizilen metnin büyük harf yüksekliğini (satır boşluğunu değil)
     /// `h` yüksekliğin ortasına getiren üst konumu.
     pub(super) fn mid_top(&self, s: &str, size: f32, bold: bool, max_w: f32, th: f32, h: f32) -> f32 {

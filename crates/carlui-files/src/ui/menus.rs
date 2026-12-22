@@ -57,7 +57,13 @@ impl Ui {
             }
         } else {
             if p.writable_dir().is_some() {
-                rows.push(item(20, t!("Yeni klasör   F7", "New folder   F7"), '\u{E8F4}'));
+                let kinds = vec![
+                    item(20, t!("Klasör   F7", "Folder   F7"), '\u{E8F4}'),
+                    item(30, t!("Metin belgesi", "Text document"), '\u{E8A5}'),
+                    item(31, t!("Zengin metin belgesi", "Rich text document"), '\u{E8D2}'),
+                    item(32, t!("Bit eşlem resmi", "Bitmap image"), '\u{E91B}'),
+                ];
+                rows.push(Row::Sub { text: t!("Yeni", "New").into(), icon: Icon::Glyph('\u{E710}', None), rows: kinds });
             }
             if self.clip.is_some() && self.target_of(side, None).is_some() {
                 rows.push(item(23, t!("Yapıştır   Ctrl+V", "Paste   Ctrl+V"), '\u{E77F}'));
@@ -116,7 +122,14 @@ impl Ui {
                     fsx::properties(&e.path);
                 }
             }
-            20 => self.new_dir(),
+            20 => {
+                self.side = side;
+                self.new_dir();
+            }
+            30 => self.new_file(side, t!("Yeni metin belgesi.txt", "New text document.txt"), b""),
+            // Boş .rtf'yi WordPad bozuk sayar; en küçük geçerli belge yazılır.
+            31 => self.new_file(side, t!("Yeni zengin metin belgesi.rtf", "New rich text document.rtf"), b"{\\rtf1}"),
+            32 => self.new_file(side, t!("Yeni bit eşlem resmi.bmp", "New bitmap image.bmp"), b""),
             21 => self.refresh(side),
             13 | 14 => {
                 if let Some(e) = one {

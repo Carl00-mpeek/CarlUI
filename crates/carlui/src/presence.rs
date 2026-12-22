@@ -7,8 +7,10 @@
 //! ada, tepsi…) arka plan işlemlerinde tek tek listeleniyordu.
 //!
 //! Bu pencere o koşulu sağlar ama kullanıcıya hiç görünmez: DWM ile gizlenir
-//! (cloak), ekran dışında ve 1×1 boyuttadır. Gizlenmiş pencereler Alt+Tab'da,
-//! Windows görev çubuğunda ve CarlUI dock'unda yer almaz.
+//! (cloak), ekran dışında ve 1×1 boyuttadır. Bu tek başına yetmez: Alt+Tab,
+//! kendi kendini gizleyen pencereyi boş bir kutu olarak gösterir. Onu listeden
+//! `WS_EX_NOACTIVATE` çıkarır; `WS_EX_TOOLWINDOW` kullanılmaz, çünkü o zaman
+//! pencere "uygulama" sayılmaz ve grup bozulur.
 //! Görev Yöneticisi'nde grubu "Görevi sonlandır" ile kapatmak bu pencereye
 //! WM_CLOSE gönderir; o da CarlUI'yi düzgünce kapatır (görev çubuğu geri gelir).
 
@@ -54,7 +56,7 @@ pub fn create(host: HWND) {
         // başlık grubun içindeki ana süreç satırının adıdır. Koruyucu süreç
         // (carlui.exe --guard) penceresiz olduğundan açıklamayla listelenir.
         let title = w!("CarlUI");
-        let hwnd = match CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, CLASS, title, WS_POPUP, -32000, -32000, 1, 1, None, None, inst, None) {
+        let hwnd = match CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, CLASS, title, WS_POPUP, -32000, -32000, 1, 1, None, None, inst, None) {
             Ok(h) => h,
             Err(e) => {
                 warn!("görev yöneticisi penceresi oluşturulamadı: {e}");

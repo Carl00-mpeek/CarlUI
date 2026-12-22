@@ -56,7 +56,7 @@ impl App {
     /// `Request::AppFill`.
     pub(super) fn app_request(&mut self, hwnd: isize, client_pid: u32) -> Reply {
         if !self.cfg.vault.app_fill {
-            return Reply::no(t!("Uygulamalarda doldurma Ayarlar'da kapalı.", "App filling is turned off in Settings."));
+            return Reply::no(t!("Uygulamalarda Vault düğmesi Ayarlar'da kapalı.", "The Vault button in apps is turned off in Settings."));
         }
         let key = match app_target(HWND(hwnd as _), client_pid) {
             Ok(k) => k,

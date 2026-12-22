@@ -56,8 +56,14 @@ impl Panel {
         let s = self.s;
         let pad = (16.0 * s).round();
         let row_w = self.width - pad * 2.0;
-        let row_h = (40.0 * s).round();
-        let row = self.comp.CreateContainerVisual()?;
+        let mut right = row_w - 12.0 * s;
+        let n = if note.is_empty() { None } else { Some(self.text.render(gfx, note, 11.5 * s, false, row_w / 2.0, 0.65)?) };
+        if let Some(n) = &n {
+            right -= n.width + 8.0 * s;
+        }
+        // Uzun ad alt satıra iner, satır da o kadar uzar.
+        let t = self.text.render_wrapped(gfx, name, 12.5 * s, lit, (right - 40.0 * s).max(20.0), 90.0 * s, if lit { 0.95 } else { 0.85 })?;
+        let row_h = (40.0 * s).max(t.height + 14.0 * s).round();        let row = self.comp.CreateContainerVisual()?;
         row.SetOffset(v3(pad, y))?;
         row.SetSize(v2(row_w, row_h))?;
         let rk = row.Children()?;
@@ -71,14 +77,9 @@ impl Panel {
         }
         let g = self.text.glyph(gfx, glyph, 15.0 * s, if lit { 0.95 } else { 0.8 })?;
         rk.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, 12.0 * s, (row_h - g.height) / 2.0)?)?;
-        let mut right = row_w - 12.0 * s;
-        if !note.is_empty() {
-            let n = self.text.render(gfx, note, 11.5 * s, false, row_w / 2.0, 0.65)?;
-            right -= n.width;
-            rk.InsertAtTop(&self.sprite(&n.surface, n.width, n.height, right, (row_h - n.height) / 2.0)?)?;
-            right -= 8.0 * s;
+        if let Some(n) = &n {
+            rk.InsertAtTop(&self.sprite(&n.surface, n.width, n.height, row_w - 12.0 * s - n.width, (row_h - n.height) / 2.0)?)?;
         }
-        let t = self.text.render(gfx, name, 12.5 * s, lit, (right - 40.0 * s).max(20.0), if lit { 0.95 } else { 0.85 })?;
         rk.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, 40.0 * s, (row_h - t.height) / 2.0)?)?;
         kids.InsertAtTop(&row)?;
         self.net_rows.push((rect(pad, y, row_w, row_h), what));
@@ -88,7 +89,7 @@ impl Panel {
     fn net_label(&self, gfx: &Gfx, kids: &VisualCollection, text: &str, y: f32) -> Result<f32> {
         let s = self.s;
         let pad = (16.0 * s).round();
-        let t = self.text.render(gfx, text, 11.5 * s, true, self.width - pad * 2.0, 0.55)?;
+        let t = self.text.render_wrapped(gfx, text, 11.5 * s, true, self.width - pad * 2.0 - 4.0 * s, 80.0 * s, 0.55)?;
         kids.InsertAtTop(&self.sprite(&t.surface, t.width, t.height, pad + 4.0 * s, y)?)?;
         Ok(t.height + (6.0 * s).round())
     }

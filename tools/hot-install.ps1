@@ -25,6 +25,10 @@ if ($Build) {
 }
 if (-not (Test-Path $Dest)) { throw "kurulum yok: $Dest" }
 
+# Kurulumdan sonra eklenen program: kurucu listesinde var, kurulu klasörde yok.
+$new = Join-Path $src 'carlui-corners.exe'
+if ((Test-Path $new) -and -not (Test-Path (Join-Path $Dest 'carlui-corners.exe'))) { Copy-Item $new $Dest; 'Eklendi: carlui-corners' }
+
 $changed = @()
 foreach ($f in Get-ChildItem $Dest -Filter *.exe) {
     $s = Join-Path $src $f.Name
@@ -46,7 +50,8 @@ if (-not $changed) { 'Değişen exe yok.'; return }
 
 # Gözetmenin başlattığı modüller kapatılınca yenisiyle geri gelir. Ayarlar ve
 # kurulum kullanıcı açar; onlara dokunulmaz.
-$skip = 'carlui', 'carlui-settings', 'carlui-setup'
+# carlui-corners Program Files'taki kendi kopyasından çalışır.
+$skip = 'carlui', 'carlui-settings', 'carlui-setup', 'carlui-corners'
 foreach ($m in $changed | Where-Object { $skip -notcontains $_ }) {
     # Yükseltilmiş çalışan modül (ör. sensors) erişim engeli verir; uyarıp geçilir.
     foreach ($p in Get-Process $m -ErrorAction SilentlyContinue) {

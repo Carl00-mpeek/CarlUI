@@ -3,14 +3,18 @@
 //! da temizlenince bellekten silinir); yeniden ayırma kopya bırakmasın diye
 //! baştan geniş yer ayrılır. İmleç her zaman sondadır: Geri siler,
 //! Ctrl+Geri kelimeyi siler, Ctrl+V yapıştırır, Enter gönderir (çok satırlıda
-//! yeni satır), Tab sonraki kutuya geçer, Esc vazgeçer.
+//! yeni satır), Tab sonraki kutuya geçer, Esc vazgeçer, Ctrl+A hepsini seçer
+//! (Ctrl+C burada bilerek yok: gizli değer yalnızca kopyala düğmesiyle çıkar).
 //!
 //! Biçimli kutularda (`fmt`: kart numarası, son kullanma, CVV, PIN) yalnızca
 //! rakam tutulur; harf yazılmaz, boşluk ve "/" çizimde kendiliğinden konur
 //! (bkz. `carlui_vault::card`). Ctrl+Geri tüm kutuyu siler.
 
 use super::{clip, P};
-use carlui_ui::paint::{Align, R, TEXT};
+use carlui_ui::{
+    paint::{Align, R, TEXT},
+    select::{All, Step},
+};
 use carlui_vault::{card, entry::Format};
 use windows::Win32::Foundation::HWND;
 use zeroize::{Zeroize, Zeroizing};
@@ -19,6 +23,8 @@ pub struct TextBox {
     pub text: Zeroizing<String>,
     pub multiline: bool,
     pub fmt: Format,
+    /// Ctrl+A ile yazının tamamı seçili.
+    pub all: All,
 }
 
 pub enum Key {
@@ -33,7 +39,7 @@ impl TextBox {
     pub fn new(initial: &str, multiline: bool) -> Self {
         let mut s = String::with_capacity(initial.len().max(256) * 2);
         s.push_str(initial);
-        Self { text: Zeroizing::new(s), multiline, fmt: Format::Free }
+        Self { text: Zeroizing::new(s), multiline, fmt: Format::Free, all: All::default() }
     }
 
     /// Biçimli kutu; `stored` saklanan değerdir (ör. "04/27"), kutuya rakamları konur.
@@ -61,6 +67,7 @@ impl TextBox {
 
     pub fn clear(&mut self) {
         self.text.zeroize();
+        self.all.clear();
     }
 
     pub fn as_str(&self) -> &str {
@@ -82,6 +89,19 @@ impl TextBox {
     }
 
     pub fn char(&mut self, hwnd: HWND, c: u32) -> Key {
+        // Rakam kutusuna yazılan harf seçili yazıyı silmesin.
+        if self.all.on() && self.fmt.numeric() && char::from_u32(c).is_some_and(|c| !c.is_control() && !c.is_ascii_digit()) {
+            return Key::None;
+        }
+        match self.all.step(c, self.text.is_empty()) {
+            Step::Keep => {}
+            Step::Selected | Step::Copy => return Key::None,
+            Step::Erase => {
+                self.text.zeroize();
+                return Key::Changed;
+            }
+            Step::Replace => self.text.zeroize(),
+        }
         if self.fmt.numeric() {
             return self.char_numeric(hwnd, c);
         }
@@ -172,11 +192,16 @@ pub fn draw(p: &mut P, r: R, tb: &TextBox, focused: bool, masked: bool, placehol
         p.text(placeholder, inner, 13.0, false, TEXT, 0.38, Align::Left);
         return;
     }
+    let selected = focused && tb.all.on();
+    let caret = caret && !selected;
     if tb.multiline && !masked {
         let mut y = r.y + 8.0;
         let lines: Vec<&str> = tb.text.split('\n').collect();
         for (i, line) in lines.iter().enumerate() {
             let lr = R::new(inner.x, y, inner.w, 20.0);
+            if selected {
+                p.marked(lr, p.fonts.width(line, 13.0, false).max(4.0));
+            }
             p.text(line, lr, 13.0, false, TEXT, 0.92, Align::Left);
             if caret && focused && i == lines.len() - 1 {
                 let x = inner.x + p.fonts.width(line, 13.0, false).min(inner.w);
@@ -196,6 +221,9 @@ pub fn draw(p: &mut P, r: R, tb: &TextBox, focused: bool, masked: bool, placehol
         start += 1;
     }
     let visible = chars.get(start).map(|(i, _)| &shown[*i..]).unwrap_or("");
+    if selected {
+        p.marked(inner, p.fonts.width(visible, 13.0, false));
+    }
     p.text(visible, inner, 13.0, false, TEXT, 0.92, Align::Left);
     if caret && focused {
         let x = inner.x + p.fonts.width(visible, 13.0, false);

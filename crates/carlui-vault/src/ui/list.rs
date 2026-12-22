@@ -35,7 +35,7 @@ fn side_row(p: &mut P, r: R, glyph: char, label: &str, count: Option<usize>, sel
 }
 
 pub fn sidebar(app: &App, p: &mut P, h: f32) {
-    p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
+    p.side(R::new(0.0, 0.0, SIDEBAR, h));
     p.glyph('\u{E72E}', R::new(18.0, 14.0, 22.0, 30.0), 15.0, p.accent, 1.0);
     p.text("Carl Vault", R::new(46.0, 14.0, SIDEBAR - 56.0, 30.0), 15.0, true, TEXT, 0.95, Align::Left);
     let items = app.vault.as_ref().map(|v| v.items()).unwrap_or(&[]);

@@ -375,9 +375,12 @@ fn key_row(app: &App, p: &mut P, f: &mut Flow) {
     if shown.is_empty() {
         p.text("spak_…", tr, 13.0, false, TEXT, 0.3, Align::Left);
     } else {
+        if editing.is_some_and(|i| i.all.on()) {
+            p.marked(tr, p.fonts.width(&shown, 13.0, false));
+        }
         p.text(&shown, tr, 13.0, false, TEXT, 0.95, Align::Left);
     }
-    if let Some(i) = editing {
+    if let Some(i) = editing.filter(|i| !i.all.on()) {
         if (i.since.elapsed().as_millis() / 530) % 2 == 0 {
             let cx = (tr.x + p.fonts.width(&shown, 13.0, false) + 1.0).min(tr.right());
             p.fill(R::new(cx, field.y + 9.0, 1.5, field.h - 18.0), p.accent, 1.0);
@@ -500,9 +503,12 @@ fn id_row(app: &App, p: &mut P, f: &mut Flow) {
     if val.is_empty() {
         p.text(t!("32 harf ve rakam", "32 letters and digits"), tr, 13.0, false, TEXT, 0.3, Align::Left);
     } else {
+        if editing.is_some_and(|i| i.all.on()) {
+            p.marked(tr, p.fonts.width(&val, 13.0, false));
+        }
         p.text(&val, tr, 13.0, false, TEXT, 0.95, Align::Left);
     }
-    if let Some(i) = editing {
+    if let Some(i) = editing.filter(|i| !i.all.on()) {
         if (i.since.elapsed().as_millis() / 530) % 2 == 0 {
             let cx = (tr.x + p.fonts.width(&val, 13.0, false) + 1.0).min(tr.right());
             p.fill(R::new(cx, field.y + 9.0, 1.5, field.h - 18.0), p.accent, 1.0);

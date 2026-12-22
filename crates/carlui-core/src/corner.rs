@@ -2,15 +2,20 @@
 //! öğenin boyutundan seçen tek bir kuralla çözüyor. Çizim kodu kendi köşe
 //! sayısını yazmaz; buradan ister.
 //!
-//! | Kısa kenar | Yarıçap | Örnek |
-//! |---|---|---|
-//! | 24 px'ten küçük | 3 | onay kutusu, rozet |
-//! | 24-40 px | 4 | düğme, menü satırı |
-//! | 40 px'ten büyük | 5 | menü, kart, pencere |
-//! | masaüstünde tek başına duran | 7 | ada, dock, tepsi paneli |
+//! | Kısa kenar | Yarıçap | Minimal dock'ta | Örnek |
+//! |---|---|---|---|
+//! | 24 px'ten küçük | 3 | 4 | onay kutusu, rozet |
+//! | 24-40 px | 4 | 6 | düğme, menü satırı |
+//! | 40 px'ten büyük | 5 | 8 | menü, kart, pencere |
+//! | masaüstünde tek başına duran | 7 | 10 | ada, dock, tepsi paneli |
+//!
+//! Minimal sütunu yalnız ada, dock ve tepside geçerlidir (`set_soft`);
+//! pencereli uygulamalar her görünümde ilk sütunu kullanır.
 //!
 //! Daireler, anahtarlar ve ince çubuklar tam yuvarlak kalır; geniş haplar
 //! kurala uyar. Ölçüler 96 DPI'dadır; `s` ekran ölçeğidir.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Küçük parça: onay kutusu, rozet, seçili yazı.
 pub const SMALL: f32 = 3.0;
@@ -24,16 +29,50 @@ pub const FLOAT: f32 = 7.0;
 /// Yarı kalınlığı buna kadar olan haplar (anahtar, çubuk) tam yuvarlak kalır.
 const THIN: f32 = 9.5;
 
-/// Boyuta göre köşe (96 DPI ölçüsüyle).
-pub fn of(w: f32, h: f32) -> f32 {
+/// Küçük parça, düğme, yüzey ve tek başına duran öğenin köşesi.
+type Steps = [f32; 4];
+const NORMAL: Steps = [SMALL, CONTROL, SURFACE, FLOAT];
+const SOFTER: Steps = [4.0, 6.0, 8.0, 10.0];
+
+static SOFT: AtomicBool = AtomicBool::new(false);
+
+/// Minimal dock görünümünde ada, dock ve tepsi biraz daha yuvarlak çizilir.
+/// Çizimden önce çağrılır; süreç başına geçerlidir.
+pub fn set_soft(on: bool) {
+    SOFT.store(on, Ordering::Relaxed);
+}
+
+pub fn soft() -> bool {
+    SOFT.load(Ordering::Relaxed)
+}
+
+fn steps() -> &'static Steps {
+    if soft() {
+        &SOFTER
+    } else {
+        &NORMAL
+    }
+}
+
+fn step(steps: &Steps, w: f32, h: f32) -> f32 {
     let side = w.min(h);
     if side < 24.0 {
-        SMALL
+        steps[0]
     } else if side <= 40.0 {
-        CONTROL
+        steps[1]
     } else {
-        SURFACE
+        steps[2]
     }
+}
+
+/// Boyuta göre köşe (96 DPI ölçüsüyle).
+pub fn of(w: f32, h: f32) -> f32 {
+    step(steps(), w, h)
+}
+
+/// Masaüstünde tek başına duran yüzeyin köşesi (96 DPI ölçüsüyle).
+pub fn float() -> f32 {
+    steps()[3]
 }
 
 /// `of`un ekran pikseliyle hali.
@@ -71,14 +110,17 @@ mod tests {
     /// İçteki öğe, içinde durduğu yüzeyden daha yuvarlak olamaz.
     #[test]
     fn bigger_is_never_sharper() {
-        let steps = [SMALL, CONTROL, SURFACE, FLOAT];
-        assert!(steps.windows(2).all(|p| p[0] < p[1]));
-        let mut last = 0.0;
-        for side in 1..400 {
-            let r = of(500.0, side as f32);
-            assert!(r >= last);
-            last = r;
+        for steps in [NORMAL, SOFTER] {
+            assert!(steps.windows(2).all(|p| p[0] < p[1]));
+            let mut last = 0.0;
+            for side in 1..400 {
+                let r = step(&steps, 500.0, side as f32);
+                assert!(r >= last);
+                last = r;
+            }
         }
+        // Minimal her basamakta normalden yuvarlaktır.
+        assert!(NORMAL.iter().zip(SOFTER).all(|(n, s)| *n < s));
     }
 
     #[test]

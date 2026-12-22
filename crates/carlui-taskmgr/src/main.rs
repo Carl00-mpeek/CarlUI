@@ -149,6 +149,8 @@ pub struct App {
     pub unsigned_first: bool,
     pub hide_windows: bool,
     pub filter: String,
+    /// Ctrl+A ile süzgecin tamamı seçili.
+    pub filter_all: carlui_ui::select::All,
     pub scroll: HashMap<Tab, f32>,
     pub max_scroll: HashMap<Tab, f32>,
     pub startup: Option<Vec<startup::Item>>,
@@ -317,8 +319,8 @@ impl App {
         }
         let mut p = Painter { rt: base, fonts: &self.fonts, mouse: self.mouse, hits, accent: carlui_ui::tone::accent(self.accent) };
         // Hafif koyu ton: akrilik çok açık arka planlarda da okunaklı kalsın.
-        p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
-        p.fill(R::new(0.0, 0.0, SIDEBAR, h), 0x000000, 0.12);
+        p.base(R::new(0.0, 0.0, w, h));
+        p.side(R::new(0.0, 0.0, SIDEBAR, h));
         self.sidebar(&mut p, h);
         self.compact = low_res(self.hwnd, self.scale);
         let area = R::new(SIDEBAR + 24.0, 18.0, w - SIDEBAR - 48.0, h - 36.0);
@@ -477,6 +479,7 @@ fn main() -> Result<()> {
             unsigned_first: false,
             hide_windows: false,
             filter: String::new(),
+            filter_all: Default::default(),
             scroll: HashMap::new(),
             max_scroll: HashMap::new(),
             startup: None,

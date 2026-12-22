@@ -305,6 +305,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "carlui-corners"
+version = "1.8.0"
+dependencies = [
+ "carlui-core",
+ "cc",
+ "windows",
+]
+
+[[package]]
 name = "carlui-dl"
 version = "1.8.0"
 dependencies = [

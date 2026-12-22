@@ -17,6 +17,7 @@ mod levels;
 mod panel;
 mod quick;
 mod radio_watch;
+mod shell_list;
 mod wifi;
 
 use carlui_core::{
@@ -59,6 +60,9 @@ const TIMER_SAVED: usize = 3;
 /// animasyon hızı yeniden okunur. Açık/koyu değişimi süreci zaten yeniden başlatır.
 const WM_APP_THEME: u32 = WM_APP + 4;
 
+/// Explorer'ın ikon listesi okundu (bkz. `shell_list`).
+const WM_APP_SHELL: u32 = WM_APP + 5;
+
 struct App {
     gfx: Gfx,
     host: Host,
@@ -68,7 +72,8 @@ struct App {
     icons_pending: bool,
     /// Panelin şu an kullandığı tema ayarı ve izleyicinin bıraktığı yenisi.
     theme_cfg: ThemeConfig,
-    theme_slot: Arc<Mutex<Option<ThemeConfig>>>,
+    /// Tema ve Minimal dock'un yumuşak köşeleri (bkz. `corner::set_soft`).
+    theme_slot: Arc<Mutex<Option<(ThemeConfig, bool)>>>,
 }
 
 thread_local! {
@@ -115,6 +120,8 @@ impl App {
             self.panel.mode = mode;
             self.panel.entry = mode;
             let g = |k: &str| data.get(k).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            // Mesajını kaçırdığımız ikon varsa panel açılırken tamamlanır.
+            shell_list::scan(self.host.hwnd, WM_APP_SHELL);
             let button = RECT { left: g("l"), top: g("t"), right: g("r"), bottom: g("b") };
             self.panel.side = g("side").clamp(0, 2) as u8;
             if let Err(e) = self.panel.open(&self.gfx, &mut self.host, button, g("dock_top")) {
@@ -235,6 +242,15 @@ extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 let _ = PostMessageW(hwnd, WM_APP_SAVED, WPARAM(0), LPARAM(0));
                 LRESULT(0)
             }
+            WM_APP_SHELL => {
+                let list = shell_list::take();
+                with_app(|a| {
+                    if a.host.merge(&list) {
+                        a.apply(Change::Icons);
+                    }
+                });
+                LRESULT(0)
+            }
             WM_TIMER if wp.0 == TIMER_TOPMOST => {
                 with_app(|a| a.host.keep_on_top());
                 LRESULT(0)
@@ -255,6 +271,8 @@ extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     _ => {}
                 }
                 with_app(|a| a.host.request_icons());
+                // İsteğe hiç cevap vermeyenler (Riot Vanguard) explorer'ın listesinden gelir.
+                shell_list::scan(hwnd, WM_APP_SHELL);
                 LRESULT(0)
             }
             WM_APP_BUS => {
@@ -413,11 +431,12 @@ extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             WM_APP_THEME => {
                 with_app(|a| {
-                    let Some(t) = a.theme_slot.lock().ok().and_then(|mut s| s.take()) else { return };
+                    let Some((t, soft)) = a.theme_slot.lock().ok().and_then(|mut s| s.take()) else { return };
                     // Başka bir ayar değiştiyse panel boşuna yeniden kurulmasın.
-                    if t == a.theme_cfg {
+                    if t == a.theme_cfg && soft == carlui_core::corner::soft() {
                         return;
                     }
+                    carlui_core::corner::set_soft(soft);
                     a.panel.set_theme(&Theme::from_config(&t));
                     a.theme_cfg = t;
                     let App { gfx, host, panel, .. } = a;
@@ -492,20 +511,21 @@ fn main() -> Result<()> {
         // Ayar değişince yeniden okunur; bu, seçilen arayüz dilini de uygular
         // (panel her açılışta metinlerini yeni dille kurar).
         carlui_ui::tone::follow(&cfg.theme);
+        carlui_core::corner::set_soft(!cfg.dock.taskbar);
         let theme = Theme::from_config(&cfg.theme);
         // Tepsi yüzeyleri bir kez çizilir: GPU sürücüsünün ~45 MB'ına değmez.
         carlui_ui::gfx::set_software(true);
         let gfx = Gfx::new()?;
         let panel_hwnd = create_panel_window()?;
         // Dock ve ada gibi: vurgu rengi ve cam ayarları canlı izlenir.
-        let theme_slot: Arc<Mutex<Option<ThemeConfig>>> = Arc::default();
+        let theme_slot: Arc<Mutex<Option<(ThemeConfig, bool)>>> = Arc::default();
         let slot = theme_slot.clone();
         let panel_raw = panel_hwnd.0 as isize;
         config::watch(move |c| {
             carlui_ui::tone::restart_on_change(&c.theme);
             panel::set_bt_in_dock(c.dock.bluetooth_in_dock);
             if let Ok(mut g) = slot.lock() {
-                *g = Some(c.theme.clone());
+                *g = Some((c.theme.clone(), !c.dock.taskbar));
             }
             let _ = PostMessageW(HWND(panel_raw as _), WM_APP_THEME, WPARAM(0), LPARAM(0));
         });

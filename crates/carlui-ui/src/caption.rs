@@ -39,10 +39,17 @@ pub(crate) fn set_inset(hwnd: HWND, px: i32) {
     }
 }
 
+/// Pencere yok edilirken (`rim_proc`, `WM_NCDESTROY`). Simge bitmap'i de burada
+/// bırakılır: çizim hedefini ve onunla ekran kartı aygıtını ayakta tutar.
+/// Süreç çıkışına kalırsa DXGI, DLL'ler kapanırken bırakıldığı için süreci
+/// 0x87A (2170) ile düşürüyordu. Aynı iş parçacığındaki başka bir pencere
+/// önbelleği ilk çizimde yeniden kurar.
 pub(crate) fn clear(hwnd: HWND) {
     unsafe {
         let _ = RemovePropW(hwnd, PROP);
     }
+    let old = CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut c| c.take()));
+    drop(old);
 }
 
 /// İstemci alanının üstünde başlık için ayrılan şerit (fiziksel piksel).
@@ -174,7 +181,7 @@ pub fn draw(rt: &ID2D1RenderTarget, hwnd: HWND) {
     });
 }
 
-/// Şeridi uygulamanın zemin tonuyla (0x101014, %30) boyar ve `draw` ile
+/// Şeridi uygulamanın zemin tonuyla (`tone::base`) boyar ve `draw` ile
 /// simge + başlığı çizer. Kendi zeminini şeride taşımayan pencereler için.
 pub fn band(rt: &ID2D1RenderTarget, hwnd: HWND) {
     let band = inset(hwnd);
@@ -187,7 +194,8 @@ pub fn band(rt: &ID2D1RenderTarget, hwnd: HWND) {
         rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
-        if let Ok(b) = rt.CreateSolidColorBrush(&crate::paint::rgb(0x101014, 0.30), None) {
+        let (c, a) = crate::tone::base();
+        if let Ok(b) = rt.CreateSolidColorBrush(&crate::glassmenu::exact(c, a), None) {
             rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: 0.0, right: rc.right as f32, bottom: band as f32 }, &b);
         }
         rt.SetTransform(&old);

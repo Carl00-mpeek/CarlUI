@@ -106,12 +106,12 @@ impl Island {
         let tx = pad + ipx + 12.0 * s;
         let right = if buttons { 2.0 * bs + 8.0 * s + 12.0 * s } else { 0.0 };
         let tmax = w - tx - pad - right;
-        let (n, _, nh) = self.label(gfx, &r.name, 14.0, true, tmax, 0.97)?;
+        let (n, _, nh) = self.label_wrap(gfx, &r.name, 14.0, true, tmax, 80.0 * s, 0.97)?;
         Self::place(&n, tx, iy - 1.0 * s)?;
         kids.InsertAtTop(&n)?;
         let mut by = iy + nh + 2.0 * s;
         if r.id != 0 {
-            let (st, _, sh) = self.label(gfx, &r.status(), 12.0, false, tmax, 0.66)?;
+            let (st, _, sh) = self.label_wrap(gfx, &r.status(), 12.0, false, tmax, 40.0 * s, 0.66)?;
             Self::place(&st, tx, by)?;
             kids.InsertAtTop(&st)?;
             by += sh;

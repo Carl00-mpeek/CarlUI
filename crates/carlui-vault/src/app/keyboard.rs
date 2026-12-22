@@ -28,6 +28,18 @@ impl App {
         }
     }
 
+    /// Odaktaki kutunun yazısı Ctrl+A ile seçili mi?
+    pub fn text_selected(&mut self) -> bool {
+        self.focus.and_then(|f| self.textbox(f)).is_some_and(|tb| tb.all.on())
+    }
+
+    /// Fareyle basmak seçimi bırakır.
+    pub fn drop_selection(&mut self) {
+        if let Some(tb) = self.focus.and_then(|f| self.textbox(f)) {
+            tb.all.clear();
+        }
+    }
+
     /// Klavyeden gelen karakter (WM_CHAR).
     pub fn char(&mut self, c: u32) -> bool {
         self.caret_since = Instant::now();

@@ -14,6 +14,7 @@ pub mod icons;
 pub mod motion;
 pub mod paint;
 pub mod place;
+pub mod select;
 pub mod text;
 pub mod textarea;
 pub mod tone;

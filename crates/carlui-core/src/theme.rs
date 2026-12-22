@@ -132,7 +132,7 @@ impl Theme {
 
     /// Masaüstünde tek başına duran yüzeyin köşesi.
     pub fn float_corner(&self, s: f32) -> f32 {
-        (crate::corner::FLOAT * s * self.radius_scale).round()
+        (crate::corner::float() * s * self.radius_scale).round()
     }
 
     pub fn from_config(t: &crate::config::ThemeConfig) -> Self {

@@ -70,13 +70,13 @@ impl Island {
                 (true, false) => t!("Kronometre", "Stopwatch"),
             };
             let name = if r.paused { format!("{name}{}", t!(" · duraklatıldı", " · paused")) } else { name.to_string() };
-            let (n, _, nh) = self.label(gfx, &name, 11.5, false, tmax, 0.6)?;
-            let ty = y + (badge - th - nh) / 2.0;
+            let (n, _, nh) = self.label_wrap(gfx, &name, 11.5, false, tmax, 64.0 * s, 0.6)?;
+            let ty = y + ((badge - th - nh) / 2.0).max(0.0);
             Self::place(&t, tx, ty)?;
             Self::place(&n, tx, ty + th)?;
             kids.InsertAtTop(&t)?;
             kids.InsertAtTop(&n)?;
-            y += badge + 14.0 * s;
+            y += badge.max(th + nh) + 14.0 * s;
         }
         Ok((w, (y - 14.0 * s + pad).round()))
     }
@@ -101,8 +101,8 @@ impl Island {
         if a.more > 0 {
             name += &format!(" · +{}", a.more);
         }
-        let (n, _, nh) = self.label(gfx, &name, 13.0, false, tmax, 0.7)?;
-        let ty = pad + (d - th - nh) / 2.0;
+        let (n, _, nh) = self.label_wrap(gfx, &name, 13.0, false, tmax, 120.0 * s, 0.7)?;
+        let ty = pad + ((d - th - nh) / 2.0).max(0.0);
         Self::place(&t, tx, ty)?;
         Self::place(&n, tx, ty + th)?;
         kids.InsertAtTop(&t)?;

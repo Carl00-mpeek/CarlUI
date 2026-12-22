@@ -457,10 +457,21 @@ fn surface(c: u32, a: f32) -> (u32, f32) {
     }
     if hi >= PALE && a < 0.3 {
         // En hafif basamak (0.045-0.05) kart zeminidir: griye değil, beyaza çıkar.
-        return if a <= 0.055 { (0xFFFFFF, a * 11.0) } else { (TINT, a * 1.3) };
+        return if a <= 0.055 { (0xFFFFFF, a * 17.0) } else { (TINT, a * 1.3) };
     }
     let (r, g, b) = invert(r, g, b);
     (join(r, g, b), a)
+}
+
+/// Pencere zemininin perdesi. Açık temada beyaz değil serin açık gridir:
+/// beyaz kartlar ancak böyle zeminden ayrılır.
+pub fn base() -> (u32, f32) {
+    if light() { (0xEAEEF5, 0.82) } else { (0x101014, 0.30) }
+}
+
+/// Kenar çubuğunun zemin üstüne binen tonu: içerikten bir basamak koyu.
+pub fn side() -> (u32, f32) {
+    if light() { (TINT, 0.045) } else { (0x000000, 0.12) }
 }
 
 /// Yazı rengi ve alfası: soluk basamaklar AA'ya çıkar, doygun renk koyulaşır.
@@ -563,6 +574,22 @@ mod tests {
     fn pale_fills_never_turn_gray() {
         assert_eq!(surface(0xFFFFFF, 0.045).0, 0xFFFFFF);
         assert_eq!(surface(0xFFFFFF, 0.10).0, TINT);
+    }
+
+    #[test]
+    fn light_window_has_three_steps() {
+        LIGHT.store(true, Ordering::Relaxed);
+        let ((bc, ba), (sc, sa)) = (base(), side());
+        LIGHT.store(false, Ordering::Relaxed);
+        let ground = over(bc, ba, 0xF5F5F5);
+        let bar = over(sc, sa, ground);
+        let (cc, ca) = surface(0xFFFFFF, 0.045);
+        let card = over(cc, ca, ground);
+        let sum = |c: u32| { let (r, g, b) = split(c); r as u32 + g as u32 + b as u32 };
+        assert!(sum(bar) < sum(ground) && sum(ground) + 30 < sum(card));
+        // En soluk yazı basamağı en koyu zeminde de okunur.
+        let (c, a) = writing(0xFFFFFF, 0.45);
+        assert!(contrast(over(c, a, bar), bar) >= 4.5);
     }
 
     #[test]

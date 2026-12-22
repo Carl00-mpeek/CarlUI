@@ -88,8 +88,8 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
     );
     f.toggle(
         p,
-        t!("Uygulamalarda doldurma", "Fill in apps"),
-        t!("Steam, Discord gibi uygulamaların giriş ekranında \"Vault\" düğmesi çıkar; kayıt seçince giriş bilgisi yazılır. Oyunlarda görünmez.", "A \"Vault\" button appears on the sign-in screen of apps like Steam or Discord; picking an item types the login. Never shown over games."),
+        t!("Uygulamalarda \"Vault\" düğmesi", "\"Vault\" button in apps"),
+        t!("Steam, Discord gibi uygulamaların giriş ekranında \"Vault\" düğmesi çıkar; kayıt seçince giriş bilgisi yazılır. Kapatınca düğme hiç çıkmaz, kasa uygulamalara yazmaz. Oyunlarda görünmez.", "A \"Vault\" button appears on the sign-in screen of apps like Steam or Discord; picking an item types the login. Turned off, the button never appears and the vault doesn't type into apps. Never shown over games."),
         c.app_fill,
         |c| c.vault.app_fill ^= true,
     );

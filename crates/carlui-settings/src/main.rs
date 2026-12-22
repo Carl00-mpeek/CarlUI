@@ -92,6 +92,8 @@ pub enum Act {
     SensorsSetup,
     /// Yönetici uygulamalarında Win tuşu yardımcısını aç (true) / kapat.
     AdminKeys(bool),
+    /// Windows 10'da yuvarlak pencere köşelerini aç (true) / kapat.
+    DwmCorners(bool),
     /// Yapay zekâ modelini indir (true) ya da sil (false).
     Model(&'static str, bool),
     /// İçerik alanı (tekerlek kaydırma hedefi).
@@ -230,6 +232,7 @@ impl App {
         // Başka bir yere tıklamak arama kutusundan çıkar (sorgu ve sonuçlar kalır).
         if !matches!(a, Act::SearchFocus | Act::SearchClear) {
             self.search.focus = false;
+            self.search.all.clear();
         }
         if !matches!(a, Act::ResetSection(..)) {
             meta::disarm();
@@ -237,6 +240,7 @@ impl App {
         match a {
             Act::SearchFocus => {
                 self.search.focus = true;
+                self.search.all.clear();
                 self.search.since = Instant::now();
                 self.input = None;
                 unsafe {
@@ -252,7 +256,10 @@ impl App {
                 self.act(Act::Page(pg));
                 // Satır başlığın biraz altında dursun; sayfa sonunu aşarsa
                 // çizimde sınıra çekilir.
-                self.scroll.insert(pg, (y - 24.0).max(0.0));
+                let to = (y - 24.0).max(0.0);
+                self.scroll.insert(pg, to);
+                // Atlanan yere kaymadan, doğrudan varılır.
+                tween::set(scroll_key(place_of(pg)), to);
                 self.flash = (h > 0.0).then(|| (pg, y, h, Instant::now()));
             }
             Act::ResetSection(pg, title) => match meta::reset_click(&self.cfg, pg, &title) {
@@ -336,6 +343,7 @@ impl App {
             }
             Act::SensorsSetup => pages::sensors::setup(self.hwnd),
             Act::AdminKeys(on) => pages::admin_keys::set(self.hwnd, on),
+            Act::DwmCorners(on) => pages::dwm_corners::set(self.hwnd, on),
             Act::Studio => {
                 let _ = std::process::Command::new(carlui_core::paths::sibling_exe("carlui-convert.exe")).arg("--studio").spawn();
             }
@@ -395,6 +403,7 @@ impl App {
                 1 | 2 => {
                     if let Some(i) = self.input.as_mut() {
                         i.field = k - 1;
+                        i.all.clear();
                     }
                 }
                 3 => self.submit_input(),
@@ -436,6 +445,14 @@ impl App {
             self.save();
         } else {
             self.input = Some(i);
+        }
+    }
+
+    /// Yazılan alanda Ctrl+A ile seçilmiş yazı var mı?
+    fn text_selected(&self) -> bool {
+        match &self.input {
+            Some(i) => i.all.on(),
+            None => self.search.focus && self.search.all.on(),
         }
     }
 
@@ -605,8 +622,8 @@ impl App {
             let mut p = P { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: carlui_ui::tone::accent(self.accent) };
             // Zemin ve kenar çubuğu başlık şeridine de uzanır: pencere tek parça görünür.
             let up = band as f32 / s;
-            p.fill(R::new(0.0, -up, w, h + up), 0x101014, 0.30);
-            p.fill(R::new(0.0, -up, SIDEBAR, h + up), 0x000000, 0.12);
+            p.base(R::new(0.0, -up, w, h + up));
+            p.side(R::new(0.0, -up, SIDEBAR, h + up));
             if band > 0 {
                 carlui_ui::caption::draw(&base, self.hwnd);
             }
@@ -619,19 +636,29 @@ impl App {
             let clip = R::new(SIDEBAR, 66.0, w - SIDEBAR, h - 66.0);
             p.hit(clip, Act::Scroll);
             let start = p.hits.len();
-            let scroll = if searching { self.search.scroll } else { self.scroll.get(&self.page).copied().unwrap_or(0.0) };
-            let slide = tween::to(tween::key("page"), 0.0, 13.0);
-            let top = clip.y + 4.0 - scroll + slide;
-            let mut f = Flow::new(x, top, cw);
             // Anahtarlar sayfaya ve içeriğe göre anahtarlanır: sayfa değişince ya da
             // kaydırınca önceki öğenin durumundan "açılıp kapanma" oynamaz.
-            let place = if searching { 100 } else { Page::ALL.iter().position(|pg| *pg == self.page).unwrap_or(0) as u64 + 1 };
+            let place = if searching { 100 } else { place_of(self.page) };
+            let target = if searching { self.search.scroll } else { self.scroll.get(&self.page).copied().unwrap_or(0.0) };
+            let scroll = tween::glide(scroll_key(place), target, 18.0);
+            let slide = tween::to(tween::key("page"), 0.0, 13.0);
+            // Tam piksele oturur: yazı piksele yuvarlanır, kutular yuvarlanmaz;
+            // ara konumda ikisi birbirine göre titrerdi.
+            let top = ((clip.y + 4.0 - scroll + slide) * s).round() / s;
+            let mut f = Flow::new(x, top, cw);
             tween::place(place, x, f.y);
+            // Saydamlık katmanı yalnız geçiş sürerken; kaydırırken boşuna yük olmasın.
+            // Kareli eğri: yeni sayfa boş bir kareyle değil, seçilir biçimde başlar.
+            let fade = (1.0 - (slide / 18.0).powi(2)).clamp(0.0, 1.0);
+            let layer = fade < 0.995;
             unsafe {
                 base.PushAxisAlignedClip(&clip.d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
-                let lp = D2D1_LAYER_PARAMETERS { contentBounds: clip.d2d(), opacity: (1.0 - slide / 18.0).clamp(0.0, 1.0), maskTransform: Default::default(), ..Default::default() };
-                base.PushLayer(&lp, None);
+                if layer {
+                    let lp = D2D1_LAYER_PARAMETERS { contentBounds: clip.d2d(), opacity: fade, maskTransform: Default::default(), ..Default::default() };
+                    base.PushLayer(&lp, None);
+                }
             }
+            carlui_ui::paint::view(Some((clip.y, clip.bottom())));
             if searching {
                 find::paint(self, &mut p, &mut f);
                 f.flush(&mut p);
@@ -650,9 +677,12 @@ impl App {
                     }
                 }
             }
+            carlui_ui::paint::view(None);
             tween::place(0, 0.0, 0.0);
             unsafe {
-                base.PopLayer();
+                if layer {
+                    base.PopLayer();
+                }
                 base.PopAxisAlignedClip();
             }
             // Kırpılan (görünmeyen) kısımlar tıklanamaz.
@@ -664,14 +694,14 @@ impl App {
                     p.hits.push((R::new(r.x, top, r.w, bottom - top), a));
                 }
             }
-            let content = f.y + scroll - clip.y + 24.0;
+            let content = f.y - top + 28.0;
             let max = (content - clip.h).max(0.0);
             if searching {
                 self.search.max_scroll = max;
             } else {
                 self.max_scroll.insert(self.page, max);
                 // Aramadan atlanan satır sayfa sonuna yakınsa kaydırma sınıra çekilir.
-                if scroll > max + 0.5 && slide < 0.5 {
+                if target > max + 0.5 {
                     self.scroll.insert(self.page, max);
                     self.invalidate();
                 }
@@ -698,8 +728,13 @@ impl App {
             if rt.EndDraw(None, None).is_err() {
                 self.rt = None;
             }
-            // Oturmamış animasyon varsa bir sonraki kare (~60 fps); yoksa boşta.
-            if tween::busy() || self.flash.is_some() {
+            // Oturmamış animasyon varsa hemen bir sonraki kare: hızı EndDraw'un
+            // beklediği ekran yenilemesi belirler. Zamanlayıcı 16 ms yerine
+            // 15-31 ms'de bir gelip hareketi düzensizleştiriyordu. Yoksa boşta.
+            if tween::busy() {
+                let _ = KillTimer(self.hwnd, TIMER_ANIM);
+                self.invalidate();
+            } else if self.flash.is_some() {
                 SetTimer(self.hwnd, TIMER_ANIM, 16, None);
             } else if let Some(d) = info_wake {
                 // Üstüne gelinen "i" düğmesinin baloncuğu bekleme bitince açılsın.
@@ -749,6 +784,15 @@ impl App {
         p.text(carlui_core::t!("Ayar dosyasını aç", "Open settings file"), R::new(r.x + 42.0, r.y, r.w - 50.0, r.h), 12.5, false, TEXT, 0.6, Align::Left);
         p.hit(r, Act::OpenFile);
     }
+}
+
+/// Sayfanın animasyon anahtarlarındaki kimliği (arama sonuçları 100).
+fn place_of(page: Page) -> u64 {
+    Page::ALL.iter().position(|pg| *pg == page).unwrap_or(0) as u64 + 1
+}
+
+fn scroll_key(place: u64) -> u64 {
+    tween::key(("scroll", place))
 }
 
 /// Fare noktası (fiziksel piksel); Windows 10 camında başlık şeridi düşülür.
@@ -831,6 +875,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     None => {
                         a.stop_recording();
                         a.search.focus = false;
+                        a.search.all.clear();
                         info::dismiss();
                         a.invalidate();
                     }
@@ -882,6 +927,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             });
             LRESULT(0)
         }
+        // Ctrl+A ile seçili yazıda Delete, Geri gibi hepsini siler.
+        WM_KEYDOWN if wp.0 == VK_DELETE.0 as usize && with_app(|a| a.text_selected()) == Some(true) => wnd_proc(hwnd, WM_CHAR, WPARAM(0x08), lp),
         WM_CHAR => {
             // Esc önce açık açıklama baloncuğunu kapatır (formu değil).
             if wp.0 == 0x1B && info::dismiss() {

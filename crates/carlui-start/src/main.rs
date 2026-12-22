@@ -110,6 +110,8 @@ pub struct App {
     max_scroll: f32,
     pub filter: String,
     pub rename: Option<String>,
+    /// Ctrl+A ile yazılan alanın (klasör adı ya da süzgeç) tamamı seçili.
+    pub all: carlui_ui::select::All,
     /// Basılan öğe ve basma noktası; imleç biraz kayınca sürükleme başlar.
     pub press: Option<(Option<usize>, usize, (f32, f32))>,
     drag: bool,
@@ -172,6 +174,7 @@ impl App {
         self.view = v;
         self.scroll = 0.0;
         self.rename = None;
+        self.all.clear();
         if let View::Add(_) = v {
             self.filter.clear();
             if self.index.is_none() {
@@ -193,6 +196,7 @@ impl App {
         self.view = View::Home;
         self.scroll = 0.0;
         self.rename = None;
+        self.all.clear();
         self.press = None;
         self.drag = false;
         self.scale = unsafe { GetDpiForWindow(self.hwnd) }.max(96) as f32 / 96.0;
@@ -523,6 +527,22 @@ impl App {
     // ---- klavye -------------------------------------------------------------
 
     fn char(&mut self, c: u16) {
+        let done = match (self.rename.as_mut(), self.view) {
+            (Some(s), _) => self.all.apply(s, c as u32, false),
+            (None, View::Add(_)) => {
+                let done = self.all.apply(&mut self.filter, c as u32, false);
+                if done && self.filter.is_empty() {
+                    self.scroll = 0.0;
+                    self.refresh_list();
+                }
+                done
+            }
+            _ => false,
+        };
+        if done {
+            self.invalidate();
+            return;
+        }
         match c {
             0x1B => {
                 if self.rename.take().is_some() {
@@ -712,6 +732,7 @@ fn main() -> Result<()> {
             max_scroll: 0.0,
             filter: String::new(),
             rename: None,
+            all: Default::default(),
             press: None,
             drag: false,
             index: None,

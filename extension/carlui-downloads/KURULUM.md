@@ -101,7 +101,7 @@ Site girişte e-postana kod yollayınca kod kutusunun yanında **Vault: 123456**
   "Doğrulama"…) ada kasaya kod sorar. Kod gelince düğme **Kod 123456** olur;
   önce kod kutusuna tıkla, sonra düğmeye bas, kod harf harf yazılır. Uygulamanın
   sitesinden gelen posta (Steam → steampowered.com) öne alınır. Ayarlar → Carl
-  Vault → "Uygulamalarda doldurma" kapalıysa çıkmaz. Kasa kapalıyken ada kasayı
+  Vault → "Uygulamalarda Vault düğmesi" kapalıysa çıkmaz. Kasa kapalıyken ada kasayı
   açmaz.
 
 **Bir kez kurulum (yaklaşık 5 dakika).** Google, Gmail'i okuyan her uygulamanın

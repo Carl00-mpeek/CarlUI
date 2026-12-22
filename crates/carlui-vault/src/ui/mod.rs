@@ -140,7 +140,7 @@ pub fn date(secs: u64) -> String {
 
 /// Tüm pencereyi çizer; kaydırılabilir içeriğin taşan yüksekliğini döner.
 pub fn paint(app: &App, p: &mut P, w: f32, h: f32) -> f32 {
-    p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
+    p.base(R::new(0.0, 0.0, w, h));
     let over = match &app.view {
         View::Setup => lock::setup(app, p, w, h),
         View::ShowRecovery { key, .. } => lock::show_recovery(app, p, w, h, key),

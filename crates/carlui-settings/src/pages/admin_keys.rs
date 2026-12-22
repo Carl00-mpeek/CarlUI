@@ -83,28 +83,37 @@ pub fn set(owner: HWND, on: bool) {
 }
 
 fn run(owner: HWND, on: bool) -> Option<String> {
-    let file = HSTRING::from(carlui_core::paths::sibling_exe("carlui-dock.exe").as_os_str());
+    match elevate(owner, "carlui-dock.exe", if on { w!("--admin-keys-install") } else { w!("--admin-keys-uninstall") }) {
+        Ok(0) => None,
+        Ok(_) => Some(t!("Görev kaydedilemedi; dock-admin günlüğüne bak.", "Couldn't register the task; check the dock-admin log.").to_string()),
+        Err(e) => Some(e),
+    }
+}
+
+/// Yandaki `exe`yi yönetici izniyle çalıştırıp çıkış kodunu bekler.
+pub(super) fn elevate(owner: HWND, exe: &str, args: PCWSTR) -> std::result::Result<u32, String> {
+    let file = HSTRING::from(carlui_core::paths::sibling_exe(exe).as_os_str());
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
         hwnd: owner,
         lpVerb: w!("runas"),
         lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: if on { w!("--admin-keys-install") } else { w!("--admin-keys-uninstall") },
+        lpParameters: args,
         nShow: SW_HIDE.0,
         ..Default::default()
     };
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut info) {
-            return Some(if e.code() == ERROR_CANCELLED.to_hresult() { t!("Yönetici izni verilmedi.", "Admin rights were declined.").to_string() } else { e.message().to_string() });
+            return Err(if e.code() == ERROR_CANCELLED.to_hresult() { t!("Yönetici izni verilmedi.", "Admin rights were declined.").to_string() } else { e.message().to_string() });
         }
         if info.hProcess.is_invalid() {
-            return None;
+            return Ok(0);
         }
         WaitForSingleObject(info.hProcess, 60_000);
         let mut code = 0u32;
-        let got = GetExitCodeProcess(info.hProcess, &mut code).is_ok();
+        let _ = GetExitCodeProcess(info.hProcess, &mut code);
         let _ = CloseHandle(info.hProcess);
-        (got && code != 0).then(|| t!("Görev kaydedilemedi; dock-admin günlüğüne bak.", "Couldn't register the task; check the dock-admin log.").to_string())
+        Ok(code)
     }
 }

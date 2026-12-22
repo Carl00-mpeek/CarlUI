@@ -61,11 +61,13 @@ pub struct Input {
     pub error: Option<String>,
     /// İmleç yanıp sönmesi için.
     pub since: Instant,
+    /// Ctrl+A ile odaktaki alanın yazısı seçili.
+    pub all: carlui_ui::select::All,
 }
 
 impl Input {
     pub fn new(kind: Form) -> Self {
-        Self { kind, name: String::new(), url: String::new(), field: 0, error: None, since: Instant::now() }
+        Self { kind, name: String::new(), url: String::new(), field: 0, error: None, since: Instant::now(), all: Default::default() }
     }
 
     fn cur(&mut self) -> &mut String {
@@ -75,6 +77,11 @@ impl Input {
     /// Bir karakteri işler. Dönüş: Some(true) ekle, Some(false) vazgeç, None sürüyor.
     pub fn char(&mut self, hwnd: HWND, c: u32) -> Option<bool> {
         self.since = Instant::now();
+        let text = if self.field == 0 { &mut self.name } else { &mut self.url };
+        if self.all.apply(text, c, self.kind == Form::SoloistKey) {
+            self.error = None;
+            return None;
+        }
         match c {
             0x0D => return Some(true),
             0x1B => return Some(false),

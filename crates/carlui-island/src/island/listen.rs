@@ -253,7 +253,7 @@ impl Island {
         let row = (BAR * s).round();
         let ask = matches!(l.stage, ListenStage::Review | ListenStage::Edit);
         if !l.status.is_empty() {
-            let (st, sw, sh) = self.label(gfx, l.status, 12.5, false, if ask { fw - 210.0 * s } else { fw - 16.0 * s }, 0.66)?;
+            let (st, sw, sh) = self.label_wrap(gfx, l.status, 12.5, false, if ask { fw - 210.0 * s } else { fw - 16.0 * s }, row, 0.66)?;
             Self::place(&st, if ask { pad + 8.0 * s } else { pad + (fw - sw) / 2.0 }, y + (row - sh) / 2.0)?;
             kids.InsertAtTop(&st)?;
         }

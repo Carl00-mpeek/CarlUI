@@ -94,6 +94,16 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
         }
     }
 
+    // Windows 10 köşe kancası (ayarlardan açıldıysa); kendi klasörü Program Files'ta.
+    let corners = dir.join(carlui_core::dwm_corners::EXE);
+    if corners.exists() && (carlui_core::dwm_corners::state_file().exists() || shell::run_hidden("schtasks", &["/Query", "/TN", carlui_core::dwm_corners::TASK]).is_some()) {
+        match shell::run_elevated(HWND(rep.hwnd as _), &corners, "--uninstall") {
+            shell::Elevated::Done(_) => {}
+            shell::Elevated::Declined => notes.push(t!("Yuvarlak pencere köşeleri kaldırılmadı (yönetici izni verilmedi)", "Rounded window corners not removed (admin rights declined)").into()),
+            shell::Elevated::Failed(e) => notes.push(t!(format!("Yuvarlak pencere köşeleri kaldırılamadı: {e}"), format!("Couldn't remove rounded window corners: {e}"))),
+        }
+    }
+
     rep.step(t!("Kısayollar ve kayıtlar kaldırılıyor", "Removing shortcuts and registry entries"), 0.55);
     if let Some(m) = shell::menu_dir() {
         // Kurulum hangi dilde yapıldıysa o adlar; ikisi de denenir.

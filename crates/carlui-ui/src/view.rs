@@ -199,7 +199,7 @@ impl<V: View> Host<V> {
             let mut p = Painter { rt: &base, fonts: &self.fonts, mouse: self.mouse, hits: &mut hits, accent: self.accent };
             let (w, h) = (pw as f32 / s, ph as f32 / s);
             if !body {
-                p.fill(R::new(0.0, 0.0, w, h), 0x101014, 0.30);
+                p.base(R::new(0.0, 0.0, w, h));
             }
             // Windows 10 camında başlık şeridi istemci alanındadır (bkz. `caption`):
             // ad ve simge oraya çizilir, içerik şeridin altından başlar.

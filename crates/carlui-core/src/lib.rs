@@ -15,6 +15,7 @@ pub mod corner;
 pub mod crash;
 pub mod displays;
 pub mod dpapi;
+pub mod dwm_corners;
 pub mod filedlg;
 pub mod folders;
 pub mod cursor;

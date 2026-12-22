@@ -143,7 +143,8 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   zip files (on all cores, without wasting time on files that are already
   compressed). Files changed from inside a zip are saved back into it, and an
   optional right-click menu on the desktop and in Explorer compresses to ZIP, 7z
-  or RAR (RAR needs WinRAR). Files dragged in from Explorer go to the folder or quick-access
+  or RAR (RAR needs WinRAR). Right-click an empty area to create a new folder,
+  text document or image. Files dragged in from Explorer go to the folder or quick-access
   item under the mouse, which is highlighted (Ctrl copies, Shift moves). Click
   the address bar to type a path (Tab completes); right-click it to copy the
   location. In other apps' Open/Save dialogs, **Pick with Carl** lets you
@@ -250,7 +251,9 @@ voice-over). You're asked about this before it downloads.
 
 **Requirements:** Windows 10 or Windows 11, 64-bit.
 On Windows 10 everything works; only the look differs a little: the glass
-blur becomes a solid, slightly transparent layer, window corners stay square,
+blur becomes a solid, slightly transparent layer, other apps' window corners stay
+square (an experimental, off-by-default setting rounds them on one supported
+Windows 10 version; read its warning about anti-cheats first),
 and icons use Segoe MDL2 Assets and text uses Segoe UI when the Windows 11
 fonts aren't installed.
 
@@ -268,7 +271,7 @@ online for things you ask for (currency rates, translation, web search,
 downloads, the daily update check). All of the source code is in this repo.
 
 A [VirusTotal scan](https://www.virustotal.com/gui/file/3563d3310a40bc053c981eb4d83b9694dc96d62a26b3439e282ff4ace31e3597)
-of the current installer: 68 of 71 engines, including Microsoft Defender,
+of an earlier installer (November 2026): 68 of 71 engines, including Microsoft Defender,
 found it clean. Only ESET's generic "Kryptik" heuristic, Bkav and SecureAge
 flagged it, all common false positives for unsigned installers. You can
 compare the SHA-256 of your download with the one on the Releases page.

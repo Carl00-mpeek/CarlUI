@@ -128,10 +128,16 @@ pub fn make(p: &Pixels) -> Option<HCURSOR> {
         let mut bits = std::ptr::null_mut();
         let color = CreateDIBSection(None, &bi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         std::ptr::copy_nonoverlapping(p.px.as_ptr(), bits as *mut u8, p.w * p.h * 4);
-        // Boş AND maskesi: görünürlüğü alfa belirler.
+        // AND maskesi `curfile`daki gibi: tam opak olmayan piksel 1 (yoksa
+        // ışımanın kenarında siyah hale kalır).
         let row = p.w.div_ceil(16) * 2;
-        let zeros = vec![0u8; row * p.h];
-        let mask = CreateBitmap(p.w as i32, p.h as i32, 1, 1, Some(zeros.as_ptr() as *const _));
+        let mut bits = vec![0u8; row * p.h];
+        for (i, q) in p.px.as_chunks::<4>().0.iter().enumerate() {
+            if q[3] < 255 {
+                bits[i / p.w * row + i % p.w / 8] |= 0x80 >> (i % p.w % 8);
+            }
+        }
+        let mask = CreateBitmap(p.w as i32, p.h as i32, 1, 1, Some(bits.as_ptr() as *const _));
         let ii = ICONINFO { fIcon: false.into(), xHotspot: p.hot.0, yHotspot: p.hot.1, hbmMask: mask, hbmColor: color };
         let h = CreateIconIndirect(&ii);
         let _ = DeleteObject(color);
@@ -191,6 +197,21 @@ impl Drop for Swap {
     }
 }
 
+/// Saydam kenarları atar; sıcak nokta içeride kalır. Büyük imlecin her karesi
+/// kopyalandığı için boş alan taşınmasın.
+pub fn crop(p: &Pixels) -> Pixels {
+    let (hx, hy) = ((p.hot.0 as usize).min(p.w - 1), (p.hot.1 as usize).min(p.h - 1));
+    let (mut x0, mut y0, mut x1, mut y1) = (hx, hy, hx, hy);
+    for (i, q) in p.px.as_chunks::<4>().0.iter().enumerate() {
+        if q[3] > 0 {
+            let (x, y) = (i % p.w, i / p.w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let px = (y0..=y1).flat_map(|y| &p.px[(y * p.w + x0) * 4..(y * p.w + x1 + 1) * 4]).copied().collect();
+    Pixels { w: x1 + 1 - x0, h: y1 + 1 - y0, hot: ((hx - x0) as u32, (hy - y0) as u32), px }
+}
+
 /// Çift doğrusal büyütme/küçültme (düz alfayı ağırlık sayarak, kenarlarda
 /// renk kirlenmesin). Sıcak nokta da ölçeklenir.
 pub fn scale(p: &Pixels, w: usize, h: usize) -> Pixels {
@@ -210,6 +231,9 @@ pub fn scale(p: &Pixels, w: usize, h: usize) -> Pixels {
             let (x0, y0) = (fx.floor() as i32, fy.floor() as i32);
             let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
             let (a, b, c, d) = (get(x0, y0), get(x0 + 1, y0), get(x0, y0 + 1), get(x0 + 1, y0 + 1));
+            if a[3] + b[3] + c[3] + d[3] == 0.0 {
+                continue;
+            }
             let mut v = [0f32; 4];
             for k in 0..4 {
                 let top = a[k] + (b[k] - a[k]) * tx;
@@ -252,6 +276,16 @@ mod tests {
         assert_eq!((out[3], out[7]), (255, 0));
         let alpha = vec![0, 0, 0, 200, 0, 0, 0, 0];
         assert_eq!(from_color(alpha.clone(), &[]), alpha);
+    }
+
+    #[test]
+    fn kirpma_goruneni_ve_sicak_noktayi_tutar() {
+        // 5×4, görünen tek piksel (3, 2), sıcak nokta (1, 1).
+        let mut px = vec![0u8; 5 * 4 * 4];
+        px[(2 * 5 + 3) * 4..][..4].copy_from_slice(&[1, 2, 3, 255]);
+        let c = crop(&Pixels { w: 5, h: 4, hot: (1, 1), px });
+        assert_eq!((c.w, c.h, c.hot), (3, 2, (0, 0)));
+        assert_eq!(&c.px[(3 + 2) * 4..], &[1, 2, 3, 255]);
     }
 
     #[test]

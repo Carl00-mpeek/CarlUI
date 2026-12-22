@@ -1,7 +1,7 @@
 //! Sallayınca büyüt (KDE Plasma'daki gibi): fare yerinde ileri geri
 //! sallanınca imleç yumuşakça 3 katına çıkar; sallamaya devam edildikçe her
-//! yeni sallamada bir kat daha büyür. Sallama bırakılınca 2 saniye büyük
-//! kalır, sonra yumuşakça eski boyutuna döner.
+//! yeni sallamada bir kat daha büyür; ok ekranı kaplayana kadar sınır yoktur.
+//! Sallama bırakılınca 2 saniye büyük kalır, sonra yumuşakça eski boyutuna döner.
 //!
 //! Hareket ham girdiyle (`WM_INPUT`) izlenir; zamanlayıcı yalnızca imleç
 //! büyükken çalışır. Büyük kareler önceden hazırlanır (CarlUI imleci için
@@ -129,7 +129,7 @@ impl Anim {
 }
 
 /// Bir sallamadan sonra varılacak kat: ilk sallamada `FIRST`, sonra her
-/// sallamada bir kat fazlası, `max`'ı geçmeden.
+/// sallamada bir kat fazlası. `max`: okun ekranı kapladığı kat.
 fn next_target(target: f32, max: f32) -> f32 {
     let k = if target <= 1.0 { FIRST } else { target + STEP };
     k.min(max)
@@ -154,7 +154,7 @@ impl Grow {
     /// `k` katına en yakın kademeyi gösterir (değiştiyse).
     fn show(&mut self, k: f32) {
         let i = self.frames.level(k);
-        if self.shown != Some(i) {
+        if self.shown != Some(i) || self.frames.sharper(i) {
             if let Some(f) = self.frames.frame(i) {
                 self.swap.show(f);
             }
@@ -488,6 +488,8 @@ mod tests {
         }
         assert_eq!(seen, [3.0, 4.0, 5.0, 6.0, 6.0]);
         assert_eq!(next_target(1.0, 2.5), 2.5);
+        // Eskiden 32 piksellik imleç 8 katta (256 piksel) dururdu.
+        assert_eq!(next_target(8.0, 64.0), 9.0);
     }
 
     #[test]

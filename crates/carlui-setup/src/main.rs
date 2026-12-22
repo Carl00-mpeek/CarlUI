@@ -336,7 +336,7 @@ impl App {
                 p.fill(R::new(0.0, 0.0, view::W, view::H), 0x202028, 1.0);
             }
             if !body {
-                p.fill(R::new(0.0, 0.0, view::W, view::H), 0x101014, 0.30);
+                p.base(R::new(0.0, 0.0, view::W, view::H));
             }
             self.draw(&mut p, logo.as_ref(), wall.as_ref());
             if band > 0 {

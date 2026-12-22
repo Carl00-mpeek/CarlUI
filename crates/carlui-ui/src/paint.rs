@@ -106,11 +106,31 @@ pub fn rgb(c: u32, a: f32) -> D2D1_COLOR_F {
 pub struct Fonts {
     dw: IDWriteFactory,
     cache: RefCell<HashMap<(u32, bool, Align, bool), IDWriteTextFormat>>,
+    /// Ölçülmüş yazı genişlikleri; kaydırırken aynı satırlar her karede yeniden
+    /// ölçülmesin (satıra bölme sözcük sözcük ölçer).
+    widths: RefCell<HashMap<u64, f32>>,
+}
+
+thread_local! {
+    /// Görünen dikey aralık; verilmişse dışında kalan yazılar çizilmez.
+    static VIEW: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Kırpılmış, kaydırılan içerik çizilirken görünen dikey aralığı bildirir
+/// (`None`: sınır yok). Uzun sayfanın görünmeyen yazıları kareye yük olmaz;
+/// yerleşim ve tıklama alanları değişmez.
+pub fn view(range: Option<(f32, f32)>) {
+    VIEW.with(|v| v.set(range));
+}
+
+fn unseen(r: R) -> bool {
+    // Pay: simge kutusundan taşabilir.
+    VIEW.with(|v| v.get()).is_some_and(|(top, bottom)| r.bottom() + 24.0 < top || r.y - 24.0 > bottom)
 }
 
 impl Fonts {
     pub fn new() -> Result<Self> {
-        Ok(Self { dw: unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? }, cache: RefCell::default() })
+        Ok(Self { dw: unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? }, cache: RefCell::default(), widths: RefCell::default() })
     }
 
     fn get(&self, size: f32, bold: bool, align: Align, icon: bool) -> Option<IDWriteTextFormat> {
@@ -139,6 +159,21 @@ impl Fonts {
     }
 
     pub fn width(&self, s: &str, size: f32, bold: bool) -> f32 {
+        let key = crate::tween::key((s, size.to_bits(), bold));
+        if let Some(w) = self.widths.borrow().get(&key) {
+            return *w;
+        }
+        let w = self.measure(s, size, bold);
+        let mut known = self.widths.borrow_mut();
+        // Değişen yazılar (saat, yüzde) sonsuza dek birikmesin.
+        if known.len() >= 4096 {
+            known.clear();
+        }
+        known.insert(key, w);
+        w
+    }
+
+    fn measure(&self, s: &str, size: f32, bold: bool) -> f32 {
         let Some(f) = self.get(size, bold, Align::Left, false) else { return 0.0 };
         let w: Vec<u16> = s.encode_utf16().collect();
         unsafe {
@@ -241,6 +276,11 @@ impl<A: Clone> Painter<'_, A> {
         }
     }
 
+    /// Seçili yazının zemini (bkz. `select`); yazıdan önce çizilir. `w`: yazının eni.
+    pub fn marked(&self, r: R, w: f32) {
+        self.fill(R::new(r.x, r.y + r.h / 2.0 - 10.0, w.min(r.w).max(1.0), 20.0), self.accent, 0.45);
+    }
+
     /// Yuvarlak köşeli dolgu; köşe CarlUI'nin yumuşak ölçüsüne iner (`soft`).
     pub fn round(&self, r: R, rad: f32, c: u32, a: f32) {
         self.round_exact(r, soft(r, rad), c, a);
@@ -267,7 +307,19 @@ impl<A: Clone> Painter<'_, A> {
     /// Cam kart: hafif açık zemin + ince kenar.
     pub fn card(&self, r: R) {
         self.round(r, 6.0, 0xFFFFFF, 0.045);
-        self.outline(r, 6.0, 0xFFFFFF, 0.09);
+        self.outline(r, 6.0, 0xFFFFFF, if crate::tone::light() { 0.12 } else { 0.09 });
+    }
+
+    /// Pencerenin zemini (bkz. `tone::base`).
+    pub fn base(&self, r: R) {
+        let (c, a) = crate::tone::base();
+        crate::tone::literal(|| self.fill(r, c, a));
+    }
+
+    /// Kenar çubuğunun zemini; `base`in üstüne çizilir.
+    pub fn side(&self, r: R) {
+        let (c, a) = crate::tone::side();
+        crate::tone::literal(|| self.fill(r, c, a));
     }
 
     /// Üstünde durulan ya da seçili satır: vurgunun hafif tonu. `k` 0..1
@@ -277,12 +329,18 @@ impl<A: Clone> Painter<'_, A> {
     }
 
     pub fn text(&self, s: &str, r: R, size: f32, bold: bool, c: u32, a: f32, align: Align) {
+        if unseen(r) {
+            return;
+        }
         let (Some(f), Some(b)) = (self.fonts.get(size, bold, align, false), self.pen(c, a)) else { return };
         let w: Vec<u16> = s.encode_utf16().collect();
         unsafe { self.rt.DrawText(&w, &f, &r.d2d(), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL) };
     }
 
     pub fn glyph(&self, g: char, r: R, size: f32, c: u32, a: f32) {
+        if unseen(r) {
+            return;
+        }
         let (Some(f), Some(b)) = (self.fonts.get(size, false, Align::Center, true), self.pen(c, a)) else { return };
         let w: Vec<u16> = carlui_core::os::glyph(g).to_string().encode_utf16().collect();
         unsafe { self.rt.DrawText(&w, &f, &r.d2d(), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL) };

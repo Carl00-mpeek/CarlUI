@@ -24,7 +24,12 @@ pub fn paint(app: &App, p: &mut Painter, area: R) -> f32 {
     let mut x = area.x;
     x += p.toggle(x, y, t!("Windows öğelerini gizle", "Hide Windows items"), app.start_hide_windows, Act::StartHideWindows) + 24.0;
     if !app.filter.is_empty() {
-        p.text(&format!("{}: {}", t!("Filtre", "Filter"), app.filter), R::new(x, y, 300.0, 26.0), 12.5, false, TEXT, 0.7, Align::Left);
+        let label = format!("{}: ", t!("Filtre", "Filter"));
+        if app.filter_all.on() {
+            let lw = p.fonts.width(&label, 12.5, false);
+            p.marked(R::new(x + lw, y, 300.0 - lw, 26.0), p.fonts.width(&app.filter, 12.5, false));
+        }
+        p.text(&format!("{label}{}", app.filter), R::new(x, y, 300.0, 26.0), 12.5, false, TEXT, 0.7, Align::Left);
         p.hit(R::new(x, y, 300.0, 26.0), Act::ClearFilter);
     }
 

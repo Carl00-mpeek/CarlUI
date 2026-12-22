@@ -359,23 +359,27 @@ impl Island {
             let tx = PAD * s + ipx + 11.0 * s;
             let tmax = w - tx - PAD * s - 34.0 * s;
             let (at, aw, _) = self.label(gfx, &n.at, 10.5, false, 60.0 * s, 0.42)?;
-            let (ti, _, tih) = self.label(gfx, &n.title, 13.0, true, tmax - aw - 6.0 * s, 0.95)?;
+            let title_w = tmax - aw - 6.0 * s;
+            let (mut ti, _, mut tih) = self.label(gfx, &n.title, 13.0, true, title_w, 0.95)?;
+            // Uygulama adı grup başlığında; satırda yalnızca içerik.
+            let sub = if n.body.is_empty() { n.app.clone() } else { n.body.clone() };
+            // Sığmayan metin: ok ya da metne tıklayınca satır büyür, tamamı sarılarak görünür.
+            let over = |text: &str, size: f32, bold: bool, room: f32| text.contains('\n') || self.text.measure(text, size * s, bold) > room + 1.0;
+            let long = n.shot.is_none() && (over(&sub, 11.5, false, tmax) || over(&n.title, 13.0, true, title_w));
+            let open = long && hv.open_notes.contains(&n.id);
+            let mut rh = rh;
+            if open {
+                let one = tih;
+                (ti, _, tih) = self.label_wrap(gfx, &n.title, 13.0, true, title_w, 120.0 * s, 0.95)?;
+                rh += (tih - one).max(0.0);
+            }
             Self::place(&ti, tx, y + 8.0 * s)?;
             Self::place(&at, tx + tmax - aw, y + 10.0 * s)?;
             kids.InsertAtTop(&ti)?;
             kids.InsertAtTop(&at)?;
-            // Uygulama adı grup başlığında; satırda yalnızca içerik.
-            let sub = if n.body.is_empty() { n.app.clone() } else { n.body.clone() };
             let by = y + 10.0 * s + tih;
             let (b, _, bh) = self.label(gfx, &sub, 11.5, false, tmax, 0.6)?;
             let gx = w - PAD * s - 22.0 * s;
-            let mut rh = rh;
-            // Sığmayan metin: ok ya da metne tıklayınca satır büyür, tamamı sarılarak görünür.
-            let long = n.shot.is_none() && {
-                let natural = self.text.ink(&sub, 11.5 * s, false, 100_000.0).map_or(0.0, |k| k.right - k.left);
-                natural > tmax + 1.0 || sub.contains('\n')
-            };
-            let open = long && hv.open_notes.contains(&n.id);
             if open {
                 let r = self.text.render_block(gfx, &sub, 11.5 * s, Some(tmax), 420.0 * s, 0.6)?;
                 kids.InsertAtTop(&self.sprite(&r.surface, r.width, r.height, tx, by)?)?;

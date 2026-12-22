@@ -6,6 +6,7 @@ use super::*;
 impl App {
     pub(super) fn apply_config(&mut self, cfg: Config) {
         island::set_date_format(&cfg.clock);
+        carlui_core::corner::set_soft(!cfg.dock.taskbar);
         let theme = Theme::from_config(&cfg.theme);
         self.island.apply_theme(&theme);
         self.pop.apply_theme(&theme);

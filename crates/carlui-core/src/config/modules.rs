@@ -4,7 +4,7 @@
 use super::*;
 
 /// Ekran görüntüsü (adadaki düzenleyici; kısayol: `shortcuts.screenshot`).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct ShotsConfig {
     /// Enter'a basınca (ve özel tam ekran oyunda) ne yapılır.
@@ -17,16 +17,12 @@ pub struct ShotsConfig {
     /// simge durumuna düşebilir ya da düzenleyici görünmeyebilir.
     pub select_in_fullscreen: bool,
     /// Win+X: ekrandaki yazıyı seçip Ctrl+C ile kopyalama (Windows'un Win+X
-    /// menüsünün yerine).
+    /// menüsünün yerine). Varsayılan kapalı. Eski `text_select` anahtarı bilerek
+    /// okunmaz: varsayılanı açıktı ve herkesin dosyasına `true` yazılmıştı.
+    #[serde(rename = "win_x_text")]
     pub text_select: bool,
     /// Alan seçilince araç çubuğu beklenmeden panoya kopyala (varsayılan kapalı).
     pub copy_on_select: bool,
-}
-
-impl Default for ShotsConfig {
-    fn default() -> Self {
-        Self { action: ShotAction::default(), name: String::new(), format: ShotFormat::default(), select_in_fullscreen: false, text_select: true, copy_on_select: false }
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]

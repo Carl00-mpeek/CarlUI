@@ -16,6 +16,9 @@ use std::{
     time::Instant,
 };
 
+/// Bir karenin süresi (60 Hz).
+const STEP: f32 = 1.0 / 60.0;
+
 #[derive(Default)]
 struct State {
     on: bool,
@@ -24,6 +27,8 @@ struct State {
     dt: f32,
     frame: u64,
     busy: bool,
+    /// Kalan "sakin" kare: süresi bir kareden uzun sayılmaz (bkz. `frame`).
+    calm: u8,
 }
 
 thread_local! {
@@ -39,7 +44,14 @@ pub fn frame() {
     S.with(|s| {
         let mut s = s.borrow_mut();
         let now = Instant::now();
-        s.dt = s.last.map(|t| (now - t).as_secs_f32()).unwrap_or(0.016).clamp(0.0, 0.05);
+        s.dt = s.last.map(|t| (now - t).as_secs_f32()).unwrap_or(STEP).clamp(0.0, 0.05);
+        // Animasyonun ilk karesinde "geçen süre" boşta geçen zamandır; yeni
+        // sayfanın ilk çizimi de uzun sürer. İkisi de sayılsaydı hareketin
+        // yarıdan çoğu tek karede atlanır, geçiş takılmış gibi görünürdü.
+        if !s.busy || s.calm > 0 {
+            s.dt = s.dt.min(STEP);
+        }
+        s.calm = s.calm.saturating_sub(1);
         s.last = Some(now);
         s.frame += 1;
         s.busy = false;
@@ -83,6 +95,16 @@ pub fn at(tag: &str, x: f32, y: f32) -> u64 {
 /// Değeri hedefe yaklaştırır; `speed` büyüdükçe hızlı (12 ≈ 0,25 sn).
 /// Animasyon hızı ayarı hızı çarpar; hareket azaltılmışsa değer hemen hedefe atlar.
 pub fn to(k: u64, target: f32, speed: f32) -> f32 {
+    toward(k, target, speed, 0.004 * target.abs().max(1.0))
+}
+
+/// Piksel cinsinden konum (kaydırma) için `to`: hedefe varınca oturma payı
+/// değerin büyüklüğüne bağlı değildir, uzun sayfada son adım zıplamaz.
+pub fn glide(k: u64, target: f32, speed: f32) -> f32 {
+    toward(k, target, speed, 0.3)
+}
+
+fn toward(k: u64, target: f32, speed: f32, snap: f32) -> f32 {
     S.with(|s| {
         let mut s = s.borrow_mut();
         if !s.on {
@@ -95,7 +117,7 @@ pub fn to(k: u64, target: f32, speed: f32) -> f32 {
         };
         let e = s.values.entry(k).or_insert((target, frame));
         let mut v = e.0 + (target - e.0) * (1.0 - (-speed * dt).exp());
-        if (target - v).abs() < 0.004 * target.abs().max(1.0) {
+        if (target - v).abs() < snap {
             v = target;
         }
         *e = (v, frame);
@@ -120,6 +142,8 @@ pub fn set(k: u64, v: f32) {
         let f = s.frame;
         s.values.insert(k, (v, f));
         s.busy = true;
+        // Biri bekleme süresini, biri yeni içeriğin uzun ilk çizimini karşılar.
+        s.calm = 2;
     });
 }
 
@@ -132,6 +156,39 @@ mod tests {
         assert_eq!(rate(12.0, 1.0), Some(12.0));
         assert_eq!(rate(12.0, 0.5), Some(24.0));
         assert_eq!(rate(12.0, 0.0), None);
+    }
+
+    #[test]
+    fn slow_first_frames_do_not_eat_the_motion() {
+        enable();
+        frame();
+        set(7, 18.0);
+        for _ in 0..2 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            frame();
+            to(7, 0.0, 13.0);
+        }
+        // İki uzun kareden sonra yolun yarısından çoğu hâlâ önümüzde.
+        assert!(to(7, 0.0, 0.0) > 9.0);
+    }
+
+    #[test]
+    fn glide_ends_without_a_jump() {
+        enable();
+        frame();
+        glide(8, 0.0, 18.0);
+        let mut before = 0.0;
+        for _ in 0..400 {
+            frame();
+            S.with(|s| s.borrow_mut().dt = STEP);
+            let v = glide(8, 2000.0, 18.0);
+            if v == 2000.0 {
+                assert!(v - before < 1.0);
+                return;
+            }
+            before = v;
+        }
+        panic!("hedefe varmadı");
     }
 
     #[test]

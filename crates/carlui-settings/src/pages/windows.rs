@@ -59,6 +59,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         |v| format!("{v:.0} px"),
         |c, v| c.corners.gap = v as u32,
     );
+    super::dwm_corners::paint(p, f);
 }
 
 /// Bölge düzeni seçimi: her düğmede düzenin küçük bir önizlemesi, dörder dörder iki satır.
