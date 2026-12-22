@@ -8,6 +8,8 @@
 //!   Karıştırıcısı'ndaki kaydırıcıların aynısı) uygulama exe'sine göre
 //!   gruplanır; bir kaydırıcı o uygulamanın bütün oturumlarını birlikte ayarlar.
 
+use crate::volume_queue::{self, Target};
+use std::sync::Arc;
 use windows::{
     core::*,
     Win32::{
@@ -32,32 +34,26 @@ pub struct App {
     pub name: String,
     pub volume: f32,
     pub muted: bool,
-    ctls: Vec<ISimpleAudioVolume>,
+    ctls: Arc<Vec<AgileReference<ISimpleAudioVolume>>>,
 }
 
 impl App {
+    fn send(&self, volume: Option<f32>, muted: Option<bool>) {
+        volume_queue::send(&format!("app:{}", self.exe), Target::App(self.ctls.clone()), volume, muted);
+    }
+
     pub fn set_volume(&mut self, v: f32) {
         self.volume = v.clamp(0.0, 1.0);
-        for c in &self.ctls {
-            unsafe {
-                let _ = c.SetMasterVolume(self.volume, std::ptr::null());
-                if self.volume > 0.0 && self.muted {
-                    let _ = c.SetMute(false, std::ptr::null());
-                }
-            }
-        }
-        if self.volume > 0.0 {
+        let unmute = self.volume > 0.0 && self.muted;
+        if unmute {
             self.muted = false;
         }
+        self.send(Some(self.volume), unmute.then_some(false));
     }
 
     pub fn toggle_mute(&mut self) {
         self.muted = !self.muted;
-        for c in &self.ctls {
-            unsafe {
-                let _ = c.SetMute(self.muted, std::ptr::null());
-            }
-        }
+        self.send(None, Some(self.muted));
     }
 }
 
@@ -214,9 +210,10 @@ pub fn apps(max: usize) -> Vec<App> {
             let Ok(vol) = ctl.cast::<ISimpleAudioVolume>() else { continue };
             let v = vol.GetMasterVolume().unwrap_or(1.0);
             let m = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            let Ok(vol) = AgileReference::new(&vol) else { continue };
             if ctl2.IsSystemSoundsSession() == S_OK {
-                let s = system.get_or_insert_with(|| App { exe: String::new(), name: t!("Sistem sesleri", "System sounds").into(), volume: v, muted: m, ctls: Vec::new() });
-                s.ctls.push(vol);
+                let s = system.get_or_insert_with(|| App { exe: String::new(), name: t!("Sistem sesleri", "System sounds").into(), volume: v, muted: m, ctls: Arc::default() });
+                Arc::make_mut(&mut s.ctls).push(vol);
                 continue;
             }
             let exe = process_exe(ctl2.GetProcessId().unwrap_or(0));
@@ -224,10 +221,10 @@ pub fn apps(max: usize) -> Vec<App> {
                 continue;
             }
             match out.iter_mut().find(|a| a.exe.eq_ignore_ascii_case(&exe)) {
-                Some(a) => a.ctls.push(vol),
+                Some(a) => Arc::make_mut(&mut a.ctls).push(vol),
                 None => {
                     let name = crate::host::file_description(&exe).unwrap_or_default();
-                    out.push(App { exe, name, volume: v, muted: m, ctls: vec![vol] });
+                    out.push(App { exe, name, volume: v, muted: m, ctls: Arc::new(vec![vol]) });
                 }
             }
         }

@@ -16,6 +16,7 @@
 **Düzeltmeler**
 - **Kapanırken çökme:** Carl Dosyalar, Ayarlar ve diğer CarlUI pencerelerinin kapatılırken çökebilmesi giderildi.
 - **Ayarlar:** Sayfa geçişleri ve kaydırma daha akıcı.
+- **Ses kaydırıcısı:** Tepsi panelinde ses hızlı sağa sola çekilince takılmaması için ses artık arka planda ayarlanıyor.
 - **Açık tema:** Pencere, yan sütun ve kartlar birbirinden daha iyi ayrılıyor.
 - **Köşeler:** Minimal dock görünümünde ada, dock ve tepsi biraz daha yuvarlak.
 - **Tepsi:** Windows'un tepsisinde olup CarlUI'de görünmeyen simgeler için Windows'un kendi listesi de okunuyor.
@@ -44,6 +45,7 @@
 **Fixes**
 - **Crash on close:** Carl Files, Settings and other CarlUI windows could crash while closing.
 - **Settings:** Page changes and scrolling are smoother.
+- **Volume slider:** Volume is now set in the background, so dragging the slider quickly in the tray panel should no longer stutter.
 - **Light theme:** Windows, side columns and cards are easier to tell apart.
 - **Corners:** With the Minimal dock, the island, dock and tray are slightly rounder.
 - **Tray:** Windows' own tray list is now read too, for icons that showed in Windows but not in CarlUI.

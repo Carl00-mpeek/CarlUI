@@ -18,6 +18,7 @@ mod panel;
 mod quick;
 mod radio_watch;
 mod shell_list;
+mod volume_queue;
 mod wifi;
 
 use carlui_core::{
@@ -562,6 +563,7 @@ fn main() -> Result<()> {
         if let Some(a) = APP.with(|a| a.borrow_mut().take()) {
             a.host.request_icons();
         }
+        volume_queue::finish(std::time::Duration::from_millis(300));
         levels::flush();
         info!("tray kapandı");
     }

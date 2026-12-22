@@ -135,7 +135,7 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
-| 1.8.1 (2026-12-22) | Windows 10'da deneysel yuvarlak pencere köşesi (`carlui-corners`, `core/dwm_corners.rs`); kapanıştaki 0x87A çökmesi (`caption.rs`); Ctrl+A (`select.rs`); sığmayan yazı (`render_wrapped`); Windows'un tepsi listesi (`shell_list.rs`); 4:3'te pencereler daralan ekranda kalıyor (`layouts.rs`); Win+X'te metin seçme varsayılan kapalı (`win_x_text`) |
+| 1.8.1 (2026-12-22) | Windows 10'da deneysel yuvarlak pencere köşesi (`carlui-corners`, `core/dwm_corners.rs`); kapanıştaki 0x87A çökmesi (`caption.rs`); Ctrl+A (`select.rs`); sığmayan yazı (`render_wrapped`); Windows'un tepsi listesi (`shell_list.rs`); 4:3'te pencereler daralan ekranda kalıyor (`layouts.rs`); Win+X'te metin seçme varsayılan kapalı (`win_x_text`); ses yazmaları ayrı iş parçacığında (`tray/volume_queue.rs`) |
 | 1.8.0 (2026-12-22) | Ayarlar 14 sayfadan 11'e indi (`pages/windows.rs`; eski `--page` adları çalışır); dock'ta sıralama bütün uygulamalar arasında (`dock/reorder.rs`); GitHub sorgu sınırı ayrı ileti (`core/update.rs`) |
 | 1.7.9 (2026-12-22) | Ortak tasarım (`frost.rs`, `frame.rs`), köşe öğenin boyutundan seçiliyor (`carlui_core::corner`); Gezgin'de ZIP/7z/RAR sıkıştırma (`compress.rs`), zip içindeki değişiklik zip'e yazılıyor (`ui/edits.rs`), pencereler yerini hatırlıyor (`place.rs`); Win tuşu ve tepsi ikonu düzeltmeleri |
 | 1.7.8 (2026-12-22) | Pencere açma tek yerde (`carlui_core::raise`; dock, ada, arama), süre sınırı yerine bekleme; dock: menü açıkken kaçan olaylar, tam ekran videoda ve çok monitörde gizlenme, değiştirilmiş fare düğmeleri |

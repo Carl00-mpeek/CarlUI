@@ -6,6 +6,9 @@ extern crate carlui_core;
 #[path = "../src/audio.rs"]
 #[allow(dead_code)]
 mod audio;
+#[allow(dead_code)]
+#[path = "../src/volume_queue.rs"]
+mod volume_queue;
 
 mod host {
     pub fn file_description(exe: &str) -> Option<String> {

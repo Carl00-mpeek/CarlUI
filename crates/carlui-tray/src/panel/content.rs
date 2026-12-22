@@ -2,6 +2,7 @@
 //! tepsi ikonlarının ızgarası.
 
 use super::*;
+use crate::volume_queue::{self, Target};
 use carlui_ui::motion::Tween;
 
 impl Panel {
@@ -315,6 +316,10 @@ impl Panel {
         };
         let Some(sl) = sl else { return };
         let v = ((lx - sl.x0) / sl.w).clamp(0.0, 1.0);
+        // Yer değişmedi (düşey hareket): yeniden çizilecek ve yazılacak bir şey yok.
+        if !press && v == sl.tw.target() {
+            return;
+        }
         let clicking = sl.tw.eased() && sl.tw.left_ms() > 0.0;
         let glided = match press {
             true if animate => Self::glide_slider(&comp, sl, v, SLIDER_GLIDE_MS).is_ok(),
@@ -330,16 +335,20 @@ impl Panel {
         }
         match which {
             Hit::Volume => {
-                if let Some(vol) = &self.volume {
-                    vol.set(v);
+                // Ses yazmaları da sıraya girer (bkz. `volume_queue`).
+                if let Some(r) = self.volume.as_ref().and_then(|vol| vol.share()) {
+                    volume_queue::send("ana", Target::Master(r), Some(v), None);
                 }
             }
             Hit::AppVol(i) => {
-                if let Some(a) = self.apps.get_mut(i) {
-                    a.set_volume(v);
-                    crate::levels::remember(&a.exe, a.volume, a.muted);
+                let Some(a) = self.apps.get_mut(i) else { return };
+                let silent = |a: &crate::audio::App| a.muted || a.volume == 0.0;
+                let was = silent(a);
+                a.set_volume(v);
+                crate::levels::remember(&a.exe, a.volume, a.muted);
+                if silent(a) != was {
+                    self.set_app_muted_look(i);
                 }
-                self.set_app_muted_look(i);
             }
             // DDC/CI yavaş: değer sıraya girer, monitöre yetişebildiği kadarı
             // ve mutlaka sonuncusu gider; kaydırıcı hiç beklemez.

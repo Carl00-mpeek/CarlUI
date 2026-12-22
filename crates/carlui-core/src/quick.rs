@@ -81,6 +81,15 @@ impl Volume {
         }
     }
 
+    /// Aynı aygıtın başka iş parçacığında `from_shared` ile açılabilen başvurusu.
+    pub fn share(&self) -> Option<AgileReference<IAudioEndpointVolume>> {
+        AgileReference::new(&self.ep).ok()
+    }
+
+    pub fn from_shared(r: &AgileReference<IAudioEndpointVolume>) -> Option<Self> {
+        r.resolve().ok().map(|ep| Self { ep })
+    }
+
     pub fn get(&self) -> (f32, bool) {
         unsafe {
             let v = self.ep.GetMasterVolumeLevelScalar().unwrap_or(0.0);
