@@ -116,21 +116,10 @@ pub fn find_window(id: &str) -> Option<HWND> {
     ctx.found
 }
 
-pub fn bring_to_front(hwnd: HWND) {
-    unsafe {
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-        }
-        if !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
-        }
-    }
-}
-
 /// Uygulamayı öne getirir; açık penceresi yoksa başlatır. Başardıysa true.
 pub fn open_app(id: &str) -> bool {
     if let Some(h) = find_window(id) {
-        bring_to_front(h);
+        carlui_core::raise::open(h);
         return true;
     }
     if id.is_empty() || id.to_lowercase().ends_with(".exe") && !id.contains('\\') {

@@ -46,6 +46,22 @@ impl App {
         let _ = std::fs::write(path, serde_json::to_vec_pretty(&state).unwrap_or_default());
     }
 
+    /// Olay yolundan gelip bekleyen her şeyi sırayla işler.
+    pub(super) fn drain_events(&mut self) {
+        let events: Vec<Event> = self.inbox.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+        for ev in events {
+            self.handle_event(ev);
+        }
+    }
+
+    /// Dosyada değişen ayar bekliyorsa uygular.
+    pub(super) fn take_config(&mut self) {
+        let cfg = self.pending_cfg.lock().ok().and_then(|mut p| p.take());
+        if let Some(cfg) = cfg {
+            self.apply_config(cfg);
+        }
+    }
+
     pub(super) fn handle_event(&mut self, ev: Event) {
         match ev {
             Event::Shutdown => unsafe {

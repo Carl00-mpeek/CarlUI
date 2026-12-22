@@ -340,18 +340,6 @@ impl Dock {
         }
     }
 
-    /// İmleç şu an dock penceresinin üstünde mi (tıklama/menü sürüyor olabilir).
-    pub fn cursor_over(&self) -> bool {
-        if self.suppressed {
-            return false;
-        }
-        unsafe {
-            let mut pt = POINT::default();
-            let mut r = RECT::default();
-            GetCursorPos(&mut pt).is_ok() && GetWindowRect(self.hwnd, &mut r).is_ok() && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
-        }
-    }
-
     /// İmleç dock'un tıklanabilir bölgesinde mi? Pencere dikdörtgeni pill'den
     /// geniş olabilir; WM_MOUSELEAVE de bölgeye göre geldiğinden burada da bölgeye bakılır.
     pub fn cursor_in_region(&self) -> bool {
@@ -404,6 +392,10 @@ impl Dock {
     pub fn cursor_near(&self) -> bool {
         let mut pt = POINT::default();
         if unsafe { GetCursorPos(&mut pt) }.is_err() {
+            return false;
+        }
+        // Kenarın ötesindeki başka monitör sayılmaz: imleç oradayken dock hiç gizlenmezdi.
+        if pt.x < self.mon.left || pt.x >= self.mon.right || pt.y < self.mon.top || pt.y >= self.mon.bottom {
             return false;
         }
         let r = self.pill_rect(self.width);

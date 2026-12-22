@@ -31,17 +31,6 @@ fn shell(verb: PCWSTR, target: &str, args: &str) -> bool {
     }
 }
 
-pub fn bring_to_front(hwnd: HWND) {
-    unsafe {
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-        }
-        if !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
-        }
-    }
-}
-
 pub fn copy_text(s: &str) -> bool {
     unsafe {
         if OpenClipboard(HWND::default()).is_err() {
@@ -144,7 +133,7 @@ pub fn run(act: &Act) -> bool {
     match act {
         Act::App { launch, hwnd } => {
             match hwnd {
-                Some(h) if unsafe { IsWindow(HWND(*h as _)).as_bool() } => bring_to_front(HWND(*h as _)),
+                Some(h) if unsafe { IsWindow(HWND(*h as _)).as_bool() } => carlui_core::raise::open(HWND(*h as _)),
                 _ => {
                     shell(w!("open"), launch, "");
                 }

@@ -35,6 +35,7 @@ use std::{
 };
 use windows::Win32::{
     Foundation::*,
+    Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL},
     System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetTickCount, Threading::GetCurrentThreadId},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
@@ -183,6 +184,25 @@ pub fn snow_point(lp: LPARAM) -> (i32, i32) {
     ((lp.0 as u32 & 0xffff) as u16 as i16 as i32, ((lp.0 as u32 >> 16) & 0xffff) as u16 as i16 as i32)
 }
 
+/// Tıklama düğmesinin fiziksel tuşu. GetAsyncKeyState fiziksel düğmeye bakar:
+/// düğmeler Windows'ta değiştirilmişse (sol elini kullananlar) tıklama sağ tuştadır.
+pub fn primary_button() -> VIRTUAL_KEY {
+    if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+        VK_RBUTTON
+    } else {
+        VK_LBUTTON
+    }
+}
+
+/// Menü düğmesinin fiziksel tuşu (bkz. `primary_button`).
+pub fn secondary_button() -> VIRTUAL_KEY {
+    if primary_button() == VK_LBUTTON {
+        VK_RBUTTON
+    } else {
+        VK_LBUTTON
+    }
+}
+
 fn post(msg: u32, wp: usize) {
     unsafe {
         let _ = PostMessageW(HWND(DOCK.load(Ordering::SeqCst) as _), msg, WPARAM(wp), LPARAM(0));
@@ -202,7 +222,9 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             let slack = 24;
             let edge = EDGE_Y.load(Ordering::Relaxed);
             let (along, at_edge) = match EDGE_SIDE.load(Ordering::Relaxed) {
-                0 => (info.pt.x, info.pt.y >= edge),
+                // Kancadaki konum ekranın dışına taşabilir; altta başka monitör varsa
+                // oradaki imleç kenarda sayılmaz.
+                0 => (info.pt.x, info.pt.y == edge || info.pt.y > edge && MonitorFromPoint(info.pt, MONITOR_DEFAULTTONULL).is_invalid()),
                 // Yan kenarın ötesinde başka bir monitör olabilir: yalnızca kenar pikselleri.
                 1 => (info.pt.y, info.pt.x <= edge && info.pt.x >= edge - 1),
                 _ => (info.pt.y, info.pt.x >= edge && info.pt.x <= edge + 1),

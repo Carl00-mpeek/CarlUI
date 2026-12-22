@@ -64,7 +64,7 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             // Alt+Tab, UAC): bırakma mesajı gelmeyecek, basma/sürükleme iptal.
             // Kendi ReleaseCapture'ımızda (WM_LBUTTONUP) düğme zaten bırakılmıştır.
             WM_CAPTURECHANGED => {
-                if HWND(lp.0 as _) != hwnd && GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
+                if HWND(lp.0 as _) != hwnd && GetAsyncKeyState(input::primary_button().0 as i32) < 0 {
                     with_app(|a| {
                         if a.dock.is_interacting() {
                             info!("dock: fare yakalaması kayboldu, basma iptal edildi");
@@ -215,7 +215,13 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                     }
                     TIMER_DISPLAY => {
                         let _ = KillTimer(hwnd, id);
+                        a.display_dirty |= DISPLAY_MISSED.swap(false, std::sync::atomic::Ordering::SeqCst);
                         a.display_settled();
+                    }
+                    TIMER_PENDING => {
+                        let _ = KillTimer(hwnd, id);
+                        a.drain_events();
+                        a.take_config();
                     }
                     TIMER_FS_HIDE => {
                         let _ = KillTimer(hwnd, id);
@@ -290,27 +296,26 @@ pub(crate) fn dock_proc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 LRESULT(0)
             }
             WM_APP_BUS => {
-                with_app(|a| {
-                    let events: Vec<Event> = a.inbox.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
-                    for ev in events {
-                        a.handle_event(ev);
-                    }
-                });
+                // Menü açıkken yutulursa olay bir sonrakine kadar beklerdi: tam
+                // ekranda dock oyunun üstünde kalırdı.
+                if !with_app(|a| a.drain_events()) {
+                    SetTimer(hwnd, TIMER_PENDING, PENDING_RETRY_MS, None);
+                }
                 LRESULT(0)
             }
             WM_APP_CONFIG => {
-                with_app(|a| {
-                    if let Some(cfg) = a.pending_cfg.lock().ok().and_then(|mut p| p.take()) {
-                        a.apply_config(cfg);
-                    }
-                });
+                if !with_app(|a| a.take_config()) {
+                    SetTimer(hwnd, TIMER_PENDING, PENDING_RETRY_MS, None);
+                }
                 LRESULT(0)
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 // Çözünürlük/ölçek değişince dock aynı ayarlarla yeniden kurulsun.
                 // Hemen değil, ekran durulunca: özel tam ekran oyun açılıp kapanırken
                 // çözünürlük birkaç kez değişir; oyun sürerken dock hiç kurulmaz.
-                with_app(|a| a.display_dirty = true);
+                if !with_app(|a| a.display_dirty = true) {
+                    DISPLAY_MISSED.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
                 SetTimer(hwnd, TIMER_DISPLAY, DISPLAY_SETTLE_MS, None);
                 LRESULT(0)
             }
@@ -350,7 +355,7 @@ pub(crate) extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 with_app(|a| match a.popup.click(x, y) {
                     Some(popup::Action::Activate(w)) => {
                         a.popup.hide();
-                        tracker::activate(w);
+                        carlui_core::raise::open(w);
                     }
                     Some(popup::Action::Close(w)) => tracker::close(w),
                     Some(popup::Action::Media(app, cmd)) => {

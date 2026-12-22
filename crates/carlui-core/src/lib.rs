@@ -31,6 +31,7 @@ pub mod power;
 pub mod powerplan;
 pub mod quick;
 pub mod quick_access;
+pub mod raise;
 pub mod record;
 pub mod sched;
 pub mod theme;

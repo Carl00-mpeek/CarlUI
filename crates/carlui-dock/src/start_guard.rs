@@ -8,12 +8,10 @@
 //! pencere oyun gibiyse hiçbir şey yapılmaz (kısayol tetiklenmez, tuş gönderilmez).
 
 use crate::input;
-use carlui_core::info;
+use carlui_core::{info, raise::elevated};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::{
     Foundation::*,
-    Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
-    System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Input::KeyboardAndMouse::*,
@@ -33,30 +31,6 @@ fn is_windows_start(hwnd: HWND) -> bool {
     let exe = carlui_core::win::window_exe(hwnd);
     let name = exe.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
     name == "startmenuexperiencehost.exe"
-}
-
-/// Pencerenin süreci yönetici yetkisiyle mi çalışıyor? Belirtecini okuyamıyorsak
-/// (yönetici süreçlerinde normal kullanıcıya erişim verilmez) evet sayılır.
-pub(crate) fn elevated(hwnd: HWND) -> bool {
-    unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 {
-            return false;
-        }
-        let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true };
-        let mut tok = HANDLE::default();
-        let opened = OpenProcessToken(proc, TOKEN_QUERY, &mut tok).is_ok();
-        let _ = CloseHandle(proc);
-        if !opened {
-            return true;
-        }
-        let mut e = TOKEN_ELEVATION::default();
-        let mut len = 0u32;
-        let ok = GetTokenInformation(tok, TokenElevation, Some(&mut e as *mut _ as _), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len).is_ok();
-        let _ = CloseHandle(tok);
-        ok && e.TokenIsElevated != 0
-    }
 }
 
 /// İmleç görev çubuğunun üstünde mi? Oradaki Başlat düğmesine fareyle

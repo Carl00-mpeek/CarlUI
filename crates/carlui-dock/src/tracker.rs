@@ -5,8 +5,8 @@
 //! olmadığı için boşta CPU harcamaz. Olay gelince dock'a tek bir mesaj atılır;
 //! dock pencere listesini Alt+Tab'ın kurallarıyla yeniden okur.
 //!
-//! Pencere öne getirme/küçültme sahte tuş basımı olmadan, pencerenin kendi
-//! sistem komutlarıyla yapılır.
+//! Küçültme ve kapatma sahte tuş basımı olmadan, pencerenin kendi
+//! sistem komutlarıyla yapılır. Öne getirme: `carlui_core::raise`.
 
 use crate::apps::{process_exe_of_window, window_app_id, AppId};
 use std::{
@@ -80,6 +80,14 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
     if event == EVENT_SYSTEM_MINIMIZESTART || event == EVENT_SYSTEM_MINIMIZEEND {
         let start = (event == EVENT_SYSTEM_MINIMIZESTART) as isize;
         let _ = PostMessageW(HWND(NOTIFY.load(Ordering::SeqCst) as _), WM_APP_MINMAX, WPARAM(hwnd.0 as usize), LPARAM(start));
+    }
+    // Pencerelerin içindeki denetimler listeyi değiştirmez: her kıpırtılarında
+    // bütün pencereler yeniden okunmasın. (Kapanan pencerenin kökü sorulamaz.)
+    if matches!(event, EVENT_OBJECT_CREATE | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_NAMECHANGE) {
+        let root = GetAncestor(hwnd, GA_ROOT);
+        if !root.is_invalid() && root != hwnd {
+            return;
+        }
     }
     // Aynı anda gelen olay yığınını tek bir yenilemede birleştir.
     if !PENDING.swap(true, Ordering::SeqCst) {
@@ -300,65 +308,6 @@ pub fn is_minimized(hwnd: HWND) -> bool {
     unsafe { IsIconic(hwnd).as_bool() }
 }
 
-/// Pencereyi öne getirir (küçültülmüşse geri yükler). Dock tıklamayı aldığı için
-/// Windows, son girdiyi alan süreç olarak ön plan değiştirmemize izin verir.
-pub fn activate(hwnd: HWND) {
-    unsafe {
-        if !IsIconic(hwnd).as_bool() {
-            return to_front(hwnd);
-        }
-        // Küçültülmüş pencere önce büyür, sonra öne alınır. SwitchToThisWindow
-        // tersini yapar: pencere daha küçükken öne geçer, Discord'da her açılışta
-        // Windows'un uyarı sesi çalar. SW_RESTORE büyütülmüş hâli de korur.
-        //
-        // Öne geçme izni pencerenin kendi sürecine de verilir; büyürken çoğu
-        // zaman kendisi öne geçer.
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let _ = AllowSetForegroundWindow(pid);
-        let before = GetForegroundWindow().0 as isize;
-        let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-        // Büyümesi ayrı iş parçacığında beklenir, dock takılmaz.
-        let raw = hwnd.0 as isize;
-        std::thread::spawn(move || {
-            let hwnd = HWND(raw as _);
-            for _ in 0..50 {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-                if !IsWindow(hwnd).as_bool() {
-                    return;
-                }
-                if !IsIconic(hwnd).as_bool() {
-                    // Kullanıcı bu arada başka pencereye geçtiyse araya girilmez.
-                    let fg = GetForegroundWindow();
-                    if fg.is_invalid() || fg.0 as isize == before || fg == hwnd {
-                        to_front(hwnd);
-                    }
-                    return;
-                }
-            }
-            // İstek ulaşmadıysa (yönetici olarak çalışan pencere) Alt+Tab'ın yolu.
-            // Daha erken denenmez: ikinci istek pencere çoktan büyümüşken
-            // işlenirse (Chrome, Edge) "geri yükle" boyutuna küçültür.
-            SwitchToThisWindow(hwnd, true);
-        });
-    }
-}
-
-/// Açık pencereyi öne alır.
-fn to_front(hwnd: HWND) {
-    unsafe {
-        // Pencerenin açık bir iletişim kutusu varsa o öne gelsin (giriş ekranı vb.).
-        let popup = GetLastActivePopup(hwnd);
-        let target = if !popup.is_invalid() && popup != hwnd && IsWindowVisible(popup).as_bool() { popup } else { hwnd };
-        if GetForegroundWindow() != target {
-            carlui_core::win::force_foreground(target);
-        }
-        if GetForegroundWindow() != target && GetForegroundWindow() != hwnd {
-            SwitchToThisWindow(hwnd, true);
-        }
-    }
-}
-
 /// Uygulamanın kendi küçültme komutu (animasyonu ve durumu uygulama yönetir).
 pub fn minimize(hwnd: HWND) {
     unsafe {
@@ -381,55 +330,5 @@ pub fn window_icon(hwnd: HWND) -> HICON {
             res = GetClassLongPtrW(hwnd, GCLP_HICON);
         }
         HICON(res as _)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use windows::core::w;
-
-    fn pump(ms: u64) {
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-        while std::time::Instant::now() < end {
-            unsafe {
-                let mut m = MSG::default();
-                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&m);
-                    DispatchMessageW(&m);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-
-    /// Elle: `cargo test -p carlui-dock uc_pencere -- --ignored`. Aynı uygulamanın
-    /// üç penceresi (kendi test pencerelerimiz, 2. ekranda) küçültülmüşken her
-    /// biri ayrı ayrı öne gelip açılmalı.
-    #[test]
-    #[ignore]
-    fn uc_pencere_kucultulmusken_acilir() {
-        unsafe {
-            let wins: Vec<HWND> = (0..3)
-                .map(|i| CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("CarlUI test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 2000 + i * 260, 200, 240, 160, None, None, None, None).unwrap())
-                .collect();
-            pump(200);
-            for &h in &wins {
-                let _ = ShowWindow(h, SW_MINIMIZE);
-            }
-            pump(300);
-            for (i, &h) in wins.iter().enumerate() {
-                assert!(IsIconic(h).as_bool());
-                activate(h);
-                pump(400);
-                assert!(!IsIconic(h).as_bool(), "{i}. pencere açılmadı");
-                assert_eq!(GetForegroundWindow(), h, "{i}. pencere öne gelmedi");
-                let _ = ShowWindow(h, SW_MINIMIZE);
-                pump(300);
-            }
-            for h in wins {
-                let _ = DestroyWindow(h);
-            }
-        }
     }
 }

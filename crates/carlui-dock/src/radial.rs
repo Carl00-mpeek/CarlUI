@@ -180,8 +180,8 @@ impl Radial {
         self.open = true;
         self.sticky = false;
         self.hovered = None;
-        self.lbutton = pressed(VK_LBUTTON);
-        self.rbutton = pressed(VK_RBUTTON);
+        self.lbutton = pressed(crate::input::primary_button());
+        self.rbutton = pressed(crate::input::secondary_button());
         Ok(())
     }
 
@@ -259,10 +259,10 @@ impl Radial {
         if pressed(VK_ESCAPE) {
             return Tick::Close;
         }
-        let r = pressed(VK_RBUTTON);
+        let r = pressed(crate::input::secondary_button());
         let r_click = r && !self.rbutton;
         self.rbutton = r;
-        let l = pressed(VK_LBUTTON);
+        let l = pressed(crate::input::primary_button());
         let l_up = !l && self.lbutton;
         self.lbutton = l;
 

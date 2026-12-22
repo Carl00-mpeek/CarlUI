@@ -85,6 +85,11 @@ const FS_HIDE_RECHECK_MS: u32 = 400;
 /// TIMER_DISPLAY toparlar, oyuna dönülürse dock yeniden gizlenir.
 const TIMER_FS_RESUME: usize = 37;
 const FS_RESUME_MS: u32 = 250;
+/// Menü açıkken (uygulama meşgul) işlenemeyen olay ve ayarların yeniden denemesi.
+const TIMER_PENDING: usize = 38;
+const PENDING_RETRY_MS: u32 = 150;
+/// Ekran, uygulama meşgulken değişti: `display_dirty` o an yazılamadı.
+static DISPLAY_MISSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 struct App {
     gfx: Gfx,
@@ -268,7 +273,7 @@ impl App {
             if GetCapture() != self.hwnd {
                 return true;
             }
-            GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 && !start_guard::elevated(GetForegroundWindow())
+            GetAsyncKeyState(input::primary_button().0 as i32) >= 0 && !carlui_core::raise::elevated(GetForegroundWindow())
         }
     }
 
@@ -351,7 +356,8 @@ impl App {
     /// Dock şu an kullanılıyor mu: imleç üstünde, menüsü/önizlemesi açık, tıklama sürüyor.
     fn dock_busy(&self) -> bool {
         // mouse_inside bayrakları gizlenen pencerede eski kalabilir; imleç gerçekten bakılır.
-        self.dock.menu_open || self.start_open || self.tray_open || self.dock.cursor_over()
+        // Pencere ekran boyunca uzanır: yalnızca dock'un görünen kısmı sayılır.
+        self.dock.menu_open || self.start_open || self.tray_open || self.dock.cursor_in_region()
     }
 
     /// Ekran değişimi duruldu: dock'u aynı ayarlarla yeniden kur (tam ekran

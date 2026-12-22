@@ -1,6 +1,6 @@
 //! Yardımcının klavye kancası ve Win basışının kararı.
 
-use crate::start_guard::elevated;
+use carlui_core::raise::elevated;
 use carlui_core::{
     config::{self, WinKey},
     info,

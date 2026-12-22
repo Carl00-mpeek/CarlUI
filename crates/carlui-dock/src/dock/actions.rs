@@ -49,7 +49,7 @@ impl Dock {
                     if w == foreground && !tracker::is_minimized(w) {
                         tracker::minimize(w);
                     } else {
-                        tracker::activate(w);
+                        carlui_core::raise::open(w);
                     }
                 }
                 n => {
@@ -57,7 +57,7 @@ impl Dock {
                         Some(p) => e.windows[(p + 1) % n],
                         None => e.windows[0],
                     };
-                    tracker::activate(next);
+                    carlui_core::raise::open(next);
                 }
             },
         }
