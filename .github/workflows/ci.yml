@@ -15,12 +15,13 @@ on:
 permissions:
   contents: read
 
-# Testler LTO'suz derlenir: süre neredeyse tümüyle test exe'lerini bağlamaya
-# gidiyordu, testlerin kendisi saniyeler sürüyor. Kurucu bu dosyayı kullanmaz,
-# release.yml'de Cargo.toml'daki tam LTO ile derlenir.
+# Testler geliştirme profiliyle ve hızlı bağlayıcıyla derlenir: süre neredeyse
+# tümüyle test exe'lerini derleyip bağlamaya gidiyordu, testlerin kendisi
+# saniyeler sürüyor. İyileştirilmiş (release) hâli tools\release.ps1 dener.
+# Kurucu bu dosyayı kullanmaz, release.yml'de tam LTO ile derlenir.
 env:
-  CARGO_PROFILE_RELEASE_LTO: 'off'
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+  CARGO_PROFILE_DEV_DEBUG: 'line-tables-only'
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: 'rust-lld'
 
 jobs:
   test:
@@ -35,7 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Testler
-        run: cargo test --workspace --release --locked
+        run: cargo test --workspace --locked
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --release --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

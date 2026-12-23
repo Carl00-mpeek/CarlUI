@@ -61,8 +61,13 @@ if ($LASTEXITCODE -ne 0) { throw 'cargo update başarısız' }
 
 if (-not $NoTest) {
     Write-Host 'Testler çalışıyor…'
+    # Tam LTO yalnızca kurucuya gerekir; testlerde süre bağlamaya gidiyordu.
+    $env:CARGO_PROFILE_RELEASE_LTO = 'off'
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
     cargo test --release -q --workspace
-    if ($LASTEXITCODE -ne 0) { throw 'testler başarısız: sürüm commit''lenmedi (Cargo.toml ve Cargo.lock değişti)' }
+    $kod = $LASTEXITCODE
+    Remove-Item Env:CARGO_PROFILE_RELEASE_LTO, Env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+    if ($kod -ne 0) { throw 'testler başarısız: sürüm commit''lenmedi (Cargo.toml ve Cargo.lock değişti)' }
 }
 
 git add Cargo.toml Cargo.lock docs/release-notes.md
