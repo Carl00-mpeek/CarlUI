@@ -7,11 +7,14 @@
 
 static const GUID SURUM = {0xE91CAD3B,0xFF0B,0x1F1B,{0x72,0x65,0xB7,0x36,0xFC,0x1C,0xCD,0x1F}};
 static const float YARICAP = 7.0f; // 96 DPI'da px; Windows 11'inkinden (8) bir tık az
+static const float MENU_YARICAP = 5.0f; // sağ tık menüsü
+// Menüde tıklanan satır; menu.cpp'deki seçimle aynı ölçüler.
+static const float SATIR_YAN = 5.0f, SATIR_UST = 1.0f, SATIR_YARICAP = 4.0f;
 
 enum : size_t { TABLO=0xC3038, DOGRULA=0x1C0C0, YOKET=0x3F1F0, DORTGEN=0x1FEB0, KOSELER=0x3DB40,
                 KIRP=0x32AE8, KENAR=0x3C0E4, BIRAK=0x173F4,
                 YUMUSAT=0x95480, ISARETLE=0x16130, GONDER=0x19430, KILIT=0xE5D08,
-                MATLIK=0x21D58, FIRCA=0x364AC };
+                MATLIK=0x21D58, FIRCA=0x364AC, YER=0x2A978 };
 typedef HRESULT (*Dogrula)(BYTE*);
 typedef void* (*Yoket)(BYTE*, unsigned);
 typedef HRESULT (*Dortgen)(int, int, int, int, void**);
@@ -21,6 +24,7 @@ typedef void (*Kenar)(BYTE*, int*);
 typedef unsigned (*Birak)(void*);
 typedef void (*Yumusat)(BYTE*);
 typedef void (*Isaretle)(BYTE*, unsigned);
+typedef void (*Yer)(BYTE*, const POINT*);
 typedef void (*Matlik)(BYTE*, float);
 typedef HRESULT (*Firca)(void*, double, const float*);
 
@@ -52,6 +56,37 @@ static bool KendiCizen(BYTE* veri) {
     DWORD stil = *reinterpret_cast<DWORD*>(veri + 0x64), ek = *reinterpret_cast<DWORD*>(veri + 0x68);
     const DWORD uygulama = WS_CAPTION | WS_THICKFRAME;
     return (stil & uygulama) == uygulama && !(stil & WS_CHILD) && !(ek & WS_EX_TOOLWINDOW);
+}
+// Windows'un sağ tık menüsü (#32768). Biçimini sistem verir, her uygulamada aynıdır (ölçüldü: 94800000/189);
+// ipucu, açılır liste ve uygulamaların kendi menüleri bu üç ek biçimi birlikte taşımaz.
+static bool Menu(BYTE* veri) {
+    DWORD stil = *reinterpret_cast<DWORD*>(veri + 0x64), ek = *reinterpret_cast<DWORD*>(veri + 0x68);
+    const DWORD bak = WS_POPUP | WS_CHILD | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU;
+    const DWORD ekler = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    return (stil & bak) == (WS_POPUP | WS_BORDER) && (ek & ekler) == ekler;
+}
+// Windows tıklanan menü satırını, menü kapanırken ayrı bir yüzeyde soldurur (SPI_GETSELECTIONFADE). O yüzeyin
+// penceresi de biçimi de yoktur (ölçüldü); son görülen menülerden birinin içinde bir satır olduğu yerinden
+// anlaşılır. Sürükleme görüntüsü gibi başka penceresiz yüzeyler bu ölçüye uymaz.
+static RECT g_menu[8];
+static unsigned g_menuSira;
+static void MenuyuAnimsa(const RECT& r) {
+    AcquireSRWLockExclusive(&g_kilit);
+    bool var = false;
+    for (const RECT& m : g_menu) var = var || EqualRect(&m, &r);
+    if (!var) g_menu[g_menuSira++ % ARRAYSIZE(g_menu)] = r;
+    ReleaseSRWLockExclusive(&g_kilit);
+}
+static bool SolanSatir(BYTE* veri, const RECT& r, float olcek) {
+    if (*reinterpret_cast<void**>(veri + 0x28) || *reinterpret_cast<DWORD*>(veri + 0x64) || *reinterpret_cast<DWORD*>(veri + 0x68)) return false;
+    const LONG en = r.right - r.left, boy = r.bottom - r.top;
+    if (en < 40 * olcek || boy < 14 * olcek || boy > 48 * olcek) return false;
+    bool var = false;
+    AcquireSRWLockExclusive(&g_kilit);
+    for (const RECT& m : g_menu) // menünün kendisi solarak açılıyorsa menüyle aynı boydadır, satır sayılmaz
+        var = var || (r.left >= m.left && r.right <= m.right && r.top > m.top && r.bottom < m.bottom && en >= m.right - m.left - 16 * olcek);
+    ReleaseSRWLockExclusive(&g_kilit);
+    return var;
 }
 // Çerçevesiz tam ekran (oyun, video): köşesi kırpılırsa arkası görünür.
 static bool EkraniKaplar(const RECT& r) {
@@ -119,6 +154,21 @@ static bool PaysizCerceve(BYTE* w) {
     return p[0] <= 1 && p[1] <= 1 && p[2] <= 1 && p[3] <= 1;
 }
 
+// Gölge menünün tam dikdörtgeninin dışında başlar: 1 px'lik çizgi çıkınca sağda ve altta arkası görünen bir
+// boşluk kalır. Menü 1 px sağa ve aşağı kaydırılınca gölgeye yapışır (sol ve üstte gölge yoktur).
+// DWM pencere taşınınca yeri baştan yazar; bu yüzden yalnız yer beklenen değerdeyse değiştirilir.
+static void MenuyuKaydir(BYTE* w, bool kaydir) {
+    BYTE* veri = *reinterpret_cast<BYTE**>(w + 0x2D8);
+    if (!veri) return;
+    const RECT& r = *reinterpret_cast<RECT*>(veri + 0x30);
+    const POINT& su = *reinterpret_cast<POINT*>(w + 0x70);
+    const POINT asil = {r.left, r.top}, kayik = {r.left + 1, r.top + 1};
+    const POINT& eski = kaydir ? asil : kayik;
+    if (su.x != eski.x || su.y != eski.y) return;
+    F<Yer>(YER)(w, kaydir ? &kayik : &asil);
+    F<Dogrula>(GONDER)(w);
+}
+
 static void Uygula(BYTE* w) {
     void* gorsel = *reinterpret_cast<void**>(w + 0x10);
     BYTE* veri = *reinterpret_cast<BYTE**>(w + 0x2D8);
@@ -132,19 +182,28 @@ static void Uygula(BYTE* w) {
     bool buyuk = (w[0xF0] & 4) != 0;            // ekranı kaplamış
     bool sistem = (bicim & 0x200006) != 0;      // sistem çerçevesi var
     RECT r = *reinterpret_cast<RECT*>(veri + 0x30);
-    bool cerceve = sistem || (KendiCizen(veri) && !EkraniKaplar(r));
+    const float olcek = GetDpiForSystem() / 96.0f;
+    bool menu = !sistem && Menu(veri);
+    if (menu) MenuyuAnimsa(r);
+    bool satir = !sistem && !menu && SolanSatir(veri, r, olcek);
+    bool cerceve = sistem || menu || satir || (KendiCizen(veri) && !EkraniKaplar(r));
     int k[4] = {};
-    if (g_acik && cerceve && !buyuk) F<Kenar>(KENAR)(w, k); // sol, sağ, üst, alt; çerçevesizde 0
+    if (g_acik && cerceve && !menu && !satir && !buyuk) F<Kenar>(KENAR)(w, k); // sol, sağ, üst, alt; çerçevesizde 0
     // Çerçevesini kendi çizen pencerenin solunda, sağında ve altında 1 px siyah çizgi kalıyor (Steam'de
     // ölçüldü); içeride bırakılırsa köşe o çizgiyi keser, görünen kenar köşeli kalır.
     if (!sistem || (KendiCizen(veri) && PaysizCerceve(w))) k[0] = k[1] = k[3] = 1;
+    // Menünün çevresindeki 1 px açık çizgiyi DWM değil menü çizer, saydam yapılamaz; dışarıda bırakılır.
+    if (menu) k[2] = 1;
+    if (satir) { k[0] = k[1] = int(SATIR_YAN * olcek + 0.5f); k[2] = k[3] = int(SATIR_UST * olcek + 0.5f); }
     int en = r.right - r.left - k[0] - k[1], boy = r.bottom - r.top - k[2] - k[3];
-    if (!g_acik || !cerceve || buyuk || en < 40 || boy < 40) {
+    int enAz = satir ? 8 : menu ? 16 : 40; // tek satırlık menü 40 px'ten kısadır
+    if (!g_acik || !cerceve || buyuk || en < enAz || boy < enAz) {
         if (geo) {
             F<Kirp>(KIRP)(gorsel, nullptr);
             KenarKipi(w, false);
             CizgiyiGizle(w, false);
             HalkayiGizle(w, false);
+            if (menu) MenuyuKaydir(w, false);
             AcquireSRWLockExclusive(&g_kilit);
             g_harita->erase(w);
             ReleaseSRWLockExclusive(&g_kilit);
@@ -159,12 +218,13 @@ static void Uygula(BYTE* w) {
         (*g_harita)[w] = geo;
         ReleaseSRWLockExclusive(&g_kilit);
     }
-    float q = YARICAP * GetDpiForSystem() / 96.0f;
+    float q = (satir ? SATIR_YARICAP : menu ? MENU_YARICAP : YARICAP) * olcek;
     float x = float(k[0]), y = float(k[2]);
     if (SUCCEEDED(F<Koseler>(KOSELER)(geo, x, y, x + en, y + boy, q, q, q, q, q, q, q, q))) {
         F<Kirp>(KIRP)(gorsel, geo);
         KenarKipi(w, true);
         if (sistem) { CizgiyiGizle(w, true); HalkayiGizle(w, true); }
+        if (menu) MenuyuKaydir(w, true);
     }
 }
 
@@ -224,6 +284,8 @@ static void GeriVer() {
         KenarKipi(w, false);
         CizgiyiGizle(w, false);
         HalkayiGizle(w, false);
+        BYTE* veri = *reinterpret_cast<BYTE**>(w + 0x2D8);
+        if (veri && Menu(veri)) MenuyuKaydir(w, false);
         F<Birak>(BIRAK)(geo);
     }
     g_harita->clear();

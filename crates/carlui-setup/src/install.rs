@@ -333,6 +333,19 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
         }
     }
 
+    // Windows 10 köşe kancası (açıksa) Program Files'taki kendi kopyasından çalışır;
+    // o kopya bu sürümden eskiyse yenilenir. Değişmediyse izin istenmez.
+    let corners = o.dir.join(carlui_core::dwm_corners::EXE);
+    if carlui_core::dwm_corners::state().is_some_and(carlui_core::dwm_corners::State::enabled) && shell::exit_code(&corners, "--stale") == Some(3) {
+        tick(rep, t!("Yuvarlak pencere köşeleri yenileniyor (yönetici izni)", "Updating rounded window corners (admin)"));
+        match shell::run_elevated_wait(HWND(rep.hwnd as _), &corners, "--install", 60_000) {
+            shell::Elevated::Done(0) => {}
+            shell::Elevated::Done(_) => notes.push(t!("Yuvarlak pencere köşeleri yenilenemedi; Ayarlar'dan kapatıp açın", "Couldn't update rounded window corners; turn them off and on in Settings").into()),
+            shell::Elevated::Declined => notes.push(t!("Yuvarlak pencere köşeleri eski sürümde kaldı (yönetici izni verilmedi); Ayarlar'dan kapatıp açın", "Rounded window corners stayed on the old version (admin rights declined); turn them off and on in Settings").into()),
+            shell::Elevated::Failed(e) => notes.push(t!(format!("Yuvarlak pencere köşeleri yenilenemedi: {e}"), format!("Couldn't update rounded window corners: {e}"))),
+        }
+    }
+
     if o.launch {
         tick(rep, t!("CarlUI başlatılıyor", "Starting CarlUI"));
         shell::open(&exe.display().to_string(), "");

@@ -33,6 +33,13 @@ pub fn glide_curve(t: f32) -> f32 {
     bez(y1, y2, (lo + hi) / 2.0)
 }
 
+/// Peş peşe yeniden hedeflenen kayma (sürüklenen kaydırıcı, değişen ses): ilk
+/// anda en hızlıdır, yavaşlayarak durur. `GLIDE_CURVE` duraktan kalktığı için
+/// her hedefte baştan başlayınca yerinde sayardı. Karşılığı 1-(1-t)³.
+pub const FOLLOW_CURVE: ((f32, f32), (f32, f32)) = ((1.0 / 3.0, 1.0), (2.0 / 3.0, 1.0));
+/// `FOLLOW_CURVE` süresi (ms).
+pub const FOLLOW_MS: i64 = 240;
+
 /// Kompozitörde süren bir geçişin UI tarafındaki kopyası. Kompozitör, süren
 /// animasyonun anlık değerini UI'ya vermez; yeni animasyon eski sabit değerden
 /// başlayıp geri sıçramasın diye anlık değer buradan hesaplanır ve yeni
@@ -44,23 +51,28 @@ pub struct Tween {
     start: std::time::Instant,
     ms: f32,
     eased: bool,
+    follow: bool,
 }
 
 impl Tween {
     /// Hareketsiz, `v`'de duran.
     pub fn still(v: f32) -> Self {
-        Self { from: v, to: v, start: std::time::Instant::now(), ms: 0.0, eased: false }
+        Self { from: v, to: v, start: std::time::Instant::now(), ms: 0.0, eased: false, follow: false }
     }
 
     /// `from`'dan `to`'ya `ms` içinde (`eased`: `GLIDE_CURVE`, değilse doğrusal).
     pub fn new(from: f32, to: f32, ms: f32, eased: bool) -> Self {
-        Self { from, to, start: std::time::Instant::now(), ms, eased }
+        Self { from, to, start: std::time::Instant::now(), ms, eased, follow: false }
     }
 
     /// Şu anki değer.
     pub fn now(&self) -> f32 {
         let t = if self.ms <= 0.0 { 1.0 } else { (self.start.elapsed().as_secs_f32() * 1000.0 / self.ms).min(1.0) };
-        let e = if self.eased { glide_curve(t) } else { t };
+        let e = match (self.eased, self.follow) {
+            (true, _) => glide_curve(t),
+            (_, true) => 1.0 - (1.0 - t).powi(3),
+            _ => t,
+        };
         self.from + (self.to - self.from) * e
     }
 
@@ -83,6 +95,13 @@ impl Tween {
         *self = Self::new(from, to, ms, eased);
         from
     }
+
+    /// `retarget` gibi, `FOLLOW_CURVE` ile.
+    pub fn follow(&mut self, to: f32, ms: f32) -> f32 {
+        let from = self.now();
+        *self = Self { follow: true, ..Self::new(from, to, ms, false) };
+        from
+    }
 }
 
 #[cfg(test)]
@@ -101,6 +120,20 @@ mod tests {
             assert!(v + 1e-4 >= prev);
             prev = v;
         }
+    }
+
+    #[test]
+    fn takip_hemen_hareket_eder() {
+        let ((x1, y1), (x2, y2)) = FOLLOW_CURVE;
+        let bez = |a: f32, b: f32, t: f32| 3.0 * (1.0 - t).powi(2) * t * a + 3.0 * (1.0 - t) * t * t * b + t.powi(3);
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            assert!((bez(x1, x2, t) - t).abs() < 1e-4);
+            assert!((bez(y1, y2, t) - (1.0 - (1.0 - t).powi(3))).abs() < 1e-4);
+        }
+        let mut t = Tween::still(0.2);
+        assert!((t.follow(0.9, 0.0) - 0.2).abs() < 1e-6);
+        assert!((t.now() - 0.9).abs() < 1e-6 && !t.eased());
     }
 
     #[test]

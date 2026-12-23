@@ -64,5 +64,13 @@ foreach ($m in $changed | Where-Object { $skip -notcontains $_ }) {
 }
 if ($changed -contains 'carlui') { 'Not: carlui.exe değişti; yeni sürüm bir sonraki açılışta çalışır.' }
 
+# Köşe ayarı açıksa Program Files'taki kopya da yenilenir (yönetici izni sorar).
+$corners = Join-Path $Dest 'carlui-corners.exe'
+if ($changed -contains 'carlui-corners' -and (Test-Path "$env:ProgramFiles\CarlUI Corners\carlui-corners.exe")) {
+    if ((Start-Process $corners '--stale' -Wait -PassThru -WindowStyle Hidden).ExitCode -eq 3) {
+        try { [void](Start-Process $corners '--install' -Verb RunAs -Wait -PassThru) } catch { 'Uyarı: pencere köşeleri yenilenmedi; Ayarlar''dan kapatıp açın.' }
+    }
+}
+
 # Eski kopyalar artık kilitli değilse temizlenir.
 Get-ChildItem $Dest -Filter *.exe.t* | ForEach-Object { try { Remove-Item $_.FullName -Force } catch {} }

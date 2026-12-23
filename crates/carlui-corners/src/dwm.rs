@@ -1,4 +1,4 @@
-//! dwm.exe'yi bulma, DLL'i yükletme ve içindeki işlevleri çağırma.
+//! dwm.exe'yi ya da explorer.exe'yi bulma, DLL'i yükletme ve içindeki işlevleri çağırma.
 
 use std::{
     ffi::c_void,
@@ -17,18 +17,18 @@ use windows::{
             RemoteDesktop::ProcessIdToSessionId,
             Threading::*,
         },
-        UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN},
+        UI::WindowsAndMessaging::{GetShellWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_SHUTTINGDOWN},
     },
 };
 
 const CALL_MS: u32 = 10_000;
 
-pub struct Dwm {
+pub struct Target {
     pid: u32,
     h: HANDLE,
 }
 
-impl Drop for Dwm {
+impl Drop for Target {
     fn drop(&mut self) {
         unsafe {
             let _ = CloseHandle(self.h);
@@ -36,7 +36,7 @@ impl Drop for Dwm {
     }
 }
 
-impl Dwm {
+impl Target {
     /// En çok `wait` bekler; kapandıysa çıkış kodu.
     pub fn exited(&self, wait: Duration) -> Option<u32> {
         unsafe {
@@ -49,7 +49,7 @@ impl Dwm {
         }
     }
 
-    /// `f` adresini dwm.exe içinde ayrı bir iş parçacığında çağırır.
+    /// `f` adresini hedef sürecin içinde ayrı bir iş parçacığında çağırır.
     unsafe fn call(&self, f: *const c_void, arg: *const c_void) -> Result<u32> {
         let start: LPTHREAD_START_ROUTINE = std::mem::transmute(f);
         let t = CreateRemoteThread(self.h, None, 0, start, Some(arg), 0, None)?;
@@ -118,11 +118,25 @@ fn debug_right() -> Result<()> {
     }
 }
 
-pub fn open() -> Result<Dwm> {
+pub fn open() -> Result<Target> {
     debug_right()?;
-    let pid = find().ok_or_else(|| Error::from(ERROR_NOT_FOUND))?;
+    open_pid(find().ok_or_else(|| Error::from(ERROR_NOT_FOUND))?)
+}
+
+/// Masaüstünün sahibi olan explorer.exe; yeniden başlıyorsa `None`.
+pub fn open_shell() -> Result<Option<Target>> {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid)) };
+    // Windows'un kabuğu yerine başka bir program konmuş olabilir.
+    if pid == 0 || modules(pid, |m| m == "explorer.exe")?.is_empty() {
+        return Ok(None);
+    }
+    open_pid(pid).map(Some)
+}
+
+fn open_pid(pid: u32) -> Result<Target> {
     let rights = PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ | PROCESS_SYNCHRONIZE;
-    let d = Dwm { pid, h: unsafe { OpenProcess(rights, false, pid)? } };
+    let d = Target { pid, h: unsafe { OpenProcess(rights, false, pid)? } };
     // Yalnız Microsoft imzalı DLL kabul ediyorsa hiç deneme (ilk bit).
     let mut flags = 0u32;
     unsafe { GetProcessMitigationPolicy(d.h, ProcessSignaturePolicy, &mut flags as *mut u32 as *mut c_void, 4)? };
@@ -143,7 +157,7 @@ pub fn export_offset(dll: &Path, name: PCSTR) -> Result<usize> {
 }
 
 /// DLL yüklü değilse yükler, sonra `Ac`'ı çağırır; dönen onun kodudur.
-pub fn enable(d: &Dwm, dll: &Path) -> Result<u32> {
+pub fn enable(d: &Target, dll: &Path) -> Result<u32> {
     let name = dll.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let offset = export_offset(dll, s!("Ac"))?;
     let base = || modules(d.pid, |m| m == name).map(|v| v.first().map(|m| m.0));
@@ -157,7 +171,7 @@ pub fn enable(d: &Dwm, dll: &Path) -> Result<u32> {
     unsafe { d.call((at + offset) as *const c_void, std::ptr::null()) }
 }
 
-fn load(d: &Dwm, dll: &Path) -> Result<()> {
+fn load(d: &Target, dll: &Path) -> Result<()> {
     unsafe {
         let path: Vec<u16> = HSTRING::from(dll.as_os_str()).as_wide().iter().copied().chain([0]).collect();
         let bytes = path.len() * 2;
@@ -175,10 +189,9 @@ fn load(d: &Dwm, dll: &Path) -> Result<()> {
     }
 }
 
-/// Yüklü kancaları söküp DLL'i dwm.exe'den çıkarır. Sökülemezse (ya da eski
+/// Yüklü kancaları söküp DLL'i hedef süreçten çıkarır. Sökülemezse (ya da eski
 /// sürümse) yalnız etkisizleştirir; DLL yeniden başlatana kadar bellekte kalır.
-pub fn disable(is_hook: impl Fn(&str) -> bool) -> Result<()> {
-    let d = open()?;
+pub fn disable(d: &Target, is_hook: impl Fn(&str) -> bool) -> Result<()> {
     for (at, path) in modules(d.pid, is_hook)? {
         unsafe {
             if let Ok(off) = export_offset(&path, s!("Sok")) {
@@ -195,7 +208,7 @@ pub fn disable(is_hook: impl Fn(&str) -> bool) -> Result<()> {
 }
 
 /// Kapanan DWM'nin yerine oturum sürerken yenisi açıldı mı?
-pub fn replaced(old: &Dwm) -> bool {
+pub fn replaced(old: &Target) -> bool {
     std::thread::sleep(Duration::from_secs(3));
     unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) == 0 && find().is_some_and(|p| p != old.pid) }
 }

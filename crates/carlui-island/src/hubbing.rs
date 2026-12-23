@@ -156,7 +156,8 @@ impl App {
 
     /// Fare hapın üstünde kımıldadı.
     pub(crate) fn hub_hover(&mut self) {
-        if self.hub.hovering || matches!(self.island.view, View::Search | View::Note | View::Hidden | View::Download | View::Alarm | View::Timer) {
+        // Ses kartının düğmeleri var: üstüne gelince yerine büyük ada açılmaz.
+        if self.hub.hovering || self.island.osd_card() || matches!(self.island.view, View::Search | View::Note | View::Hidden | View::Download | View::Alarm | View::Timer) {
             return;
         }
         self.hub.hovering = true;

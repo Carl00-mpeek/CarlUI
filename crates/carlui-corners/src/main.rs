@@ -1,16 +1,18 @@
 //! Bu modül "Windows 10 pencerelere yuvarlak köşe vermiyor" sorununu, dwm.exe'ye
-//! küçük bir kanca (hook.cpp) yükleyerek çözüyor. Deneysel ve varsayılan
+//! küçük bir kanca (hook.cpp) yükleyerek çözüyor. Sağ tık menüsündeki seçili
+//! satırı da explorer.exe'deki ikinci kanca (menu.cpp) yuvarlar. Deneysel ve varsayılan
 //! kapalı; Ayarlar → Ekranlar ve pencereler'den, yalnız Windows 10'da açılır.
 //!
 //! `--install`: exe'yi ve DLL'i yalnız yöneticinin yazabildiği klasöre koyar,
 //! oturum açılışında çalışan görevi kurar ve başlatır. `--watch`: görevin
 //! çalıştırdığı izleyici; denetler, yükler, DWM çökerse görevi siler.
-//! `--uninstall`: kancayı etkisizleştirir, görevi ve dosyaları siler.
-//! Hepsi yönetici ister.
+//! `--uninstall`: kancaları söker, görevi ve dosyaları siler.
+//! Üçü de yönetici ister. `--stale`: kurulu kopya bu sürümden eski mi (3: evet);
+//! yönetici istemez, güncelleyen kurucu buna bakıp `--install` çalıştırır.
 //!
 //! Korumalar:
 //! - uDWM.dll tanınmıyorsa yüklenmez (hem burada hem DLL'in içinde bakılır).
-//! - Hile koruması çalışıyorsa DWM'ye dokunulmaz.
+//! - Hile koruması çalışıyorsa DWM'ye ve Gezgin'e dokunulmaz.
 //! - Yüklerken ya da sonra DWM çökerse kendini kapatır, bir daha denemez.
 //!
 //! Çıkış kodu: 0 tamam, 2 desteklenmiyor, 4 yapılamadı.
@@ -19,6 +21,7 @@
 
 mod anticheat;
 mod dwm;
+mod selection;
 
 use anticheat::Guard;
 use carlui_core::{
@@ -37,6 +40,10 @@ use windows::{
 };
 
 static HOOK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/corners.dll"));
+static MENU: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/menu.dll"));
+/// Kurulu kopyanın hangi kaynaktan derlendiği. DLL'lerin özeti olmaz: aynı
+/// kaynak her derlemede başka bayt verir, her güncellemede boşuna yönetici izni istenirdi.
+const BUILD: &str = "build.txt";
 const NO_WINDOW: u32 = 0x0800_0000;
 /// Bu kadar süre çökme olmazsa yükleme başarılı sayılır.
 const SETTLE: Duration = Duration::from_secs(20);
@@ -65,8 +72,43 @@ fn dll_name() -> String {
     format!("corners-{}.dll", &carlui_core::update::sha256(HOOK)[..12])
 }
 
+fn menu_name() -> String {
+    format!("cornersmenu-{}.dll", &carlui_core::update::sha256(MENU)[..12])
+}
+
 fn is_hook(name: &str) -> bool {
-    name.starts_with("corners-") && name.ends_with(".dll")
+    (name.starts_with("corners-") || name.starts_with("cornersmenu-")) && name.ends_with(".dll")
+}
+
+fn build() -> String {
+    let src = [
+        include_str!("hook.cpp"),
+        include_str!("menu.cpp"),
+        include_str!("main.rs"),
+        include_str!("dwm.rs"),
+        include_str!("selection.rs"),
+        include_str!("anticheat.rs"),
+        include_str!("../../carlui-core/src/dwm_corners.rs"),
+    ];
+    carlui_core::update::sha256(src.concat().replace('\r', "").as_bytes())
+}
+
+/// Kancaları DWM'den ve Gezgin'den söker. Hile koruması çalışıyorsa dokunmaz.
+fn unhook() {
+    if anticheat::running() != Guard::None {
+        info!("hile koruması çalışıyor; dokunulmadı, kancalar yeniden başlatınca gider");
+        return;
+    }
+    if let Err(e) = dwm::open().and_then(|d| dwm::disable(&d, is_hook)) {
+        warn!("köşe kancası kapatılamadı: {e}");
+    }
+    unhook_menu();
+}
+
+fn unhook_menu() {
+    if let Err(e) = dwm::open_shell().and_then(|t| t.map_or(Ok(()), |t| dwm::disable(&t, is_hook))) {
+        warn!("menü kancası kapatılamadı: {e}");
+    }
 }
 
 fn install() -> i32 {
@@ -76,11 +118,17 @@ fn install() -> i32 {
     }
     let dir = shared::dir();
     schtasks(&["/End", "/TN", TASK]);
+    // Önceki sürümün kancası bellekteyken yenisi yerleşemez.
+    unhook();
+    selection::forget_crash();
     let exe = dir.join(shared::EXE);
     let Ok(me) = std::env::current_exe() else { return 4 };
-    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| copy_retry(&me, &exe)).and_then(|_| write_dll(&dir)) {
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| copy_retry(&me, &exe)).and_then(|_| write_dlls(&dir)) {
         warn!("dosyalar yazılamadı: {e}");
         return 4;
+    }
+    if let Err(e) = std::fs::write(dir.join(BUILD), build()) {
+        warn!("sürüm bilgisi yazılamadı: {e}");
     }
     set_state(State::Starting);
     let tr = format!("\"{}\" --watch", exe.display());
@@ -105,33 +153,33 @@ fn copy_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-fn write_dll(dir: &Path) -> std::io::Result<()> {
-    let to = dir.join(dll_name());
+fn write_dlls(dir: &Path) -> std::io::Result<()> {
+    let files = [(dll_name(), HOOK), (menu_name(), MENU)];
     for f in std::fs::read_dir(dir)?.flatten() {
-        if is_hook(&f.file_name().to_string_lossy()) && f.path() != to {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if is_hook(&name) && files.iter().all(|(n, _)| *n != name) {
             let _ = std::fs::remove_file(f.path());
         }
     }
-    // DWM'de yüklüyse dosya kilitlidir; içeriği zaten aynıdır.
-    if std::fs::read(&to).is_ok_and(|d| d == HOOK) {
-        return Ok(());
+    for (name, bytes) in files {
+        let to = dir.join(name);
+        // Yüklüyse dosya kilitlidir; içeriği zaten aynıdır.
+        if !std::fs::read(&to).is_ok_and(|d| d == bytes) {
+            std::fs::write(to, bytes)?;
+        }
     }
-    std::fs::write(to, HOOK)
+    Ok(())
 }
 
 fn uninstall() -> i32 {
     schtasks(&["/End", "/TN", TASK]);
-    if anticheat::running() == Guard::None {
-        if let Err(e) = dwm::disable(is_hook) {
-            warn!("kanca kapatılamadı: {e}");
-        }
-    } else {
-        info!("hile koruması çalışıyor; DWM'ye dokunulmadı, köşeler yeniden başlatınca gider");
-    }
+    unhook();
     let exists = schtasks(&["/Query", "/TN", TASK]);
     let ok = !exists || schtasks(&["/Delete", "/F", "/TN", TASK]);
     let dir = shared::dir();
     let _ = std::fs::remove_file(shared::state_file());
+    let _ = std::fs::remove_file(dir.join(BUILD));
+    selection::forget_crash();
     // Yüklü DLL kilitlidir: kalanlar bir sonraki açılışta silinir.
     let exe = dir.join(shared::EXE);
     let _ = (0..20).any(|_| {
@@ -228,13 +276,20 @@ fn watch() {
 
     let start = Instant::now();
     let mut state = State::Loading;
+    let menu = shared::dir().join(menu_name());
+    let mut selection = selection::Selection::new();
     loop {
+        selection.step(&menu, MENU);
         if let Some(exit) = target.exited(Duration::from_secs(5)) {
             // Çökme kodları 0xC… ile başlar; oturum kapanışı çökme sayılmaz.
             let crash = exit >= 0x8000_0000 || dwm::replaced(&target);
             info!("dwm.exe kapandı: {exit:#x}, çökme: {crash}");
             if crash {
                 give_up(State::Crashed);
+                // Ayar kapalı görünecek; menüde de izi kalmasın.
+                if anticheat::running() == Guard::None {
+                    unhook_menu();
+                }
             } else if state == State::Loading {
                 set_state(State::On);
             }
@@ -263,6 +318,7 @@ fn main() {
             watch();
             0
         }
+        Some("--stale") if std::fs::read_to_string(shared::dir().join(BUILD)).map_or(true, |b| b != build()) => 3,
         _ => 0,
     };
     std::process::exit(code);
@@ -277,15 +333,17 @@ mod tests {
         if cfg!(not(target_env = "msvc")) {
             return;
         }
-        assert!(HOOK.starts_with(b"MZ"));
-        assert!(is_hook(&dll_name()));
-        assert!(!is_hook("kose.dll"));
-        // Yalnız dosya olarak eşlenir; DLL'in kodu çalışmaz.
-        let f = std::env::temp_dir().join(format!("carlui-corners-test-{}.dll", std::process::id()));
-        std::fs::write(&f, HOOK).unwrap();
-        let (on, off, out) = (dwm::export_offset(&f, s!("Ac")), dwm::export_offset(&f, s!("Kapat")), dwm::export_offset(&f, s!("Sok")));
-        let _ = std::fs::remove_file(&f);
-        let (on, off, out) = (on.unwrap(), off.unwrap(), out.unwrap());
-        assert!(on > 0 && off > 0 && out > 0 && on != off && off != out && on != out);
+        assert!(is_hook(&dll_name()) && is_hook(&menu_name()));
+        assert!(!is_hook("kose.dll") && !is_hook("menu.dll"));
+        for (n, dll) in [HOOK, MENU].into_iter().enumerate() {
+            assert!(dll.starts_with(b"MZ"));
+            // Yalnız dosya olarak eşlenir; DLL'in kodu çalışmaz.
+            let f = std::env::temp_dir().join(format!("carlui-corners-test-{}-{n}.dll", std::process::id()));
+            std::fs::write(&f, dll).unwrap();
+            let (on, off, out) = (dwm::export_offset(&f, s!("Ac")), dwm::export_offset(&f, s!("Kapat")), dwm::export_offset(&f, s!("Sok")));
+            let _ = std::fs::remove_file(&f);
+            let (on, off, out) = (on.unwrap(), off.unwrap(), out.unwrap());
+            assert!(on > 0 && off > 0 && out > 0 && on != off && off != out && on != out);
+        }
     }
 }

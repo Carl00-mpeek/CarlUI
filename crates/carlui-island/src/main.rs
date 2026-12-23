@@ -55,6 +55,7 @@ mod steam;
 mod timing;
 mod update;
 mod viewer;
+mod winflyout;
 mod bus_events;
 mod clicks;
 mod wndproc;
@@ -162,6 +163,8 @@ struct App {
     /// Ekrandaki kısa gösterge ve son görülen şarkı (başlık + sanatçı).
     osd: Option<Osd>,
     last_track: String,
+    /// Windows'un kendi ses ekranı (bkz. `winflyout`).
+    flyout: winflyout::Flyout,
     notes_in: Arc<Mutex<VecDeque<Note>>>,
     pending: VecDeque<Note>,
     note: Option<Note>,
@@ -424,7 +427,8 @@ impl App {
         let rebuild = self.island.set_mood(&self.gfx, art) || rebuild;
         self.publish_tint();
         let model = Model {
-            media: self.media.as_ref(),
+            // Oyunda gösterge tıklanamaz ve küçük kalır: ses kartına şarkı eklenmez.
+            media: self.media.as_ref().filter(|_| view != View::Osd || self.osd == Some(Osd::Track) || (media_on && !self.fullscreen)),
             note: self.note.as_ref(),
             note_open: self.note_open,
             osd: self.osd,
@@ -584,6 +588,18 @@ impl App {
                 self.move_to(rect);
             }
         }
+        // Ses kartı açıkken şarkı değişti (karttaki düğmeyle de olabilir): kart
+        // yerinde kalır, yalnızca şarkısı yenilenir.
+        let (osd, song) = match self.osd {
+            Some(v @ Osd::Volume { .. }) if osd == Osd::Track && self.island.osd_card() => (v, true),
+            _ => (osd, false),
+        };
+        // Gösterge zaten açık ve yalnız ses değişti: çubuk yerinde kayar.
+        let slide = match (self.osd, osd) {
+            (Some(Osd::Volume { muted: false, .. }), Osd::Volume { level, muted: false }) if self.desired() == View::Osd => Some(level),
+            _ => None,
+        };
+        let slide = slide.filter(|_| !song);
         self.osd = Some(osd);
         unsafe {
             SetTimer(self.island.hwnd, TIMER_OSD, OSD_MS, None);
@@ -591,7 +607,9 @@ impl App {
                 let _ = SetWindowPos(self.island.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
-        self.refresh(true);
+        if !slide.is_some_and(|level| self.island.slide_volume(&self.gfx, level)) {
+            self.refresh(true);
+        }
     }
 }
 
@@ -745,6 +763,7 @@ fn main() -> Result<()> {
                 paused_since: None,
                 osd: None,
                 last_track: String::new(),
+                flyout: Default::default(),
                 notes_in,
                 pending: VecDeque::new(),
                 note: None,
@@ -807,6 +826,7 @@ fn main() -> Result<()> {
             appfill::ENABLED.store(a.cfg.vault.app_fill, Ordering::Relaxed);
             a.shots.set_combo(&a.cfg);
             a.smtc = mediakeys::Smtc::new(a.island.hwnd);
+            a.flyout.sync(a.cfg.notify.volume_osd);
             a.set_hotkey();
             a.place_window();
             a.check_foreground();
@@ -825,7 +845,8 @@ fn main() -> Result<()> {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        if let Some(a) = APP.with(|a| a.borrow_mut().take()) {
+        if let Some(mut a) = APP.with(|a| a.borrow_mut().take()) {
+            a.flyout.stop();
             for h in &a.fg_hooks {
                 let _ = UnhookWinEvent(*h);
             }

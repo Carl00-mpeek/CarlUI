@@ -62,6 +62,47 @@ impl Island {
         }
     }
 
+    /// Ses göstergesi şarkısı ve düğmeleriyle, kart olarak mı açık?
+    pub fn osd_card(&self) -> bool {
+        self.view == View::Osd && !self.ctl_slots.is_empty()
+    }
+
+    /// Açık ses göstergesini yeni değere kaydırır; ada yeniden kurulmaz.
+    /// Dönüş: false ise gösterge ekranda değil, görünüm kurulmalı.
+    pub fn slide_volume(&self, gfx: &Gfx, level: u8) -> bool {
+        let (View::Osd, Some((b, num, right))) = (self.view, &self.osd_bar) else { return false };
+        let v = level as f32 / 100.0;
+        let slide = || -> Result<()> {
+            let text = level.to_string();
+            let (s, h) = (self.s, (30.0 * self.s).round());
+            let (t, tw, th) = self.label(gfx, &text, 13.0, true, 56.0 * s, 0.95)?;
+            num.SetBrush(&t.Brush()?)?;
+            num.SetSize(t.Size()?)?;
+            Self::place(num, right - tw, self.mid_top(&text, 13.0, true, 56.0 * s, th, h))
+        };
+        if slide().is_err() {
+            return false;
+        }
+        if self.motion.speed <= 0.0 || self.follow_bar(b, v).is_err() {
+            Self::set_bar(b, v);
+        }
+        true
+    }
+
+    /// Ekranda görünen yerden `v`'ye `FOLLOW_CURVE` ile kayar.
+    fn follow_bar(&self, b: &Bar, v: f32) -> Result<()> {
+        let ms = carlui_ui::motion::FOLLOW_MS;
+        let mut tw = b.tw.get();
+        let from = tw.follow(v, ms as f32);
+        b.tw.set(tw);
+        let ((x1, y1), (x2, y2)) = carlui_ui::motion::FOLLOW_CURVE;
+        let a = self.comp.CreateVector2KeyFrameAnimation()?;
+        a.InsertKeyFrameWithEasingFunction(0.0, v2((b.w * from).max(0.01), b.th), &self.comp.CreateLinearEasingFunction()?)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, v2((b.w * v).max(0.01), b.th), &self.comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2))?)?;
+        a.SetDuration(ts(ms))?;
+        b.geom.StartAnimation(h!("Size"), &a)
+    }
+
     pub(super) fn bar_at(&self, which: Hit, x: i32) -> Option<(&Bar, f32)> {
         let b = match which {
             Hit::Seek => self.progress.as_ref()?,

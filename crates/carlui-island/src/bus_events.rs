@@ -21,6 +21,7 @@ impl App {
         if mute != (self.cfg.notify.enabled && self.cfg.notify.sound != NotifySound::Windows) {
             banners::sync_sound(mute);
         }
+        self.flyout.sync(cfg.notify.volume_osd);
         self.cfg = cfg;
         if monitor_changed {
             self.place_window();

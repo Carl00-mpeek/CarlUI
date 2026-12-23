@@ -9,12 +9,12 @@
 //! (TrackPopupMenu gibi): dışarı tıklamak, Esc ya da odak kaybı iptal eder.
 //! Ok tuşları + Enter ile klavyeden de kullanılır.
 //!
-//! Satırlar sıktır: küçük soluk simgeler, sağa yaslı kısayollar, vurgu
-//! renginde seçim. `run_context` sağ tık içindir ve yanda açılan alt menü
+//! Satırlar sıktır: küçük soluk simgeler, sağa yaslı kısayollar. Zemin ve
+//! seçim Windows'un kendi menüsünün tonundadır (`tone::menu_base`). `run_context` sağ tık içindir ve yanda açılan alt menü
 //! de taşır (`Row::Sub`). Alt menü odak almaz:
 //! klavye kökte kalır, `STATE` yığınında kökten sonra durur.
 
-use crate::frost::{select, Shell};
+use crate::frost::Shell;
 use std::cell::RefCell;
 use windows::{
     core::*,
@@ -105,8 +105,6 @@ struct State {
     result: Option<usize>,
     done: bool,
     accent: D2D1_COLOR_F,
-    /// Seçili satırın rengi (0xRRGGBB).
-    tint: u32,
     factory: ID2D1Factory,
     dw: IDWriteFactory,
     rt: Option<ID2D1HwndRenderTarget>,
@@ -272,7 +270,7 @@ impl State {
             let accent = brush(self.accent)?;
             let line = brush(rgb(0xFFFFFF, 0.10))?;
             let soft = brush(pen(0xFFFFFF, 0.70))?;
-            let hover = brush(select(self.tint, 1.0))?;
+            let hover = brush(crate::tone::menu_select())?;
             let round = carlui_core::corner::CONTROL;
             for (i, r) in self.rows.iter().enumerate() {
                 let (y0, y1) = (self.tops[i], self.tops[i + 1]);
@@ -632,7 +630,7 @@ fn build(rows: Vec<Row>, accent: Option<u32>, scale: f32, look: Look, default: O
         tops.push(tops.last().unwrap() + h);
     }
     let hover = default.and_then(|d| rows.iter().position(|r| matches!(r, Row::Item { id, .. } if *id == d)));
-    Some(State { hwnd: HWND::default(), look, sub: None, rows, tops, width, scale, hover, default, result: None, done: false, accent: accent.map(|c| pen(c, 1.0)).unwrap_or(pen(0xFFFFFF, 0.55)), tint: self::accent(), factory, dw, rt: None, bitmaps: Vec::new(), shell: Shell::default() })
+    Some(State { hwnd: HWND::default(), look, sub: None, rows, tops, width, scale, hover, default, result: None, done: false, accent: accent.map(|c| pen(c, 1.0)).unwrap_or(pen(0xFFFFFF, 0.55)), factory, dw, rt: None, bitmaps: Vec::new(), shell: Shell::default() })
 }
 
 /// Cam menü penceresini oluşturur (göstermez) ve `st`ye zeminini verir.
@@ -641,7 +639,7 @@ fn create(owner: HWND, at: (i32, i32), size: (i32, i32), ex: WINDOW_EX_STYLE, st
     unsafe {
         let inst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | ex, class, w!(""), WS_POPUP, at.0, at.1, size.0, size.1, owner, None, inst, None).ok()?;
-        st.shell = Shell::attach(hwnd, at, size, st.scale);
+        st.shell = Shell::menu(hwnd, size, st.scale);
         Some(hwnd)
     }
 }

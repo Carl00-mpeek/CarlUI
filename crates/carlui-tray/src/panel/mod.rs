@@ -127,8 +127,6 @@ enum Hit {
 
 /// Kaydırıcıya tıklayınca tıklanan yere kayma süresi (ms).
 const SLIDER_GLIDE_MS: i64 = 320;
-/// Sürüklerken imleci izleme yumuşatması (ms): kısa, gecikme hissettirmez.
-const SLIDER_FOLLOW_MS: i64 = 70;
 
 struct Slider {
     /// Düğmenin satır içindeki dikey merkezi.

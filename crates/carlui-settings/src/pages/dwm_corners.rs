@@ -54,8 +54,8 @@ pub fn paint(p: &mut P, f: &mut Flow) {
         p,
         t!("Yuvarlak pencere köşeleri (deneysel)", "Rounded window corners (experimental)"),
         t!(
-            "Windows'un pencereleri çizen parçasına (DWM) küçük bir ek yükler. Ekran bir an kararabilir, bazı pencerelerin gölgesi kaybolabilir. DWM çökerse ayar kendini kapatır. Hile korumaları bunu hile sanıp hesabını yasaklayabilir: Valorant gibi oyunlardan önce kapat ve bilgisayarı yeniden başlat. Hile koruması çalışırken yüklenmez.",
-            "Loads a small add-on into the part of Windows that draws windows (DWM). The screen may flicker and some windows may lose their shadow. If DWM crashes, this turns itself off. Anti-cheats may mistake it for a cheat and ban your account: turn it off and restart the PC before games like Valorant. It never loads while an anti-cheat is running."
+            "Windows'un pencereleri çizen parçasına (DWM) küçük bir ek yükler; bir ek de Gezgin'e yüklenir ve sağ tık menüsündeki seçimi ve Evet/Hayır gibi düğmeleri yuvarlar. Ekran bir an kararabilir, bazı pencerelerin gölgesi kaybolabilir. DWM çökerse ayar kendini kapatır. Hile korumaları bunu hile sanıp hesabını yasaklayabilir: Valorant gibi oyunlardan önce kapat ve bilgisayarı yeniden başlat. Hile koruması çalışırken yüklenmez.",
+            "Loads a small add-on into the part of Windows that draws windows (DWM), and another into Explorer that rounds the selection in its right-click menu and buttons such as Yes and No. The screen may flicker and some windows may lose their shadow. If DWM crashes, this turns itself off. Anti-cheats may mistake it for a cheat and ban your account: turn it off and restart the PC before games like Valorant. It never loads while an anti-cheat is running."
         ),
         &sub,
         on,

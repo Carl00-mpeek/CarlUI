@@ -185,6 +185,19 @@ pub(crate) fn win10_base(glass: bool) -> windows::Win32::Graphics::Direct2D::Com
     crate::glassmenu::exact(c & 0xFF_FFFF, if glass { (c >> 24) as f32 / 255.0 } else { 1.0 })
 }
 
+/// Sağ tık menüsünün zemini: Windows 10 menüsünün rengi (temasından ölçüldü).
+pub(crate) fn menu_base() -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+    crate::glassmenu::exact(if light() { 0xEEEEEE } else { 0x2B2B2B }, 1.0)
+}
+
+/// Sağ tık menüsünde seçili satır: Windows 10'un kendi grisi; Windows 11'de cam üstünde gri ton.
+pub(crate) fn menu_select() -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+    if carlui_core::os::is_win11() {
+        return crate::glassmenu::exact(if light() { 0 } else { 0xFFFFFF }, if light() { 0.07 } else { 0.10 });
+    }
+    crate::glassmenu::exact(if light() { 0xFFFFFF } else { 0x414141 }, 1.0)
+}
+
 /// Windows 10'da bulanıklık kullanılabilir mi (kapatma değişkeni dahil)?
 pub(crate) fn win10_blur() -> bool {
     carlui_core::os::build() >= 17134 && std::env::var_os("CARLUI_NO_WIN10_BLUR").is_none()

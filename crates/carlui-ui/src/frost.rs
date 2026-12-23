@@ -127,6 +127,8 @@ pub struct Shell {
     size: (i32, i32),
     /// Gövde burada çiziliyor (Windows 10).
     drawn: bool,
+    /// Sağ tık menüsü: Windows 10'da gövde Windows menüsünün düz rengidir.
+    menu: bool,
     frost: Option<Frost>,
     bmp: Option<ID2D1Bitmap>,
 }
@@ -159,6 +161,15 @@ impl Shell {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
         }
         crate::tone::glass_frame(hwnd);
+        s
+    }
+
+    /// Sağ tık menüsünün gövdesi: Windows 10'da Windows menüsüyle aynı düz renk, Windows 11'de cam.
+    pub fn menu(hwnd: HWND, size: (i32, i32), scale: f32) -> Self {
+        let mut s = Self { menu: true, ..Self::solid(hwnd, scale) };
+        if s.drawn {
+            s.region(size);
+        }
         s
     }
 
@@ -212,7 +223,11 @@ impl Shell {
             let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None);
             let r = if self.drawn { ROUND } else { 0.0 };
             let body = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: 0.0, top: 0.0, right: w, bottom: h }, radiusX: r, radiusY: r };
-            if self.drawn {
+            let flat = self.drawn && self.menu;
+            if flat {
+                self.region(((w * s).ceil() as i32, (h * s).ceil() as i32));
+                rt.FillRoundedRectangle(&body, &brush(crate::tone::menu_base())?);
+            } else if self.drawn {
                 self.region(((w * s).ceil() as i32, (h * s).ceil() as i32));
                 if let (None, Some(f)) = (&self.bmp, &self.frost) {
                     let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
@@ -226,9 +241,11 @@ impl Shell {
                 }
                 rt.FillRoundedRectangle(&body, &brush(crate::tone::win10_base(self.bmp.is_some()))?);
             }
-            rt.FillRoundedRectangle(&body, &brush(rgb(0x1A1A1E, 0.38))?);
+            if !flat {
+                rt.FillRoundedRectangle(&body, &brush(rgb(0x1A1A1E, 0.38))?);
+            }
             // Ayar açıksa üstten ince parlama.
-            if carlui_core::theme::gloss() {
+            if carlui_core::theme::gloss() && !flat {
                 let shine = rt.CreateGradientStopCollection(
                     &[D2D1_GRADIENT_STOP { position: 0.0, color: rgb(0xFFFFFF, 0.07) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgb(0xFFFFFF, 0.0) }],
                     D2D1_GAMMA_2_2,

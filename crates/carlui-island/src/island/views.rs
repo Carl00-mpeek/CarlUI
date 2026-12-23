@@ -156,7 +156,8 @@ impl Island {
     pub fn set_playing(&self, gfx: &Gfx, snap: &Snap) -> bool {
         let Some((_, slot, _)) = self.ctl_slots.iter().find(|(h, _, _)| *h == Hit::Play) else { return false };
         let glyph = if snap.playing { '\u{E769}' } else { '\u{E768}' };
-        if let Err(e) = self.fill_ctl(gfx, slot, glyph, 24.0, true, true) {
+        let size = if self.view == View::Osd { 17.0 } else { 24.0 };
+        if let Err(e) = self.fill_ctl(gfx, slot, glyph, size, true, true) {
             carlui_core::warn!("oynat düğmesi çizilemedi: {e}");
             return false;
         }
@@ -191,6 +192,48 @@ impl Island {
         Ok(())
     }
 
+    /// Ses göstergesinin altındaki şarkı satırı: kapak, ad, sanatçı ve düğmeler.
+    /// Dönüş: kartın yüksekliği.
+    fn osd_song(&mut self, gfx: &Gfx, kids: &VisualCollection, snap: &Snap, w: f32, pad: f32, top: f32) -> Result<f32> {
+        let s = self.s;
+        let y = top + (4.0 * s).round();
+        let apx = (40.0 * s).round();
+        let a = self.art_or_glyph(gfx, snap, apx, 9.0 * s)?;
+        Self::place(&a, pad, y)?;
+        kids.InsertAtTop(&a)?;
+        let sw = (34.0 * s).round();
+        let first = w - (8.0 * s).round() - 3.0 * sw;
+        let tx = pad + apx + 10.0 * s;
+        let tmax = first - tx - 6.0 * s;
+        let (t, _, th) = self.label(gfx, &snap.title, 13.0, true, tmax, 0.96)?;
+        let artist = if snap.artist.is_empty() { t!("Bilinmeyen sanatçı", "Unknown artist") } else { &snap.artist };
+        let (ar, _, ah) = self.label(gfx, artist, 11.5, false, tmax, 0.62)?;
+        let ty = (y + (apx - th - ah - 1.0 * s) / 2.0).round();
+        Self::place(&t, tx, ty)?;
+        Self::place(&ar, tx, ty + th + 1.0 * s)?;
+        kids.InsertAtTop(&t)?;
+        kids.InsertAtTop(&ar)?;
+        let buttons = [
+            (Hit::Prev, '\u{E892}', 14.0, snap.can_prev),
+            (Hit::Play, if snap.playing { '\u{E769}' } else { '\u{E768}' }, 17.0, true),
+            (Hit::Next, '\u{E893}', 14.0, snap.can_next),
+        ];
+        for (i, (hit, glyph, size, enabled)) in buttons.into_iter().enumerate() {
+            let slot = self.comp.CreateContainerVisual()?;
+            slot.SetSize(v2(sw, apx))?;
+            slot.SetCenterPoint(Vector3 { X: sw / 2.0, Y: apx / 2.0, Z: 0.0 })?;
+            let x = (first + sw * i as f32).round();
+            Self::place(&slot, x, y)?;
+            kids.InsertAtTop(&slot)?;
+            self.fill_ctl(gfx, &slot, glyph, size, enabled, false)?;
+            self.ctl_slots.push((hit, slot, x));
+            if enabled {
+                self.hits.push((hit, RECT { left: x as i32, top: y as i32, right: (x + sw) as i32, bottom: (y + apx) as i32 }));
+            }
+        }
+        Ok(y + apx + (10.0 * s).round())
+    }
+
     pub(super) fn build(&mut self, gfx: &Gfx, view: View, m: &Model) -> Result<(ContainerVisual, f32, f32)> {
         let s = self.s;
         let c = self.comp.CreateContainerVisual()?;
@@ -204,6 +247,7 @@ impl Island {
         *self.wave_parts.borrow_mut() = None;
         self.volume = None;
         self.elapsed = None;
+        self.osd_bar = None;
         self.shift_want = 0.0;
         self.wide = 0.0;
         let compact_h = (30.0 * s).round();
@@ -305,8 +349,8 @@ impl Island {
                 }
             }
             View::Osd => match (m.osd, m.media) {
-                (Some(Osd::Volume { level, muted }), _) => {
-                    let w = (250.0 * s).round();
+                (Some(Osd::Volume { level, muted }), song) => {
+                    let w = (if song.is_some() { 320.0 } else { 250.0 } * s).round();
                     let pad = (14.0 * s).round();
                     let g = self.text.glyph(gfx, if muted { '\u{E74F}' } else { '\u{E767}' }, (15.0 * s).round(), 0.9)?;
                     kids.InsertAtTop(&self.sprite(&g.surface, g.width, g.height, pad, ((compact_h - g.height) / 2.0).round())?)?;
@@ -316,8 +360,12 @@ impl Island {
                     kids.InsertAtTop(&t)?;
                     let bx = pad + 26.0 * s;
                     let value = if muted { 0.0 } else { level as f32 / 100.0 };
-                    self.bar(&kids, bx, ((compact_h - 4.0 * s) / 2.0).round(), w - bx - pad - 62.0 * s, value, false)?;
-                    (w, compact_h)
+                    let bar = self.bar(&kids, bx, ((compact_h - 4.0 * s) / 2.0).round(), w - bx - pad - 62.0 * s, value, false)?;
+                    self.osd_bar = Some((bar, t, w - pad));
+                    match song {
+                        Some(snap) => (w, self.osd_song(gfx, &kids, snap, w, pad, compact_h)?),
+                        None => (w, compact_h),
+                    }
                 }
                 (Some(Osd::Track), Some(snap)) => {
                     let h = (56.0 * s).round();

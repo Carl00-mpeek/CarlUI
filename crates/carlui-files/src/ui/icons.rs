@@ -4,6 +4,7 @@
 //! dosyanın kendisinden okunur. Her karede en çok birkaç simge okunur;
 //! bitmap'ler çizim hedefine bağlı olduğundan hedef değişince önbellek boşalır.
 
+use super::Loc;
 use crate::fsx::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -104,6 +105,66 @@ impl Icons {
                 None
             }
         };
+        self.cache.insert(key, bmp.clone());
+        bmp
+    }
+
+    /// Sol menü satırının renkli simgesi (küçük boy). `plain`: ağaçtaki sıradan klasör.
+    /// Yalnız yerel diskteki klasörün kendi simgesi okunur; ağ ve çıkarılabilir sürücüde
+    /// hazır simge kullanılır, erişilemeyen yol çizimi bekletmesin.
+    pub fn side(&mut self, rt: &ID2D1RenderTarget, loc: &Loc, plain: bool) -> Option<ID2D1Bitmap> {
+        enum Src {
+            Stock(SHSTOCKICONID),
+            Own(String),
+        }
+        let src = match loc {
+            Loc::Drives => Src::Stock(SIID_DESKTOPPC),
+            Loc::Trash => Src::Stock(SIID_RECYCLER),
+            Loc::Dir(_) if plain => Src::Stock(SIID_FOLDER),
+            Loc::Dir(d) => {
+                let full = d.to_string_lossy().into_owned();
+                let root = d.parent().is_none();
+                match self.drive_type(&full) {
+                    3 => Src::Own(full),
+                    2 if root => Src::Stock(SIID_DRIVEREMOVE),
+                    4 if root => Src::Stock(SIID_DRIVENET),
+                    5 if root => Src::Stock(SIID_DRIVECD),
+                    _ if root => Src::Stock(SIID_DRIVEFIXED),
+                    _ => Src::Stock(SIID_FOLDER),
+                }
+            }
+            _ => return None,
+        };
+        let key = match &src {
+            Src::Stock(id) => format!("<yan>{}", id.0),
+            Src::Own(p) => format!("<yan>{}", p.to_lowercase()),
+        };
+        if let Some(b) = self.cache.get(&key) {
+            return b.clone();
+        }
+        if self.budget == 0 {
+            self.missed = true;
+            return None;
+        }
+        self.budget -= 1;
+        let icon = unsafe {
+            match &src {
+                Src::Stock(id) => {
+                    let mut i = SHSTOCKICONINFO { cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+                    SHGetStockIconInfo(*id, SHGSI_ICON | SHGSI_SMALLICON, &mut i).ok().map(|_| i.hIcon)
+                }
+                Src::Own(p) => {
+                    let mut i = SHFILEINFOW::default();
+                    let n = SHGetFileInfoW(&HSTRING::from(p.as_str()), FILE_FLAGS_AND_ATTRIBUTES(0), Some(&mut i), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_SMALLICON);
+                    (n != 0).then_some(i.hIcon)
+                }
+            }
+        };
+        let bmp = icon.filter(|h| !h.is_invalid()).and_then(|h| {
+            let b = carlui_ui::icons::hicon_bitmap(&self.wic, h).ok().and_then(|c| unsafe { rt.CreateBitmapFromWicBitmap(&c, None).ok() });
+            let _ = unsafe { DestroyIcon(h) };
+            b
+        });
         self.cache.insert(key, bmp.clone());
         bmp
     }

@@ -46,7 +46,8 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   progress, per-app volume, add to Liked Songs on Spotify), download progress with file name, size, speed
   and time left (each can be turned off in Settings). Downloads from other
   apps (Steam, Epic, torrent clients…) show up too: estimated from network and
-  disk use, with the game's name and progress for Steam.
+  disk use, with the game's name and progress for Steam. On Windows 10 the
+  volume display, with media buttons while a song plays, replaces Windows' own.
 - **Search:** Windows key or Ctrl+Space. Apps, files, calculator,
   unit/currency conversion, web and AI shortcuts.
 - **Win menu:** Pinned apps, folders, power buttons.
@@ -143,7 +144,7 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
   zip files (on all cores, without wasting time on files that are already
   compressed). Files changed from inside a zip are saved back into it, and an
   optional right-click menu on the desktop and in Explorer compresses to ZIP, 7z
-  or RAR (RAR needs WinRAR). Right-click an empty area to create a new folder,
+  or RAR (RAR needs WinRAR). The side menu shows where the open folder is. Right-click an empty area to create a new folder,
   text document or image. Files dragged in from Explorer go to the folder or quick-access
   item under the mouse, which is highlighted (Ctrl copies, Shift moves). Click
   the address bar to type a path (Tab completes); right-click it to copy the
@@ -253,7 +254,7 @@ voice-over). You're asked about this before it downloads.
 On Windows 10 everything works; only the look differs a little: the glass
 blur becomes a solid, slightly transparent layer, other apps' window corners stay
 square (an experimental, off-by-default setting rounds them on one supported
-Windows 10 version; read its warning about anti-cheats first),
+Windows 10 version, along with Windows' right-click menu; read its warning about anti-cheats first),
 and icons use Segoe MDL2 Assets and text uses Segoe UI when the Windows 11
 fonts aren't installed.
 

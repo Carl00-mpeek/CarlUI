@@ -177,6 +177,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     TIMER_CLOCK => {
                         let (_, sec, _, _) = island::now_hm();
                         SetTimer(hwnd, TIMER_CLOCK, (60 - sec as u32) * 1000 + 50, None);
+                        a.flyout.sync(a.cfg.notify.volume_osd);
                         if matches!(a.island.view, View::Clock | View::Date | View::Media | View::Search) {
                             a.refresh(true);
                         }
@@ -197,6 +198,16 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     }
                     TIMER_OSD => {
                         let _ = KillTimer(hwnd, TIMER_OSD);
+                        // Fare ses kartının üstündeyse düğmelerine basılacaktır: bekle.
+                        if a.island.osd_card() {
+                            let p = cursor();
+                            let mut wr = RECT::default();
+                            let _ = GetWindowRect(hwnd, &mut wr);
+                            if a.island.hit(p.x - wr.left, p.y - wr.top) != Hit::None {
+                                SetTimer(hwnd, TIMER_OSD, 800, None);
+                                return;
+                            }
+                        }
                         a.osd = None;
                         a.refresh(false);
                         // Gösterge başka monitördeyse sönme bittikten sonra yerine dön:
@@ -309,8 +320,13 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     if a.cfg.notify.volume_osd {
                         let (level, muted) = audio::decode_level(wp.0);
                         a.show_osd(Osd::Volume { level, muted });
+                        a.flyout_volume();
                     }
                 });
+                LRESULT(0)
+            }
+            winflyout::WM_APP_FLYOUT => {
+                with_app(|a| a.flyout_shown(lp.0, wp.0));
                 LRESULT(0)
             }
             bridge::WM_APP_OFFER => {

@@ -6,6 +6,10 @@
 //! YouTube çalıyorsa tarayıcının sesi değişir, sistem sesi değişmez.
 
 use carlui_core::quick::{app_sessions, process_aumid, process_exe};
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::*,
@@ -27,6 +31,17 @@ pub fn decode_level(code: usize) -> (u8, bool) {
     ((code % MUTED) as u8, code >= MUTED)
 }
 
+/// `watch_master`'ın son okuduğu ses; henüz okunmadıysa `usize::MAX`.
+static LAST: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// Sistem sesinin son bilinen yüzdesi ve sessiz olup olmadığı.
+pub fn current() -> Option<(u8, bool)> {
+    match LAST.load(Ordering::Relaxed) {
+        usize::MAX => None,
+        code => Some(decode_level(code)),
+    }
+}
+
 fn default_endpoint(en: &IMMDeviceEnumerator) -> Option<(String, IAudioEndpointVolume)> {
     unsafe {
         let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
@@ -38,14 +53,17 @@ fn default_endpoint(en: &IMMDeviceEnumerator) -> Option<(String, IAudioEndpointV
 }
 
 /// Sistem sesini izler, değişince `msg` iletisini gönderir. Varsayılan çıkış
-/// aygıtı değişince yeni aygıtın sesi "değişim" sayılmaz.
+/// aygıtı değişince yeni aygıtın sesi "değişim" sayılmaz. Ses değişirken sık
+/// bakılır: göstergedeki çubuk basamak basamak değil, akarak ilerlesin.
 pub fn watch_master(hwnd: isize, msg: u32) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return };
-        let (mut ep, mut id, mut last, mut tick) = (None, String::new(), None, 0u32);
+        let (mut ep, mut id, mut last) = (None, String::new(), None);
+        let (mut looked, mut moved) = (None::<Instant>, None::<Instant>);
         loop {
-            if tick % 20 == 0 {
+            if looked.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                looked = Some(Instant::now());
                 match default_endpoint(&en) {
                     Some((new_id, e)) => {
                         if new_id != id {
@@ -61,17 +79,19 @@ pub fn watch_master(hwnd: isize, msg: u32) {
                     }
                 }
             }
-            tick = tick.wrapping_add(1);
             if let Some(e) = &ep {
                 if let (Ok(v), Ok(m)) = (e.GetMasterVolumeLevelScalar(), e.GetMute()) {
                     let code = level_code(v, m.as_bool());
                     if last.is_some_and(|l| l != code) {
+                        moved = Some(Instant::now());
                         let _ = PostMessageW(HWND(hwnd as _), msg, WPARAM(code), LPARAM(0));
                     }
                     last = Some(code);
+                    LAST.store(code, Ordering::Relaxed);
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(150));
+            let busy = moved.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(if busy { 16 } else { 150 }));
         }
     });
 }

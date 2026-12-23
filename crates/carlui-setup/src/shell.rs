@@ -271,6 +271,11 @@ pub fn run_hidden(exe: &str, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// Penceresiz çalıştırıp çıkış kodunu döndürür.
+pub fn exit_code(exe: &Path, arg: &str) -> Option<i32> {
+    Command::new(exe).arg(arg).creation_flags(NO_WINDOW).status().ok()?.code()
+}
+
 pub enum Elevated {
     /// Süreç bitti (ya da beklenen süre doldu: 259); çıkış kodu.
     Done(u32),

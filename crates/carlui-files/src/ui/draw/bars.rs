@@ -114,7 +114,31 @@ pub(super) fn addr_list(ui: &Ui, p: &mut P) {
     }
 }
 
-/// Sol menü: hızlı erişim (bilinen klasörler + sabitlenenler) ve sürücüler.
+/// Sol menüdeki ağacı açık klasöre uydurur. Dönen: açık klasör (arşivin içindeyken arşivin
+/// bulunduğu klasör) ve yerinin değişip değişmediği.
+fn sync_tree(ui: &mut Ui, home: &Path) -> (Option<PathBuf>, bool) {
+    let pn = &ui.panels[ui.side];
+    let (cur, listed) = match (&pn.unpacked, &pn.loc) {
+        (Some(u), _) => (u.archive.parent(), false),
+        (None, Loc::Zip(f, _)) => (f.parent(), false),
+        (None, Loc::Dir(d)) => (Some(d.as_path()), true),
+        _ => (None, false),
+    };
+    // Ev açıkken alt klasörleri dizilmez: çoğu zaten hemen altındaki satırlardadır.
+    let kids: Option<&[Entry]> = match cur {
+        Some(d) if !listed || fsx::same(d, home) => Some(&[]),
+        _ if pn.loading => None,
+        _ => Some(&pn.all),
+    };
+    let mut roots = vec![home];
+    roots.extend(ui.places.iter().map(|(_, _, p)| p.as_path()));
+    roots.extend(ui.pins.iter().map(PathBuf::as_path));
+    roots.extend(ui.drives.iter().map(|d| d.path.as_path()));
+    let moved = ui.side_tree.sync(&roots, cur, kids, ui.side, pn.gen, crate::ui::show_hidden());
+    (cur.map(Path::to_path_buf), moved)
+}
+
+/// Sol menü: hızlı erişim (bilinen klasörler + sabitlenenler), sürücüler ve açık klasörün yeri.
 pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
     enum It {
         Head(String),
@@ -122,8 +146,10 @@ pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
     }
     p.card(r);
     ui.side_rect = r;
+    let home = fsx::home();
+    let (here, moved) = sync_tree(ui, &home);
     let mut v = vec![It::Head(t!("Hızlı erişim", "Quick access").into())];
-    v.push(It::Link(t!("Ev", "Home").into(), '\u{E80F}', Loc::Dir(fsx::home()), 0.0, false));
+    v.push(It::Link(t!("Ev", "Home").into(), '\u{E80F}', Loc::Dir(home), 0.0, false));
     for (n, g, pth) in &ui.places {
         v.push(It::Link(n.clone(), *g, Loc::Dir(pth.clone()), 0.0, false));
     }
@@ -141,12 +167,29 @@ pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
     }
     v.push(It::Head(String::new()));
     v.push(It::Link(t!("Geri Dönüşüm Kutusu", "Recycle Bin").into(), '\u{E74D}', Loc::Trash, 0.0, false));
+    // Açık klasörün yolu ve alt klasörleri, onu içeren satırın altına. Çok derinde ad okunur kalsın.
+    let holds = |it: &It| matches!((it, &ui.side_tree.root), (It::Link(_, _, Loc::Dir(d), ..), Some(q)) if fsx::same(d, q));
+    if let Some(i) = v.iter().position(holds) {
+        let base = if let It::Link(_, _, _, ind, _) = &v[i] { *ind } else { 0.0 };
+        let most = (r.w - 12.0 - 34.0 - 90.0).max(base);
+        let rows = ui.side_tree.rows.iter().map(|t| It::Link(t.name.clone(), '\u{E8B7}', Loc::Dir(t.path.clone()), (base + 14.0 * t.depth as f32).min(most), false));
+        v.splice(i + 1..i + 1, rows);
+    }
     let hgt = |it: &It| match it {
         It::Head(s) if s.is_empty() => 12.0,
         It::Head(_) => 30.0,
         It::Link(..) => 28.0,
     };
     let content: f32 = v.iter().map(hgt).sum::<f32>() + 12.0;
+    let open = |loc: &Loc| matches!((loc, &here), (Loc::Dir(a), Some(b)) if fsx::same(a, b));
+    if moved {
+        // Yeni açılan klasörün satırı ve ilk alt klasörleri görünsün; elle kaydırma bozulmaz.
+        if let Some(i) = v.iter().position(|it| matches!(it, It::Link(_, _, loc, ..) if open(loc))) {
+            let top: f32 = v[..i].iter().map(hgt).sum();
+            let below = ui.side_tree.rows.iter().rev().take_while(|t| here.as_deref().is_none_or(|h| !fsx::same(&t.path, h))).count().min(4);
+            ui.side_scroll = ui.side_scroll.max(top + 28.0 * (below + 1) as f32 + 12.0 - r.h).min(top);
+        }
+    }
     ui.side_scroll = ui.side_scroll.clamp(0.0, (content - r.h).max(0.0));
     let cur = ui.panels[ui.side].loc.clone();
     // Sürüklenenler bırakılırsa gidecekleri klasör (önceki çizimin satırlarıyla).
@@ -162,10 +205,7 @@ pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
                 It::Head(s) => p.text(s, R::new(r.x + 14.0, y + 4.0, r.w - 28.0, 24.0), 12.0, true, TEXT, 0.55, Align::Left),
                 It::Link(name, g, loc, ind, pinned) => {
                     let row = R::new(r.x + 6.0, y, r.w - 12.0, 28.0);
-                    let on = match (&cur, loc) {
-                        (Loc::Dir(a), Loc::Dir(b)) => fsx::same(a, b),
-                        (a, b) => a == b,
-                    };
+                    let on = open(loc) || (!matches!(loc, Loc::Dir(_)) && *loc == cur);
                     let drop_here = matches!((loc, &drop), (Loc::Dir(a), Some(b)) if fsx::same(a, b)) && row.contains(ui.drag_at);
                     if let Loc::Dir(d) = loc {
                         ui.side_hits.push((row, d.clone()));
@@ -178,7 +218,11 @@ pub(super) fn sidebar(ui: &mut Ui, p: &mut P, r: R) {
                     } else if p.hover(row) && ui.dragging().is_none() {
                         p.row(row, 0.55);
                     }
-                    p.glyph(*g, R::new(row.x + 8.0 + ind, y, 18.0, 28.0), 13.0, TEXT, 0.8);
+                    // Renkli simge; okunana dek (ya da yoksa) düz işaret.
+                    match ui.icons.side(p.rt, loc, *g == '\u{E8B7}' && !*pinned) {
+                        Some(b) => bitmap(p, &b, R::new((row.x + 9.0 + ind).round(), (y + 6.0).round(), 16.0, 16.0)),
+                        None => p.glyph(*g, R::new(row.x + 8.0 + ind, y, 18.0, 28.0), 13.0, TEXT, 0.8),
+                    }
                     let tw = row.w - 34.0 - ind - if *pinned { 20.0 } else { 0.0 };
                     p.text(name, R::new(row.x + 32.0 + ind, y, tw, 28.0), 13.0, false, TEXT, 0.9, Align::Left);
                     if *pinned {

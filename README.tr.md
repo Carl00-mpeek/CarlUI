@@ -52,7 +52,8 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   uygulamaya özel ses, Spotify'da beğenilenlere ekleme), indirme ilerlemesi: dosya adı, boyut, hız ve kalan
   süre (her biri Ayarlar'dan kapatılabilir). Başka programların (Steam, Epic,
   torrent…) indirmeleri de görünür: internet ve disk kullanımından tahmin
-  edilir, Steam'de oyunun adı ve ilerlemesi de gelir.
+  edilir, Steam'de oyunun adı ve ilerlemesi de gelir. Windows 10'da ses göstergesi,
+  şarkı çalarken medya düğmeleriyle birlikte, Windows'un kendi ses ekranının yerine geçer.
 - **Arama:** Windows tuşu ya da Ctrl+Space. Uygulamalar, dosyalar, hesap
   makinesi, birim/döviz çevirisi, web ve yapay zekâ kısayolları.
 - **Win menüsü:** Sabitlenmiş uygulamalar, klasörler, güç düğmeleri.
@@ -146,7 +147,7 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
   oluşturur (tüm çekirdeklerle; zaten sıkışık dosyaları boşuna sıkıştırmaz).
   Zip'in içinden açılıp değiştirilen dosya zip'e geri kaydedilir. İstenirse
   masaüstünün ve Gezgin'in sağ tık menüsünden ZIP, 7z ya da RAR yapılır (RAR
-  için WinRAR gerekir). Boş alana sağ tıklayınca yeni klasör, metin belgesi ya da
+  için WinRAR gerekir). Sol menü açık klasörün yerini gösterir. Boş alana sağ tıklayınca yeni klasör, metin belgesi ya da
   resim oluşturulur.
   Gezgin'den sürüklenen dosya, fare hangi klasörün ya da soldaki hızlı
   erişim öğesinin üstündeyse oraya gider; hedef vurgulanır (Ctrl kopyalar,
@@ -256,7 +257,7 @@ sorulur.
 10'da her şey çalışır; yalnızca görünüm biraz farklıdır: cam bulanıklığı yerine
 düz, hafif saydam bir katman kullanılır, diğer uygulamaların pencere köşeleri
 yuvarlanmaz (deneysel, varsayılan kapalı bir ayar bunları desteklenen tek Windows 10
-sürümünde yuvarlar; önce hile korumalarıyla ilgili uyarısını oku), Windows
+sürümünde, Windows'un sağ tık menüsüyle birlikte yuvarlar; önce hile korumalarıyla ilgili uyarısını oku), Windows
 11 yazı tipleri yoksa simgeler Segoe MDL2 Assets, metinler Segoe UI ile
 gösterilir.
 

@@ -276,18 +276,18 @@ impl Panel {
     }
 
     /// `ease`: tıklama kayması (hızlı başlar, yumuşakça durur). Kapalıyken
-    /// doğrusal: sürüklerken her harekette yeniden başlatıldığı için hız hiç
-    /// sıfırlanmaz, kaydırıcı imlece takılmadan, akarak yetişir.
+    /// `FOLLOW_CURVE`: sürüklerken her harekette yeniden hedeflenir; ilk anda en
+    /// hızlı olduğu için kaydırıcı hemen kımıldar ve imlece akarak yetişir.
     fn move_slider(comp: &Compositor, sl: &mut Slider, v: f32, ms: i64, ease: bool) -> Result<()> {
         sl.value = v.clamp(0.0, 1.0);
         // Ekranda şu an görünen değerden başlar (bkz. `Tween`): geri sıçrama yok.
-        let from = sl.tw.retarget(sl.value, ms as f32, ease);
+        let from = if ease { sl.tw.retarget(sl.value, ms as f32, true) } else { sl.tw.follow(sl.value, ms as f32) };
         let width = |f: f32| (sl.w * f).max(0.01);
         let th = sl.fill_geom.Size()?.Y;
         // Görsel tam genişlikte: geometri büyürken kırpılmasın.
         sl.fill.SetSize(v2(sl.w, th))?;
-        let ((x1, y1), (x2, y2)) = carlui_ui::motion::GLIDE_CURVE;
-        let ease: CompositionEasingFunction = if ease { comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2))?.cast()? } else { comp.CreateLinearEasingFunction()?.cast()? };
+        let ((x1, y1), (x2, y2)) = if ease { carlui_ui::motion::GLIDE_CURVE } else { carlui_ui::motion::FOLLOW_CURVE };
+        let ease = comp.CreateCubicBezierEasingFunction(v2(x1, y1), v2(x2, y2))?;
         let lin = comp.CreateLinearEasingFunction()?;
         let a = comp.CreateVector2KeyFrameAnimation()?;
         a.InsertKeyFrameWithEasingFunction(0.0, v2(width(from), th), &lin)?;
@@ -325,9 +325,9 @@ impl Panel {
             true if animate => Self::glide_slider(&comp, sl, v, SLIDER_GLIDE_MS).is_ok(),
             // Tıklama kayması sürerken farenin bir iki piksel oynaması onu kesmez.
             false if clicking && (v - sl.tw.target()).abs() < 0.015 => true,
-            // Sürükleme: doğrusal, kısa takip; her harekette ekranda görünen
-            // yerden yeniden hedeflenir, imlece akarak yetişir.
-            false if animate => Self::move_slider(&comp, sl, v, SLIDER_FOLLOW_MS, false).is_ok(),
+            // Sürükleme: her harekette ekranda görünen yerden yeniden hedeflenir,
+            // imlece akarak yetişir. Sesin gerçekten değişmesi beklenmez.
+            false if animate => Self::move_slider(&comp, sl, v, carlui_ui::motion::FOLLOW_MS, false).is_ok(),
             _ => false,
         };
         if !glided {

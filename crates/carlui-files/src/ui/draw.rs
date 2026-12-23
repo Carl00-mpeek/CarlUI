@@ -14,7 +14,7 @@ use carlui_ui::{
     paint::{Align, Painter, R, RED, TEXT},
     view,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
 
 mod bars;

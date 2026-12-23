@@ -28,6 +28,7 @@ mod modal;
 mod nav;
 mod open;
 mod pins;
+mod tree;
 mod view_impl;
 
 use crate::{
@@ -391,6 +392,8 @@ pub struct Ui {
     /// Son çizimdeki pencere yüksekliği (mantıksal piksel).
     pub win_h: f32,
     pub side_scroll: f32,
+    /// Sol menüde açık klasörün yolu ve alt klasörleri.
+    side_tree: tree::Tree,
     /// Sol menünün istenen genişliği (ayırıcıyla değişir).
     pub side_w: f32,
     /// Ayırıcı sürükleniyor: (başlangıç x, başlangıç genişliği).
@@ -593,6 +596,7 @@ pub fn run(args: Vec<PathBuf>, pick: Option<isize>) -> Result<()> {
         side_hits: Vec::new(),
         win_h: 0.0,
         side_scroll: 0.0,
+        side_tree: tree::Tree::default(),
         side_w: saved.side_w.unwrap_or(draw::SIDE_W),
         side_drag: None,
         win_w: 1240.0,

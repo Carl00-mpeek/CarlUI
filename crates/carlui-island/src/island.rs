@@ -286,6 +286,8 @@ pub struct Island {
     progress: Option<Bar>,
     volume: Option<Bar>,
     elapsed: Option<(SpriteVisual, f32)>,
+    /// Ses göstergesinin çubuğu, sayısı ve sayının sağ kenarı.
+    osd_bar: Option<(Bar, SpriteVisual, f32)>,
     pub prog_duration: f64,
     art_cache: HashMap<(usize, u32, bool), CompositionDrawingSurface>,
     /// Arama sonuç ikonları (yüklenemeyenler None).
@@ -400,6 +402,7 @@ impl Island {
             progress: None,
             volume: None,
             elapsed: None,
+            osd_bar: None,
             prog_duration: 0.0,
             art_cache: HashMap::new(),
             icons: HashMap::new(),

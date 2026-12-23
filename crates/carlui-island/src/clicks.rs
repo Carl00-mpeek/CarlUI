@@ -158,6 +158,8 @@ impl App {
                 }
             },
             View::Clock if self.hub_click() => {}
+            View::Osd if h == Hit::Play => self.play_pause(),
+            View::Osd if matches!(h, Hit::Prev | Hit::Next) => self.skip(h),
             View::Media | View::Osd if self.hub_click() => {}
             View::Hub => match h {
                 Hit::HubClear | Hit::NoteRow(_) | Hit::NoteDel(_) | Hit::NoteExpand(_) | Hit::NoteAct(..) | Hit::GroupToggle(_) | Hit::GroupClear(_) | Hit::DlToggle(_) | Hit::DlCancel(_) => self.hub_hit(h),

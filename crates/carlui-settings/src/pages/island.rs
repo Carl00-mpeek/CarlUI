@@ -122,7 +122,7 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
 
     f.section(p, t!("Medya ve ses", "Media and volume"));
     f.toggle(p, t!("Medya çubuğu", "Media bar"), t!("Çalan şarkı ve oynatma düğmeleri.", "Now playing and playback buttons."), cfg.notify.media_bar, |c| c.notify.media_bar ^= true);
-    f.toggle(p, t!("Ses göstergesi", "Volume indicator"), t!("Ses açılıp kısılınca adada görünür.", "Shows on the island when the volume changes."), cfg.notify.volume_osd, |c| c.notify.volume_osd ^= true);
+    f.toggle(p, t!("Ses göstergesi", "Volume indicator"), t!("Ses değişince adada görünür, şarkı çalıyorsa düğmeleriyle birlikte. Windows'un kendi ses ekranı gizlenir.", "Shows on the island when the volume changes, with media buttons if a song is playing. Windows' own volume display is hidden."), cfg.notify.volume_osd, |c| c.notify.volume_osd ^= true);
     f.toggle(p, t!("Kapak rengini al", "Match cover color"), t!("Şarkı/video çalarken ada kapağın rengine bürünür.", "While music or video plays, the island takes the cover art's color."), cfg.island.media_tint, |c| c.island.media_tint ^= true);
     f.toggle(
         p,
