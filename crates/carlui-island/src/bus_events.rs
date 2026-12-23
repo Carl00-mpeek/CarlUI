@@ -145,10 +145,10 @@ impl App {
                         self.date = false;
                         self.sleep_for_fullscreen();
                     } else if self.fullscreen {
-                        // Çıkışta hemen dönülmez: alt-tab ile oyuna geri dönülebilir,
-                        // ekran çözünürlüğü de yerine oturur. 5 sn sonra ada her şeyi
-                        // baştan eşitleyerek uyanır (`wake_from_fullscreen`); kaçan
-                        // bildirimler de ondan sonra gelir.
+                        // Odak olayları yatışınca (RESUME_MS) ada her şeyi baştan
+                        // eşitleyerek uyanır (`wake_from_fullscreen`). Çözünürlük sonradan
+                        // değişirse WM_DISPLAYCHANGE yerini düzeltir; kaçan bildirimler
+                        // MISSED_MS sonra gelir.
                         unsafe {
                             SetTimer(self.island.hwnd, TIMER_RESUME, RESUME_MS, None);
                         }

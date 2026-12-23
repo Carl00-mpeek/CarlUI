@@ -22,7 +22,7 @@ use windows::{
 /// Sistem sesi kodu: yüzde, sessizdeyse `MUTED` eklenmiş hâli.
 const MUTED: usize = 1000;
 
-fn level_code(level: f32, muted: bool) -> usize {
+pub fn level_code(level: f32, muted: bool) -> usize {
     (level.clamp(0.0, 1.0) * 100.0).round() as usize + if muted { MUTED } else { 0 }
 }
 

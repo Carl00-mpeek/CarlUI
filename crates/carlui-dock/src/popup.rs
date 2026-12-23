@@ -5,11 +5,15 @@
 //!   thumbnail'larıdır: içerik Windows'un compositor'ünde canlı çizilir, bu
 //!   süreç kare kopyalamaz. Karta tıklamak pencereyi öne getirir, × kapatır.
 //!   Uygulamanın medya oturumu varsa altta önceki / oynat / sonraki düğmeleri olur.
+//!   Discord'da mikrofon / kulaklık / ekran paylaşma düğmeleri olur (bkz. `discord`).
 //!
 //! Ayrı bir pencere kullanılmasının sebebi, dock penceresinin tıklanabilir
 //! bölgesinin pill ile sınırlı olmasıdır.
 
-use crate::media::{self, Cmd, Session};
+use crate::{
+    discord,
+    media::{self, Cmd, Session},
+};
 use carlui_core::{config::DockPosition, theme::Theme};
 use carlui_ui::{
     gfx::Gfx,
@@ -35,6 +39,11 @@ const SPOTIFY_GREEN: carlui_core::theme::Rgba = carlui_core::theme::Rgba(30, 215
 /// Beğenilen şarkının kalbi (adadakiyle aynı).
 const LIKE_RED: carlui_core::theme::Rgba = carlui_core::theme::Rgba(255, 56, 86, 255);
 
+/// Discord: mikrofon ya da kulaklık kapalı.
+const CALL_RED: carlui_core::theme::Rgba = carlui_core::theme::Rgba(242, 63, 67, 255);
+/// Discord: ekran paylaşılıyor.
+const CALL_GREEN: carlui_core::theme::Rgba = carlui_core::theme::Rgba(35, 165, 90, 255);
+
 pub const TIMER_THUMBS: usize = 21;
 pub const TIMER_HIDE: usize = 22;
 
@@ -49,6 +58,7 @@ pub enum Action {
     Activate(HWND),
     Close(HWND),
     Media(String, Cmd),
+    Call(discord::Cmd),
 }
 
 /// Medya simgesi: fırça hazır tutulur, oynat / duraklat değişiminde yeniden çizilmez.
@@ -78,6 +88,8 @@ struct Button {
     /// Beğen (kalp): içini dolduran kırmızı kalp ve en son çizilen durum
     /// (aynı durum yeniden gelince süren animasyon kesilmesin diye).
     fill: Option<(SpriteVisual, Option<bool>)>,
+    /// Discord kulaklığı: kapalıyken üstündeki çapraz çizgi (simge fontunda yok).
+    slash: Option<ShapeVisual>,
 }
 
 struct Card {
@@ -121,6 +133,11 @@ pub struct Popup {
     extra_glyphs: Vec<Glyph>,
     /// [boş kalp, kırmızı kalp çizgisi, kırmızı dolu kalp]
     like_glyphs: Vec<Glyph>,
+    /// Discord'un durumu ve düğmelerinin durduğu kart (ana penceresi).
+    call: Option<discord::State>,
+    call_card: Option<usize>,
+    /// [mikrofon, kapalı, kulaklık, kapalı, ekran, paylaşılıyor]
+    call_glyphs: Vec<Glyph>,
     /// Dock'un kenarı: yüzey ikonun üstüne mi yanına mı açılır.
     pub side: DockPosition,
 }
@@ -187,6 +204,9 @@ impl Popup {
             play_glyphs: Vec::new(),
             extra_glyphs: Vec::new(),
             like_glyphs: Vec::new(),
+            call: None,
+            call_card: None,
+            call_glyphs: Vec::new(),
             side: DockPosition::Bottom,
         })
     }
@@ -305,7 +325,7 @@ impl Popup {
         Ok(v)
     }
 
-    pub fn show_preview(&mut self, gfx: &Gfx, key: &str, items: &[(HWND, String)], media: Option<Session>, anchor: (i32, i32)) -> Result<()> {
+    pub fn show_preview(&mut self, gfx: &Gfx, key: &str, items: &[(HWND, String)], media: Option<Session>, call: Option<discord::State>, anchor: (i32, i32)) -> Result<()> {
         let animate = self.mode != Mode::Preview || self.key != key;
         self.clear();
         self.mode = Mode::Preview;
@@ -316,6 +336,8 @@ impl Popup {
         // Düğmeler yalnızca medyası açık olan pencerenin kartında.
         let media_card = media.as_ref().and_then(|m| media::pick(&items.iter().take(n).map(|(_, t)| t.as_str()).collect::<Vec<_>>(), m));
         let media = media.filter(|_| media_card.is_some());
+        let call_card = call.and_then(|c| items.iter().take(n).position(|(h, _)| h.0 as isize == c.hwnd));
+        let call = call.filter(|_| call_card.is_some());
         let (card_w, thumb_h, title_h) = ((220.0 * s).round(), (124.0 * s).round(), (22.0 * s).round());
         let (pad, gap, inner, margin) = ((8.0 * s).round(), (6.0 * s).round(), (8.0 * s).round(), (8.0 * s).round());
         let close_px = (18.0 * s).round();
@@ -330,7 +352,9 @@ impl Popup {
         };
         let w = n as f32 * card_w + (n - 1) as f32 * gap + pad * 2.0;
         let row = if media.is_some() { 4.0 * s + btn_h } else { 0.0 };
-        let card_h = inner + title_h + 4.0 * s + thumb_h + row + inner;
+        let (call_w, call_h, call_gap) = ((48.0 * s).round(), (30.0 * s).round(), (4.0 * s).round());
+        let call_row = if call.is_some() { 4.0 * s + call_h } else { 0.0 };
+        let card_h = inner + title_h + 4.0 * s + thumb_h + row + call_row + inner;
         let h = card_h + pad * 2.0;
 
         let glass = Glass::new(&self.comp, &self.theme, self.theme.float_corner(s))?;
@@ -353,6 +377,16 @@ impl Popup {
         } else {
             None
         };
+        if call.is_some() {
+            self.call_glyphs = vec![
+                self.glyph(gfx, '\u{E720}', 15.0)?,
+                self.tinted(gfx, '\u{EC54}', 15.0, CALL_RED)?,
+                self.glyph(gfx, '\u{E7F6}', 15.0)?,
+                self.tinted(gfx, '\u{E7F6}', 15.0, CALL_RED)?,
+                self.glyph(gfx, '\u{E7F4}', 15.0)?,
+                self.tinted(gfx, '\u{E7F4}', 15.0, CALL_GREEN)?,
+            ];
+        }
         let to_win = |l: f32, t: f32, r: f32, b: f32| RECT {
             left: (margin + l) as i32,
             top: (margin + t) as i32,
@@ -440,7 +474,24 @@ impl Popup {
                     } else {
                         None
                     };
-                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon, dot, fill });
+                    buttons.push(Button { cmd, rect: to_win(x, y, x + btn_w, y + btn_h), center, on: true, hl, icon, dot, fill, slash: None });
+                }
+            }
+            if call_card == Some(i) {
+                let y = pad + inner + title_h + 4.0 * s + thumb_h + row + 4.0 * s;
+                let left = x0 + ((card_w - call_w * 3.0 - call_gap * 2.0) / 2.0).round();
+                for (k, cmd) in [discord::Cmd::Mute, discord::Cmd::Deafen, discord::Cmd::Stream].into_iter().enumerate() {
+                    let x = left + k as f32 * (call_w + call_gap);
+                    let hl = self.highlight(&hl_brush, call_w, call_h, self.theme.corner(call_w, call_h, s), x, y)?;
+                    content.InsertAtTop(&hl)?;
+                    let icon = self.comp.CreateSpriteVisual()?;
+                    content.InsertAtTop(&icon)?;
+                    let center = (x + call_w / 2.0, y + call_h / 2.0);
+                    let slash = if cmd == discord::Cmd::Deafen { Some(self.slash(center)?) } else { None };
+                    if let Some(v) = &slash {
+                        content.InsertAtTop(v)?;
+                    }
+                    buttons.push(Button { cmd: Cmd::Call(cmd), rect: to_win(x, y, x + call_w, y + call_h), center, on: true, hl, icon, dot: None, fill: None, slash });
                 }
             }
             self.cards.push(Card {
@@ -459,7 +510,10 @@ impl Popup {
         }
         self.media = media;
         self.media_card = media_card;
+        self.call = call;
+        self.call_card = call_card;
         self.paint_media();
+        self.paint_call();
         self.root.Children()?.InsertAtTop(&glass.root)?;
         self.reveal(&glass, w, h, margin, animate)?;
         self.show_window(self.place(w, h, margin, anchor));
@@ -476,7 +530,7 @@ impl Popup {
     fn paint_media(&mut self) {
         let Some(m) = &self.media else { return };
         let x = m.extras.unwrap_or_default();
-        for b in self.cards.iter_mut().flat_map(|c| &mut c.buttons) {
+        for b in self.cards.iter_mut().flat_map(|c| &mut c.buttons).filter(|b| !matches!(b.cmd, Cmd::Call(_))) {
             b.on = match b.cmd {
                 Cmd::Prev => m.can_prev,
                 Cmd::Next => m.can_next,
@@ -484,6 +538,7 @@ impl Popup {
                 Cmd::Shuffle => x.can_shuffle,
                 Cmd::Repeat => x.can_repeat,
                 Cmd::Like => x.liked.is_some(),
+                Cmd::Call(_) => true,
             };
             let active = match b.cmd {
                 Cmd::Shuffle => x.shuffle || x.smart,
@@ -523,6 +578,63 @@ impl Popup {
                 let _ = dot.SetOpacity(if b.on && active { 1.0 } else { 0.0 });
             }
         }
+    }
+
+    /// Kulaklığın üstündeki çapraz çizgi, `center` ortada.
+    fn slash(&self, center: (f32, f32)) -> Result<ShapeVisual> {
+        let (w, h) = ((19.0 * self.s).round(), (1.6 * self.s).max(1.0));
+        let brush = self.comp.CreateColorBrushWithColor(carlui_ui::glass::exact(CALL_RED))?;
+        let v = self.highlight(&brush, w, h, h / 2.0, center.0 - w / 2.0, center.1 - h / 2.0)?;
+        v.SetCenterPoint(Vector3 { X: w / 2.0, Y: h / 2.0, Z: 0.0 })?;
+        v.SetRotationAngleInDegrees(45.0)?;
+        Ok(v)
+    }
+
+    /// Discord düğmelerini `call` durumuna getirir: kapalı mikrofon ve kulaklık
+    /// kırmızı, paylaşılan ekran yeşil, sesli kanalda değilken ekran soluk.
+    fn paint_call(&mut self) {
+        let Some(c) = self.call else { return };
+        for b in self.cards.iter_mut().flat_map(|c| &mut c.buttons) {
+            let Cmd::Call(cmd) = b.cmd else { continue };
+            let (glyph, active) = match cmd {
+                discord::Cmd::Mute => (0, c.muted),
+                discord::Cmd::Deafen => (2, c.deafened),
+                discord::Cmd::Stream => (4, c.stream == Some(true)),
+            };
+            b.on = cmd != discord::Cmd::Stream || c.stream.is_some();
+            let _ = b.icon.SetOpacity(if b.on { 1.0 } else { 0.3 });
+            if let Some(g) = self.call_glyphs.get(glyph + active as usize) {
+                let _ = g.put(&b.icon, b.center);
+            }
+            if let Some(v) = &b.slash {
+                let _ = v.SetOpacity(if active { 1.0 } else { 0.0 });
+            }
+        }
+    }
+
+    /// Yeni Discord durumunu açık önizlemeye işler. Düğme sırası eklenip
+    /// kalkacaksa `false`: önizleme yeniden kurulmalı.
+    pub fn update_call(&mut self, call: Option<discord::State>) -> bool {
+        let card = call.and_then(|c| self.cards.iter().position(|k| k.src.0 as isize == c.hwnd));
+        if card != self.call_card {
+            return false;
+        }
+        self.call = call.filter(|_| card.is_some());
+        self.paint_call();
+        true
+    }
+
+    /// Discord düğmesini komutun sonucunu beklemeden çevirir. Önceki ve beklenen
+    /// durum döner; gerçeği sonra `update_call` ile gelir.
+    pub fn toggle_call(&mut self, cmd: discord::Cmd) -> Option<(discord::State, discord::State)> {
+        let was = self.call?;
+        let want = was.next(cmd);
+        self.call = Some(want);
+        self.paint_call();
+        if let Some(b) = self.cards.iter().flat_map(|c| &c.buttons).find(|b| b.cmd == Cmd::Call(cmd)) {
+            let _ = self.pop(&b.icon, b.center);
+        }
+        Some((was, want))
     }
 
     /// Karıştır / döngü durumunu komutun sonucunu beklemeden ilerletir; simge
@@ -706,6 +818,9 @@ impl Popup {
         let c = self.cards.iter().find(|c| contains(&c.rect, x, y))?;
         // Düğme sırasına tıklamak pencereyi öne getirmez, soluk düğme de bir şey yapmaz.
         if let Some(b) = c.buttons.iter().find(|b| contains(&b.rect, x, y)) {
+            if let Cmd::Call(cmd) = b.cmd {
+                return b.on.then_some(Action::Call(cmd));
+            }
             return self.media.as_ref().filter(|_| b.on).map(|m| Action::Media(m.app.clone(), b.cmd));
         }
         Some(if contains(&c.close_rect, x, y) { Action::Close(c.src) } else { Action::Activate(c.src) })

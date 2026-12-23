@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// Noktanın bulunduğu ekranın ölçeği (1.0 = %100).
+pub(super) fn scale_at(p: POINT) -> f32 {
+    if let Some(s) = sandbox::scale() {
+        return s;
+    }
+    let mut dpi = (96u32, 96u32);
+    unsafe {
+        let _ = GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1);
+    }
+    dpi.0 as f32 / 96.0
+}
+
 impl App {
     pub(super) fn check_foreground(&mut self) {
         unsafe {
@@ -72,7 +84,7 @@ impl App {
         self.refresh(true);
         if !self.missed.is_empty() {
             unsafe {
-                SetTimer(self.island.hwnd, TIMER_MISSED, 1200, None);
+                SetTimer(self.island.hwnd, TIMER_MISSED, MISSED_MS, None);
             }
         }
     }
@@ -90,10 +102,23 @@ impl App {
 
     pub(super) fn move_to(&mut self, mon: RECT) {
         self.mon = mon;
+        // Windows'un ölçeği (ya da adanın ekranı) değişmiş olabilir.
+        let s = scale_at(POINT { x: mon.left + 10, y: mon.top + 10 });
+        let rescaled = self.island.rescale(&self.gfx, s, self.cfg.island.top_margin).unwrap_or_else(|e| {
+            carlui_core::error!("ada yeni ölçekle kurulamadı: {e}");
+            false
+        });
+        if rescaled {
+            info!("ekran ölçeği değişti: %{:.0}", s * 100.0);
+            self.island.set_note_scene(island::scene_from(&self.cfg));
+        }
         let (w, h) = self.island.window_size();
         let x = self.mon.left + ((self.mon.right - self.mon.left) - w) / 2;
         unsafe {
             let _ = SetWindowPos(self.island.hwnd, HWND_TOPMOST, x, self.mon.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        if rescaled {
+            self.refresh(true);
         }
     }
 }

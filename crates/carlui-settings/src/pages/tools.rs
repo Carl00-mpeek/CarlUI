@@ -147,8 +147,8 @@ pub fn paint(app: &App, p: &mut P, f: &mut Flow) {
         p,
         t!("Tam ekranda da alan seç (deneysel)", "Select an area in fullscreen too (experimental)"),
         t!(
-            "Kapalıyken tam ekran oyunda ekranın tamamı alınır. Açıkken alan seçme ekranı açılır; çoğu oyunda çalışır ama bazılarında oyun küçülebilir ya da seçim ekranı görünmeyebilir.",
-            "When off, fullscreen games capture the whole screen. When on, the area picker opens; works in most games, but some may minimize or hide the picker."
+            "Kapalıyken tam ekran oyunda ekranın tamamı alınır. Açıkken alan seçme ekranı oyunun üstünde açılır. Seçim ekranının görünemediği oyunlarda yine bütün ekran alınır; alanı sonra bildirimdeki \"Düzenle\" ile seçersin.",
+            "When off, fullscreen games capture the whole screen. When on, the area picker opens over the game. In games where the picker cannot be shown, the whole screen is still captured; choose the area later with \"Edit\" in the notification."
         ),
         s.select_in_fullscreen,
         |c| c.shots.select_in_fullscreen ^= true,

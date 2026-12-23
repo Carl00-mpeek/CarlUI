@@ -356,6 +356,11 @@ impl BusClient {
         client
     }
 
+    /// Hiç bağlanmayan istemci (geliştirici denemeleri): gönderilen olay düşer.
+    pub fn offline() -> Self {
+        Self { up: Arc::new(Mutex::new(None)) }
+    }
+
     /// Kısa ömürlü araçlar için: bağlantı kurmadan tek bir olay gönderir
     /// (ör. adaya bildirim). Ana süreç çalışmıyorsa `false`.
     pub fn send_once(ev: &Event) -> bool {

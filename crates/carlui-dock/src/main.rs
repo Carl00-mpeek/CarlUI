@@ -30,6 +30,7 @@ mod admin_keys;
 mod screens;
 mod tracker;
 mod bus_events;
+mod discord;
 mod commands;
 mod wndproc;
 mod hiding;
@@ -302,6 +303,7 @@ impl App {
                     // Başlık değişince (sekme geçişi) düğmeler başka karta geçebilir.
                     self.media_changed();
                     media::refresh(self.hwnd);
+                    self.refresh_discord(i);
                 }
                 None => self.popup.hide(),
             }
@@ -482,6 +484,9 @@ fn main() -> Result<()> {
     }
     let sandboxed = sandbox::on();
     log::init(if sandboxed { "dock-sandbox" } else { "dock" });
+    if sandboxed {
+        config::read_only();
+    }
     let began = std::time::Instant::now();
     unsafe {
         let child = if sandboxed { None } else { screens::child() };

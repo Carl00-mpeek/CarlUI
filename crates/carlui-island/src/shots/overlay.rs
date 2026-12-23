@@ -12,9 +12,11 @@
 //! - `draw`: Düzenleyicinin çizimi: kare, işaretler, araç çubuğu ve QR düğmeleri
 
 use super::capture::Frame;
+use super::mouse;
 use super::ocr::Word;
 use super::qr::{self, Qr};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use windows::{
     core::*,
     Foundation::Numerics::Matrix3x2,

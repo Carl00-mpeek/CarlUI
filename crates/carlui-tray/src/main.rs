@@ -45,6 +45,7 @@ use windows::{
             Threading::CreateMutexW,
             WinRT::*,
         },
+        Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST},
         UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
@@ -52,6 +53,8 @@ use windows::{
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_APP_BUS: u32 = WM_APP + 1;
 const WM_APP_ICONS: u32 = WM_APP + 2;
+/// Panel ekran ölçeğinin biraz altında çizilir: daha derli toplu.
+const PANEL_SCALE: f32 = 0.88;
 const TIMER_TOPMOST: usize = 1;
 const TIMER_REQUEST: usize = 2;
 /// Meşgulken gelen ikon mesajları kuyruğu işlensin.
@@ -124,6 +127,13 @@ impl App {
             // Mesajını kaçırdığımız ikon varsa panel açılırken tamamlanır.
             shell_list::scan(self.host.hwnd, WM_APP_SHELL);
             let button = RECT { left: g("l"), top: g("t"), right: g("r"), bottom: g("b") };
+            // Windows'un ölçeği açılıştan sonra değişmiş olabilir.
+            let mut dpi = (96u32, 96u32);
+            unsafe {
+                let mid = POINT { x: (button.left + button.right) / 2, y: (button.top + button.bottom) / 2 };
+                let _ = GetDpiForMonitor(MonitorFromPoint(mid, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1);
+            }
+            self.panel.set_scale(dpi.0 as f32 / 96.0 * PANEL_SCALE);
             self.panel.side = g("side").clamp(0, 2) as u8;
             if let Err(e) = self.panel.open(&self.gfx, &mut self.host, button, g("dock_top")) {
                 carlui_core::error!("panel açılamadı: {e}");
@@ -530,8 +540,6 @@ fn main() -> Result<()> {
             }
             let _ = PostMessageW(HWND(panel_raw as _), WM_APP_THEME, WPARAM(0), LPARAM(0));
         });
-        // Panel ekran ölçeğinin biraz altında çizilir: daha derli toplu.
-        const PANEL_SCALE: f32 = 0.88;
         let s = GetDpiForWindow(panel_hwnd) as f32 / 96.0 * PANEL_SCALE;
         let panel = Panel::new(&gfx, panel_hwnd, &theme, s)?;
 

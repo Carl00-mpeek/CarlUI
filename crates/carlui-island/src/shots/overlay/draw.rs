@@ -109,6 +109,7 @@ impl Overlay {
             if self.text.is_some() {
                 self.buttons.clear();
                 self.paint_text(&rt, img)?;
+                self.pointer(&rt)?;
                 rt.EndDraw(None, None)?;
                 self.present()?;
                 return Ok(());
@@ -153,8 +154,27 @@ impl Overlay {
                     }
                 }
             }
+            self.pointer(&rt)?;
             rt.EndDraw(None, None)?;
             self.present()?;
+        }
+        Ok(())
+    }
+
+    /// Windows'un imleci oyuna kilitliyse artı biçimli kendi imlecimiz.
+    unsafe fn pointer(&self, rt: &ID2D1RenderTarget) -> Result<()> {
+        if !mouse::OWN.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let mut p = POINT::default();
+        (p.x, p.y) = mouse::pos();
+        let _ = ScreenToClient(self.hwnd, &mut p);
+        let (x, y, r) = (p.x as f32 + 0.5, p.y as f32 + 0.5, (10.0 * self.s).round());
+        for (c, grow) in [(0.0, 1.0), (1.0, 0.0)] {
+            let brush = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: c, g: c, b: c, a: 0.95 }, None)?;
+            let w = 0.5 + grow;
+            rt.FillRectangle(&rect(x - r - grow, y - w, x + r + grow, y + w), &brush);
+            rt.FillRectangle(&rect(x - w, y - r - grow, x + w, y + r + grow), &brush);
         }
         Ok(())
     }

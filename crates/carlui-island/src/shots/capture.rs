@@ -58,8 +58,7 @@ pub fn all() -> Option<Frame> {
 }
 
 /// Yalnızca verilen monitör (özel tam ekran oyun: oyunun ekranı).
-pub fn monitor_at(pt: POINT) -> Option<Frame> {
-    let mon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+pub fn monitor(mon: HMONITOR) -> Option<Frame> {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         let _ = GetMonitorInfoW(mon, &mut mi);
@@ -67,6 +66,22 @@ pub fn monitor_at(pt: POINT) -> Option<Frame> {
     let mut f = gdi(mi.rcMonitor).filter(|f| !is_black(f)).or_else(|| duplicate(mon, mi.rcMonitor)).or_else(|| gdi(mi.rcMonitor))?;
     f.monitors = vec![mi.rcMonitor];
     Some(f)
+}
+
+/// Karenin `r` alanına (sanal masaüstü) düşen kısmı.
+pub fn crop(f: &Frame, r: RECT) -> Option<Frame> {
+    let c = RECT { left: r.left.max(f.rect.left), top: r.top.max(f.rect.top), right: r.right.min(f.rect.right), bottom: r.bottom.min(f.rect.bottom) };
+    if c.right <= c.left || c.bottom <= c.top {
+        return None;
+    }
+    let (w, h) = ((c.right - c.left) as usize, (c.bottom - c.top) as usize);
+    let (x0, y0) = ((c.left - f.rect.left) as usize, (c.top - f.rect.top) as usize);
+    let mut px = Vec::with_capacity(w * h * 4);
+    for y in y0..y0 + h {
+        let i = (y * f.w as usize + x0) * 4;
+        px.extend_from_slice(f.px.get(i..i + w * 4)?);
+    }
+    Some(Frame { w: w as u32, h: h as u32, px, rect: c, monitors: vec![c] })
 }
 
 /// Kare tamamen siyah mı? (seyrek örnekleme yeter)
@@ -95,79 +110,97 @@ fn paste(dst: &mut Frame, src: &Frame) {
     }
 }
 
-fn duplicate(mon: HMONITOR, rect: RECT) -> Option<Frame> {
-    unsafe {
-        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
-        let mut ai = 0;
-        while let Ok(adapter) = factory.EnumAdapters1(ai) {
-            ai += 1;
-            let mut oi = 0;
-            while let Ok(output) = adapter.EnumOutputs(oi) {
-                oi += 1;
-                let Ok(desc) = output.GetDesc() else { continue };
-                if desc.Monitor != mon {
-                    continue;
-                }
-                let mut dev = None;
-                let mut ctx = None;
-                D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).ok()?;
-                let (dev, ctx) = (dev?, ctx?);
-                let out1: IDXGIOutput1 = output.cast().ok()?;
-                let dup = out1.DuplicateOutput(&dev).ok()?;
-                let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-                let mut res = None;
-                // İlk kare çoğu zaman boştur (görüntü henüz kopyalanmamış); gerçekten
-                // ekrana basılmış bir kare gelene kadar kısa süre bekle. Ekran hiç
-                // değişmiyorsa (masaüstü) GDI kopyası zaten doğru sonuç verir.
-                let mut got = false;
-                for _ in 0..6 {
-                    res = None;
-                    if dup.AcquireNextFrame(60, &mut info, &mut res).is_ok() {
-                        if info.LastPresentTime != 0 && res.is_some() {
-                            got = true;
-                            break;
-                        }
-                        let _ = dup.ReleaseFrame();
+/// Bir ekrana basılan kareleri sırayla okur (Desktop Duplication).
+pub struct Watch {
+    dev: ID3D11Device,
+    ctx: ID3D11DeviceContext,
+    dup: IDXGIOutputDuplication,
+    /// Ekran döndürülmüş: karedeki piksel düzeni masaüstününkinden farklı.
+    pub turned: bool,
+}
+
+impl Watch {
+    pub fn open(mon: HMONITOR) -> Option<Self> {
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            let mut ai = 0;
+            while let Ok(adapter) = factory.EnumAdapters1(ai) {
+                ai += 1;
+                let mut oi = 0;
+                while let Ok(output) = adapter.EnumOutputs(oi) {
+                    oi += 1;
+                    let Ok(desc) = output.GetDesc() else { continue };
+                    if desc.Monitor != mon {
+                        continue;
                     }
+                    let mut dev = None;
+                    let mut ctx = None;
+                    D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).ok()?;
+                    let (dev, ctx) = (dev?, ctx?);
+                    let out1: IDXGIOutput1 = output.cast().ok()?;
+                    let dup = out1.DuplicateOutput(&dev).ok()?;
+                    let turned = desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED;
+                    return Some(Self { dev, ctx, dup, turned });
                 }
-                if !got {
-                    return None;
-                }
-                let tex: ID3D11Texture2D = res?.cast().ok()?;
-                let mut td = D3D11_TEXTURE2D_DESC::default();
-                tex.GetDesc(&mut td);
-                td.Usage = D3D11_USAGE_STAGING;
-                td.BindFlags = 0;
-                td.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                td.MiscFlags = 0;
-                let mut staging = None;
-                dev.CreateTexture2D(&td, None, Some(&mut staging)).ok()?;
-                let staging = staging?;
-                ctx.CopyResource(&staging, &tex);
-                let _ = dup.ReleaseFrame();
-                let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-                ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).ok()?;
-                let (w, h) = (td.Width, td.Height);
-                let mut px = vec![0u8; (w * h * 4) as usize];
-                for y in 0..h as usize {
-                    let src = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w as usize * 4);
-                    px[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(src);
-                }
-                ctx.Unmap(&staging, 0);
-                for p in px.as_chunks_mut::<4>().0 {
-                    p[3] = 255;
-                }
-                // Döndürülmüş ekranlarda GDI'ye bırak (piksel düzeni farklı).
-                if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
-                    return None;
-                }
-                return Some(Frame { w, h, px, rect, monitors: Vec::new() });
             }
+            None
         }
-        None
+    }
+
+    /// Ekrana basılan sonraki kare (genişlik, yükseklik, BGRA). `ms` içinde yeni
+    /// bir kare basılmazsa `None`.
+    pub fn next(&self, ms: u32) -> Option<(u32, u32, Vec<u8>)> {
+        unsafe {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut res = None;
+            self.dup.AcquireNextFrame(ms, &mut info, &mut res).ok()?;
+            // Yalnız imleç oynadıysa ya da görüntü henüz kopyalanmadıysa kare boştur.
+            let got = if info.LastPresentTime != 0 { res.and_then(|r| self.read(&r)) } else { None };
+            let _ = self.dup.ReleaseFrame();
+            got
+        }
+    }
+
+    unsafe fn read(&self, res: &IDXGIResource) -> Option<(u32, u32, Vec<u8>)> {
+        let tex: ID3D11Texture2D = res.cast().ok()?;
+        let mut td = D3D11_TEXTURE2D_DESC::default();
+        tex.GetDesc(&mut td);
+        td.Usage = D3D11_USAGE_STAGING;
+        td.BindFlags = 0;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        td.MiscFlags = 0;
+        let mut staging = None;
+        self.dev.CreateTexture2D(&td, None, Some(&mut staging)).ok()?;
+        let staging = staging?;
+        self.ctx.CopyResource(&staging, &tex);
+        let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+        self.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).ok()?;
+        let (w, h) = (td.Width, td.Height);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize {
+            let src = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w as usize * 4);
+            px[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(src);
+        }
+        self.ctx.Unmap(&staging, 0);
+        for p in px.as_chunks_mut::<4>().0 {
+            p[3] = 255;
+        }
+        Some((w, h, px))
     }
 }
 
+fn duplicate(mon: HMONITOR, rect: RECT) -> Option<Frame> {
+    let watch = Watch::open(mon)?;
+    // Döndürülmüş ekranlar GDI'ye bırakılır.
+    if watch.turned {
+        return None;
+    }
+    // İlk kare çoğu zaman boştur; gerçekten ekrana basılmış bir kare gelene kadar
+    // kısa süre beklenir. Ekran hiç değişmiyorsa (masaüstü) GDI kopyası zaten
+    // doğru sonuç verir.
+    let (w, h, px) = (0..6).find_map(|_| watch.next(60))?;
+    Some(Frame { w, h, px, rect, monitors: Vec::new() })
+}
 fn gdi(r: RECT) -> Option<Frame> {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     unsafe {

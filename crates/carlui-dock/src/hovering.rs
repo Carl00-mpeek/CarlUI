@@ -13,8 +13,16 @@ impl App {
         let key = e.key.clone();
         let session = media::find(&e.app);
         let anchor = self.dock.anchor(i);
-        let _ = self.popup.show_preview(&self.gfx, &key, &items, session, anchor);
+        let call = discord::find(&e.app);
+        let _ = self.popup.show_preview(&self.gfx, &key, &items, session, call, anchor);
         media::refresh(self.hwnd);
+        self.refresh_discord(i);
+    }
+
+    /// Öğe Discord ise düğmelerinin durumunu arka planda okur.
+    pub(super) fn refresh_discord(&self, i: usize) {
+        let e = &self.dock.entries[i];
+        discord::refresh(&e.app, &e.windows, self.hwnd);
     }
 
     /// Medya oturumları değişti: açık önizleme güncellensin.
@@ -23,7 +31,8 @@ impl App {
             return;
         }
         let Some(i) = self.dock.entries.iter().position(|e| e.key == self.popup.key) else { return };
-        if !self.popup.update_media(media::find(&self.dock.entries[i].app)) {
+        let app = &self.dock.entries[i].app;
+        if !self.popup.update_media(media::find(app)) || !self.popup.update_call(discord::find(app)) {
             self.show_preview(i);
         }
     }
@@ -58,6 +67,7 @@ impl App {
                     SetTimer(hwnd, TIMER_PREVIEW, 450, None);
                     // Önizleme açılana dek oturum listesi hazır olsun.
                     media::refresh(hwnd);
+                    self.refresh_discord(i);
                 }
             },
             None => unsafe {

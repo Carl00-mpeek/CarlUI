@@ -96,6 +96,10 @@ impl Viewer {
         }
     }
 
+    pub fn set_scale(&mut self, s: f32) {
+        self.s = s;
+    }
+
     pub fn is_open(&self) -> bool {
         self.card.is_some()
     }

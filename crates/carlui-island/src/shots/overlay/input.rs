@@ -132,7 +132,7 @@ impl Overlay {
             (0x53, true) if self.has_selection() => return Out::Save,
             (0x52, true) if self.has_selection() && self.editing.is_none() => return Out::Record,
             (0x54, true) if self.has_selection() => {
-                let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
+                let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
                 return if shift { Out::Translate } else { Out::Ocr };
             }
             (0x5A, true) | (0x2E, false) => {

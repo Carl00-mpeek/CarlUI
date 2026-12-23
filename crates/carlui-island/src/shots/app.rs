@@ -2,10 +2,29 @@
 
 use super::*;
 
+/// Başlat, arama ya da bildirim paneli mi? (Mağaza oyunları da aynı sınıfı kullanır.)
+fn shell_panel(hwnd: HWND) -> bool {
+    use carlui_core::win;
+    win::class_name(hwnd) == "Windows.UI.Core.CoreWindow" && {
+        let exe = win::window_exe(hwnd);
+        ["startmenuexperiencehost.exe", "searchapp.exe", "searchui.exe", "shellexperiencehost.exe"].iter().any(|n| exe.ends_with(n))
+    }
+}
+
+/// Öndeki oyun ekranı gerçekten ele geçirmiş mi? Üstüne pencere açılmaz.
+fn owned(front: HWND) -> bool {
+    carlui_core::win::maybe_exclusive(front) && carlui_core::win::owns_display(front)
+}
+
 impl App {
+    /// Düzenleyici açık ya da açılıp açılamayacağına bakılıyor mu?
+    fn shot_busy(&self) -> bool {
+        self.shots.overlay.is_some() || self.shots.trial.as_ref().is_some_and(|t| t.at.elapsed() < Duration::from_secs(2))
+    }
+
     /// Kısayola basıldı: ekranı dondur, düzenleyiciyi aç.
     pub(super) fn shot_start(&mut self) {
-        if self.shots.overlay.is_some() {
+        if self.shot_busy() {
             return;
         }
         // Alt bırakılınca öndeki uygulamanın menüsü açılmasın.
@@ -14,19 +33,23 @@ impl App {
             SendInput(&[k(false), k(true)], std::mem::size_of::<INPUT>() as i32);
         }
         let t = Instant::now();
-        // Özel tam ekran oyunun üstüne pencere çizilemez (açılırsa oyun ya
-        // simge durumuna düşer ya da düzenleyici görünmez). Oyunun ekranı
-        // olduğu gibi alınır; alan, oyundan sonra bildirimdeki "Düzenle" ile kırpılır.
-        // "Tam ekranda da alan seç" (deneysel) açıksa aşağıdaki normal yol
-        // kullanılır: düzenleyici odaksız açılır, oyun ön planda kalır.
-        if self.exclusive && !self.cfg.shots.select_in_fullscreen {
-            let Some(frame) = capture::monitor_at(cursor()) else {
+        // "Tam ekranda da alan seç" kapalıysa özel tam ekran oyunun ekranı olduğu
+        // gibi alınır; alan, oyundan sonra bildirimdeki "Düzenle" ile kırpılır.
+        // Açıksa aşağıdaki normal yol kullanılır: düzenleyici odaksız açılır,
+        // görünemediği oyunda yine buradaki gibi bütün ekran alınır (`shot_seen`).
+        // Ekran kartı oyunun mülkiyetindeyse ("tam ekran iyileştirmeleri" kapalı oyunlar)
+        // ayara bakılmaz: orada açılan pencere, 254 opaklıkla ve odaksız da olsa,
+        // oyunu ara sıra tam ekrandan düşürüyor (ölçüldü).
+        let front = unsafe { GetForegroundWindow() };
+        if owned(front) || (self.exclusive && !self.cfg.shots.select_in_fullscreen) {
+            let mon = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) };
+            let Some(frame) = capture::monitor(mon) else {
                 carlui_core::warn!("ekran yakalanamadı");
                 return;
             };
             info!("özel tam ekran: ekran doğrudan alındı {}×{} ({} ms)", frame.w, frame.h, t.elapsed().as_millis());
             if let Some(png) = encode(&frame) {
-                self.shot_store(png, frame.w, frame.h, Out::Enter, None);
+                self.shot_store(png, frame.w, frame.h, Out::Enter, None, true);
             }
             return;
         }
@@ -35,37 +58,108 @@ impl App {
             return;
         };
         info!("ekranlar yakalandı {}×{}, {} monitör ({} ms)", frame.w, frame.h, frame.monitors.len(), t.elapsed().as_millis());
-        self.shot_open(frame, None);
-        info!("düzenleyici ekranda ({} ms)", t.elapsed().as_millis());
+        self.shot_open(frame, None, false);
     }
 
     /// Bildirimdeki "Düzenle": kayıtlı resmi düzenleyicide aç.
     pub(crate) fn shot_edit(&mut self, path: &str) {
-        if self.shots.overlay.is_some() {
+        if self.shot_busy() {
             return;
         }
         match load_png(path) {
             Some(mut f) => {
                 f.rect = self.mon;
-                self.shot_open(f, Some(PathBuf::from(path)));
+                self.shot_open(f, Some(PathBuf::from(path)), false);
             }
             None => open(path),
         }
     }
 
-    pub(super) fn shot_open(&mut self, frame: capture::Frame, editing: Option<PathBuf>) {
-        let r = if editing.is_some() { self.mon } else { frame.rect };
-        // Oyun öndeyse odak alma (oyun arka plana düşmesin).
-        let passive = self.game || searching::game_in_front();
+    /// `text`: Win+X ile açıldı.
+    pub(super) fn shot_open(&mut self, frame: capture::Frame, editing: Option<PathBuf>, text: bool) {
+        // Ekranı ele geçirmiş olabilecek oyunun üstüne düzenleyici sorulmadan
+        // açılmaz: orada görünmez, üstelik oyunu ara sıra tam ekrandan düşürür
+        // (ölçüldü). Önce küçük bir işaretin görünüp görünmediğine bakılır (bkz. `seen`).
+        let front = unsafe { GetForegroundWindow() };
+        if !(self.exclusive || carlui_core::win::maybe_exclusive(front)) {
+            return self.shot_show(frame, editing, text);
+        }
+        let mon = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) };
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         unsafe {
-            let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | if passive { WS_EX_NOACTIVATE } else { WINDOW_EX_STYLE(0) };
+            let _ = GetMonitorInfoW(mon, &mut mi);
+        }
+        let gen = seen::check(self.island.hwnd, mon, mi.rcMonitor);
+        self.shots.trial = Some(Trial { gen, at: Instant::now(), frame, editing, text, area: mi.rcMonitor });
+    }
+
+    /// `seen::check`'in cevabı geldi.
+    pub(super) fn shot_seen(&mut self, ok: bool, gen: u32) {
+        let Some(t) = self.shots.trial.take_if(|t| t.gen == gen) else { return };
+        if self.shots.overlay.is_some() {
+            return;
+        }
+        if ok {
+            return self.shot_show(t.frame, t.editing, t.text);
+        }
+        // Oyun ekranı tek başına kullanıyor: oyuna dokunmadan bütün ekranı
+        // alınır, alan sonra seçilir.
+        carlui_core::warn!("oyunun üstünde pencere görünmüyor, düzenleyici açılmadı");
+        if t.editing.is_some() || t.text {
+            return self.shot_refused(t.editing);
+        }
+        if let Some(f) = capture::crop(&t.frame, t.area) {
+            if let Some(png) = encode(&f) {
+                self.shot_store(png, f.w, f.h, Out::Enter, None, true);
+            }
+        }
+    }
+
+    /// Oyunun üstünde açılamayan düzenleyici ya da metin seçme sessizce kapanmasın:
+    /// nedeni bildirimle söylenir (tam ekranda saklanır, oyundan çıkınca gösterilir).
+    fn shot_refused(&mut self, editing: Option<PathBuf>) {
+        let (title, body) = if editing.is_some() {
+            (
+                t!("Düzenleyici oyunun üstünde açılamadı", "The editor can't open over the game"),
+                t!("Oyundan çıkınca Düzenle düğmesine yeniden basabilirsin.", "Press Edit again after you leave the game."),
+            )
+        } else {
+            (
+                t!("Metin seçme oyunun üstünde açılamadı", "Text selection can't open over the game"),
+                t!("Oyun ekranı tek başına kullanıyor. Kenarlıksız modda ya da oyundan çıkınca çalışır.", "The game has exclusive use of the screen. It works in borderless mode or after you leave the game."),
+            )
+        };
+        let shot = editing.map(|p| p.display().to_string());
+        // Üst üste denemeler tek bildirim bırakır.
+        self.missed.retain(|n| n.title != title || n.shot != shot);
+        self.deliver(Note { app: t!("Ekran görüntüsü", "Screenshot").into(), title: title.into(), body: body.into(), shot, ..Default::default() }, true);
+    }
+
+    fn shot_show(&mut self, frame: capture::Frame, editing: Option<PathBuf>, text: bool) {
+        let r = if editing.is_some() { self.mon } else { frame.rect };
+        // Odak alınmaz: tam ekran bir pencere odağı kaybedince simge durumuna
+        // düşebilir ve onun oyun olduğu her zaman anlaşılmıyor. Tek istisna
+        // Başlat, arama ve bildirim paneli: odak alınmazsa düzenleyicinin üstünde kalırlar.
+        let front = unsafe { GetForegroundWindow() };
+        let game = self.game || searching::game_in_front();
+        let panel = shell_panel(front);
+        let passive = game || (editing.is_none() && !panel);
+        // Başlat'a odak geri verilmez: kapanmış olur.
+        self.shots.back = (!passive && !panel && !front.is_invalid()).then_some(front);
+        unsafe {
+            let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | if passive { WS_EX_NOACTIVATE } else { WINDOW_EX_STYLE(0) };
             let Ok(hwnd) = CreateWindowExW(ex, CLASS, w!("CarlUI Screenshot"), WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, GetModuleHandleW(None).unwrap_or_default(), None) else { return };
+            // Ekranı kaplayan, tam opak ve üstte duran bir pencere belirince Windows
+            // özel tam ekrandaki oyunu odak alınmasa da düşürüyor (ölçüldü). 255 yerine
+            // 254 opaklık buna yol açmıyor; gözle ayırt edilmez.
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 254, LWA_ALPHA);
             let s = GetDpiForWindow(hwnd) as f32 / 96.0;
             match Overlay::new(hwnd, frame, editing, passive, s) {
                 Ok(mut o) => {
-                o.auto_copy = self.cfg.shots.copy_on_select;
-                self.shots.overlay = Some(o);
-            }
+                    // Win+X'te alan seçilince kopyalanmaz: önce metin seçilecek.
+                    o.auto_copy = self.cfg.shots.copy_on_select && !text;
+                    self.shots.overlay = Some(o);
+                }
                 Err(e) => {
                     carlui_core::warn!("düzenleyici açılamadı: {e}");
                     let _ = DestroyWindow(hwnd);
@@ -74,9 +168,6 @@ impl App {
             }
             OVERLAY_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
             if passive {
-                PASSIVE.store(true, Ordering::SeqCst);
-                let inst = GetModuleHandleW(None).unwrap_or_default();
-                self.shots.mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), inst, 0).unwrap_or_default();
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             } else {
                 let _ = ShowWindow(hwnd, SW_SHOW);
@@ -87,9 +178,23 @@ impl App {
                 o.paint();
             }
         }
+        if passive {
+            self.shot_listen();
+        }
         info!("ekran görüntüsü düzenleyicisi açıldı (odaksız: {passive})");
     }
 
+    /// Odak almadan tuşları ve fareyi dinlemeye başla.
+    fn shot_listen(&mut self) {
+        PASSIVE.store(true, Ordering::SeqCst);
+        self.shots.mouse = Some(mouse::MouseHook::start(mouse::locked()));
+        // Yönetici penceresi öndeyken klavye kancası tuşları görmez; kısayol
+        // olarak kaydedilen tuşlar orada da gelir. Kanca çalışıyorsa tuşu önce o
+        // yutar. Esc her zaman kaydedilir: düzenleyici kapatılamaz hâle gelmesin.
+        let blind = !self.shots.keys.live() || carlui_core::raise::elevated(unsafe { GetForegroundWindow() });
+        let island = self.island.hwnd;
+        self.shots.borrowed = Some(if blind { elevated::Borrowed::all(island) } else { elevated::Borrowed::esc(island) });
+    }
     pub(super) fn shot_input(&mut self, f: impl FnOnce(&mut Overlay) -> Out) {
         let Some(o) = self.shots.overlay.as_mut() else { return };
         let out = f(o);
@@ -102,22 +207,18 @@ impl App {
     /// "Metni seç" (ya da X) alandaki yazıyı okur; kelimeler sürükleyerek
     /// seçilip Ctrl+C ile panoya alınır.
     pub(crate) fn text_start(&mut self) {
-        if self.shots.overlay.is_some() {
+        if self.shot_busy() {
             return;
         }
-        if self.exclusive {
+        if self.exclusive || owned(unsafe { GetForegroundWindow() }) {
             info!("metin seçme atlandı: özel tam ekran oyun önde");
-            return;
+            return self.shot_refused(None);
         }
         let Some(frame) = capture::all() else {
             carlui_core::warn!("ekran yakalanamadı");
             return;
         };
-        self.shot_open(frame, None);
-        // Win+X'te alan seçilince kopyalanmaz: önce metin seçilecek.
-        if let Some(o) = self.shots.overlay.as_mut() {
-            o.auto_copy = false;
-        }
+        self.shot_open(frame, None, true);
         info!("metin seçme: alan seçici açıldı");
     }
 
@@ -183,11 +284,15 @@ impl App {
             TEXT_GEN.fetch_add(1, Ordering::SeqCst);
         }
         unsafe {
-            if !self.shots.mouse_hook.is_invalid() {
-                let _ = UnhookWindowsHookEx(self.shots.mouse_hook);
-                self.shots.mouse_hook = HHOOK::default();
-            }
+            self.shots.mouse = None;
+            self.shots.borrowed = None;
+            self.shots.trial = None;
+            let back = self.shots.back.take();
             if let Some(o) = self.shots.overlay.take() {
+                // Kullanıcı bu arada başka pencereye geçtiyse odağa dokunulmaz.
+                if let Some(b) = back.filter(|b| GetForegroundWindow() == o.hwnd && IsWindow(*b).as_bool()) {
+                    let _ = SetForegroundWindow(b);
+                }
                 let _ = DestroyWindow(o.hwnd);
             }
         }
@@ -214,6 +319,11 @@ impl App {
         }
         if let Out::Qr(i, act) = out {
             let q = o.qr.get(i).map(|q| (q.kind, q.text.clone(), q.copy_text(), q.title()));
+            // Tarayıcı ya da kasa öne gelebilsin: Windows bu hakkı öndeki sürece verir.
+            if act != qr::Act::Copy {
+                unsafe { searching::force_foreground(o.hwnd) };
+                self.shots.back = None;
+            }
             self.shot_close();
             if let Some(q) = q {
                 self.qr_act(act, q);
@@ -246,7 +356,7 @@ impl App {
         };
         let editing = o.editing.clone();
         self.shot_close();
-        self.shot_store(png, w, h, out, editing);
+        self.shot_store(png, w, h, out, editing, false);
     }
 
     /// "Yazıyı kopyala": OCR arayüzü dondurmasın diye işçi iş parçacığında
@@ -358,7 +468,8 @@ impl App {
     }
 
     /// PNG'yi dosyaya (ve Kopyala'da panoya) yazar, adaya bildirim düşer.
-    pub(super) fn shot_store(&mut self, png: Vec<u8>, w: u32, h: u32, out: Out, editing: Option<PathBuf>) {
+    /// `game`: alan seçilmeden bütün oyun ekranı alındı.
+    pub(super) fn shot_store(&mut self, png: Vec<u8>, w: u32, h: u32, out: Out, editing: Option<PathBuf>, game: bool) {
         // Enter (ve özel tam ekran) ayardaki varsayılan eylemi yapar.
         let (copy, save) = match out {
             Out::Copy => (true, false),
@@ -375,6 +486,7 @@ impl App {
         let ext = if jpg { "jpg" } else { "png" };
         let path = match &editing {
             Some(p) => p.clone(),
+            None if crate::sandbox::on() => unique(&crate::sandbox::dir(), &base, ext),
             None if save => unique(&desktop(), &base, ext),
             // Yalnızca kopyalanan da bir yere yazılır ki "Aç / Düzenle" çalışsın.
             None => {
@@ -403,7 +515,7 @@ impl App {
         // Düzenlenen resmin eski bildirimi yenisiyle değişsin.
         self.hub.notes.retain(|n| n.shot.as_deref() != Some(p.as_str()));
         let body = match (out, editing.is_some()) {
-            (Out::Copy, false) if self.exclusive => t!(format!("Oyun ekranı panoda · {w}×{h} · alan için Düzenle"), format!("Game screen on clipboard · {w}×{h} · Edit to crop")),
+            (Out::Copy, false) if game => t!(format!("Oyun ekranı panoda · {w}×{h} · alan için Düzenle"), format!("Game screen on clipboard · {w}×{h} · Edit to crop")),
             (Out::Copy, false) if save => t!(format!("Panoya kopyalandı, masaüstüne kaydedildi · {w}×{h}"), format!("Copied and saved to desktop · {w}×{h}")),
             (Out::Copy, _) => t!(format!("Panoya kopyalandı · {w}×{h}"), format!("Copied to clipboard · {w}×{h}")),
             (_, true) => t!("Düzenleme kaydedildi", "Edit saved").to_string(),

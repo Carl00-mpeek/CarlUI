@@ -19,6 +19,9 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     if let Some(r) = shots::window_message(hwnd, msg, wp, lp) {
         return r;
     }
+    if let Some(r) = volkeys::window_message(msg) {
+        return r;
+    }
     if let Some(r) = mediakeys::window_message(msg, wp) {
         return r;
     }
@@ -359,7 +362,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 });
                 LRESULT(0)
             }
-            WM_DISPLAYCHANGE => {
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 with_app(|a| a.place_window());
                 LRESULT(0)
             }

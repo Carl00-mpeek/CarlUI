@@ -19,7 +19,8 @@
 //! Windows, cevap vermekte geciken düşük seviyeli kancaları sessizce kaldırır.
 //! Bekçi iş parçacığı her 2 saniyede bir imlecin hareket edip etmediğine ve
 //! kancaya olay gelip gelmediğine bakar; imleç hareket ettiği hâlde olay
-//! gelmiyorsa kancaları söküp yeniden kurar.
+//! gelmiyorsa kancaları söküp yeniden kurar. Yönetici penceresi öndeyken ya da
+//! imlecin altındayken Windows olayları kancaya hiç vermez; o sırada ölçülmez.
 
 use carlui_core::{
     info,
@@ -552,12 +553,17 @@ impl Input {
                 unsafe {
                     let _ = GetCursorPos(&mut last);
                 }
+                let admin = carlui_core::raise::elevated(HWND(DOCK.load(Ordering::SeqCst) as _));
+                let mut was_blind = false;
                 while !stop_w.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_secs(2));
                     let mut now = POINT::default();
-                    unsafe {
-                        let _ = GetCursorPos(&mut now);
-                    }
+                    // Olaylar kancadan gizleniyor olabilir mi (yönetici penceresi, kilit ekranı).
+                    let blind = unsafe {
+                        let seen = GetCursorPos(&mut now).is_ok();
+                        let front = GetForegroundWindow();
+                        !admin && (!seen || front.is_invalid() || carlui_core::raise::elevated(front) || carlui_core::raise::elevated(WindowFromPoint(now)))
+                    };
                     let moved = now.x != last.x || now.y != last.y;
                     last = now;
                     // Yalnızca gerçek girdi (donanım/SendInput) sayılır: imleci SetCursorPos ile
@@ -567,11 +573,12 @@ impl Input {
                     let hook_last = LAST_EVENT.load(Ordering::SeqCst) as u32;
                     let input_after_hook = real_input && (lii.dwTime.wrapping_sub(hook_last) as i32) > 2000;
                     // Tam ekranda fare kancası yok: nabız ölçülemez, çıkışta zaten yeniden kurulur.
-                    if moved && input_after_hook && !FULLSCREEN.load(Ordering::SeqCst) {
+                    if hooks_lost(moved, input_after_hook, blind || was_blind, FULLSCREEN.load(Ordering::SeqCst)) {
                         unsafe {
                             let _ = PostThreadMessageW(tid, WM_APP_REHOOK, WPARAM(0), LPARAM(0));
                         }
                     }
+                    was_blind = blind;
                 }
             })
             .ok();
@@ -596,6 +603,12 @@ impl Drop for Input {
     }
 }
 
+/// Windows kancaları kaldırmış mı? `blind`: olaylar kancadan gizleniyordu
+/// (şimdiki ya da önceki ölçümde); sessizlik o zaman bir şey kanıtlamaz.
+fn hooks_lost(moved: bool, input_after_hook: bool, blind: bool, fullscreen: bool) -> bool {
+    moved && input_after_hook && !blind && !fullscreen
+}
+
 /// Windows'un Başlat'ı az önce öne geldi: bizim menümüzle değiştirilmeli mi?
 /// Yalnızca Win tuşu menümüze bağlıysa, tam ekran (oyun) yokken ve klavye
 /// kancası son `ms` içinde hiçbir tuş görmediyse (kanca kör kaldıysa: yönetici
@@ -609,6 +622,16 @@ pub fn start_redirect_ok(ms: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watchdog_ignores_admin_windows() {
+        assert!(hooks_lost(true, true, false, false));
+        // Yönetici penceresi öndeyken kancaya olay gelmez: kanca düşmüş değildir.
+        assert!(!hooks_lost(true, true, true, false));
+        assert!(!hooks_lost(true, true, false, true));
+        assert!(!hooks_lost(true, false, false, false));
+        assert!(!hooks_lost(false, true, false, false));
+    }
 
     #[test]
     fn win_returns_after_leaving_game() {

@@ -45,6 +45,7 @@ mod meter;
 mod netwatch;
 mod notify;
 mod pet_signal;
+mod sandbox;
 mod searching;
 mod sensorwatch;
 mod shots;
@@ -55,6 +56,7 @@ mod steam;
 mod timing;
 mod update;
 mod viewer;
+mod volkeys;
 mod winflyout;
 mod bus_events;
 mod clicks;
@@ -135,10 +137,12 @@ const TIMER_PAUSED: usize = 7;
 const TIMER_PEEK: usize = 8;
 /// Oyundan çıkınca ada yerine oturduktan sonra kaçan bildirimleri göster.
 const TIMER_MISSED: usize = 14;
-/// Tam ekrandan çıkınca ada bu kadar bekleyip uyanır (alt-tab ile oyuna
-/// geri dönülürse hiç uyanmadan susmaya devam eder).
+/// Uyanıştan sonra bu kadar beklenir: alt-tab ile kısa çıkışta bildirimler
+/// harcanmasın, oyun sonrasına kalsın.
+const MISSED_MS: u32 = 5000;
+/// Tam ekrandan çıkınca ada odak olayları yatışınca uyanır (dock ile aynı süre).
 const TIMER_RESUME: usize = 24;
-const RESUME_MS: u32 = 5000;
+const RESUME_MS: u32 = 250;
 /// Oyunda en fazla bu kadar bildirim saklanır (en yeniler).
 const MISSED_MAX: usize = 20;
 
@@ -616,17 +620,18 @@ impl App {
 fn create_window() -> Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        let class = if sandbox::on() { w!("CarlUI.ShotSandbox") } else { w!("CarlUI.Island") };
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(wndproc::wnd_proc),
             hInstance: instance.into(),
-            lpszClassName: w!("CarlUI.Island"),
+            lpszClassName: class,
             // Normal ok: ada tıklamayı yine alır, el imleci "bağlantı" gibi durmasın.
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             ..Default::default()
         });
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-            w!("CarlUI.Island"),
+            class,
             w!("CarlUI Island"),
             WS_POPUP,
             0,
@@ -650,9 +655,13 @@ fn create_window() -> Result<HWND> {
 }
 
 fn main() -> Result<()> {
-    log::init("island");
+    let sandboxed = sandbox::on();
+    log::init(if sandboxed { "shot-sandbox" } else { "island" });
+    if sandboxed {
+        config::read_only();
+    }
     unsafe {
-        let _mutex = CreateMutexW(None, true, w!("Local\\CarlUI.Island"))?;
+        let _mutex = CreateMutexW(None, true, if sandboxed { w!("Local\\CarlUI.ShotSandbox") } else { w!("Local\\CarlUI.Island") })?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             info!("ada zaten çalışıyor");
             return Ok(());
@@ -665,7 +674,10 @@ fn main() -> Result<()> {
             apartmentType: DQTAT_COM_NONE,
         })?;
 
-        let cfg = config::load();
+        let mut cfg = config::load();
+        if sandboxed {
+            sandbox::tweak(&mut cfg);
+        }
         carlui_ui::tone::follow(&cfg.theme);
         island::set_date_format(&cfg.clock);
         carlui_core::corner::set_soft(!cfg.dock.taskbar);
@@ -675,10 +687,7 @@ fn main() -> Result<()> {
         let hwnd = create_window()?;
         HWND_ISLAND.store(hwnd.0 as isize, Ordering::SeqCst);
         let mon = pick_monitor(&cfg);
-        let mut dpi = (96u32, 96u32);
-        let hmon = MonitorFromPoint(POINT { x: mon.left + 10, y: mon.top + 10 }, MONITOR_DEFAULTTOPRIMARY);
-        let _ = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1);
-        let s = dpi.0 as f32 / 96.0;
+        let s = screening::scale_at(POINT { x: mon.left + 10, y: mon.top + 10 });
         let mut island = Island::new(&gfx, hwnd, &theme, s, cfg.island.top_margin)?;
         island.set_style(cfg.island.style, cfg.island.top_margin);
         island.set_note_scene(island::scene_from(&cfg));
@@ -686,35 +695,43 @@ fn main() -> Result<()> {
         let hwnd_raw = hwnd.0 as isize;
         let inbox: Arc<Mutex<VecDeque<Event>>> = Arc::default();
         let inbox_bus = inbox.clone();
-        let bus = BusClient::connect("island", move |ev| {
-            if let Ok(mut q) = inbox_bus.lock() {
-                q.push_back(ev);
-            }
-            let _ = PostMessageW(HWND(hwnd_raw as _), WM_APP_BUS, WPARAM(0), LPARAM(0));
-        });
+        let bus = if sandboxed {
+            BusClient::offline()
+        } else {
+            BusClient::connect("island", move |ev| {
+                if let Ok(mut q) = inbox_bus.lock() {
+                    q.push_back(ev);
+                }
+                let _ = PostMessageW(HWND(hwnd_raw as _), WM_APP_BUS, WPARAM(0), LPARAM(0));
+            })
+        };
         let cfg_slot: Arc<Mutex<Option<Config>>> = Arc::default();
         let slot = cfg_slot.clone();
-        config::watch(move |c| {
-            carlui_ui::tone::restart_on_change(&c.theme);
-            carlui_ui::gfx::restart_on_change(c.general.low_memory);
-            if let Ok(mut g) = slot.lock() {
-                *g = Some(c);
-            }
-            let _ = PostMessageW(HWND(hwnd_raw as _), WM_APP_CONFIG, WPARAM(0), LPARAM(0));
-        });
+        if !sandboxed {
+            config::watch(move |c| {
+                carlui_ui::tone::restart_on_change(&c.theme);
+                carlui_ui::gfx::restart_on_change(c.general.low_memory);
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(c);
+                }
+                let _ = PostMessageW(HWND(hwnd_raw as _), WM_APP_CONFIG, WPARAM(0), LPARAM(0));
+            });
+        }
         let media_slot: Arc<Mutex<Option<Snap>>> = Arc::default();
-        media::start(hwnd_raw, WM_APP_MEDIA, media_slot.clone());
-        audio::watch_master(hwnd_raw, WM_APP_VOLUME);
-        meter::start(hwnd_raw, WM_APP_EQ);
         let notes_in: Arc<Mutex<VecDeque<Note>>> = Arc::default();
-        notify::set_hide_banners(cfg.notify.enabled && cfg.notify.hide_windows_banners);
-        banners::sync_sound(cfg.notify.enabled && cfg.notify.sound != NotifySound::Windows);
-        notify::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
-        downloads::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
-        update::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
-        netwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
-        alerts::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
-        sensorwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+        if !sandboxed {
+            media::start(hwnd_raw, WM_APP_MEDIA, media_slot.clone());
+            audio::watch_master(hwnd_raw, WM_APP_VOLUME);
+            meter::start(hwnd_raw, WM_APP_EQ);
+            notify::set_hide_banners(cfg.notify.enabled && cfg.notify.hide_windows_banners);
+            banners::sync_sound(cfg.notify.enabled && cfg.notify.sound != NotifySound::Windows);
+            notify::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+            downloads::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+            update::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+            netwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+            alerts::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+            sensorwatch::start(hwnd_raw, WM_APP_NOTE, notes_in.clone());
+        }
 
         let icons_in: Arc<Mutex<Vec<IconPx>>> = Arc::default();
         let spot = Launcher::new(
@@ -730,9 +747,11 @@ fn main() -> Result<()> {
         // Pano geçmişi: arka planda yüklenir, her kopya işçi iş parçacığında okunur.
         let store = Arc::new(Mutex::new(carlui_clip::store::Store::placeholder(cfg.clipboard.max_items)));
         clipping::apply_cfg(&cfg.clipboard);
-        let clip_tx = clipping::start_listener(hwnd, store.clone(), cfg.clipboard.max_items);
-        if let Err(e) = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd) {
-            carlui_core::warn!("pano dinlenemiyor: {e}");
+        let clip_tx = if sandboxed { std::sync::mpsc::channel().0 } else { clipping::start_listener(hwnd, store.clone(), cfg.clipboard.max_items) };
+        if !sandboxed {
+            if let Err(e) = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd) {
+                carlui_core::warn!("pano dinlenemiyor: {e}");
+            }
         }
         // Aramada "pano …" sorgusu: gizli olmayan metin kayıtları.
         let src = store.clone();
@@ -745,10 +764,14 @@ fn main() -> Result<()> {
         let pop = Island::new(&gfx, clipping::create_pop_window()?, &theme, s, clipping::POP_MARGIN)?;
         let viewer = viewer::Viewer::new(&gfx, pop.hwnd, &theme, s)?;
 
-        let fg_hooks = vec![
-            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT),
-            SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT),
-        ];
+        let fg_hooks = if sandboxed {
+            Vec::new()
+        } else {
+            vec![
+                SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT),
+                SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT),
+            ]
+        };
 
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
@@ -816,7 +839,8 @@ fn main() -> Result<()> {
                 offer_folder: carlui_core::win::downloads_dir().map(|d| d.display().to_string()).unwrap_or_else(|| t!("İndirilenler", "Downloads").into()),
             })
         });
-        bridge::start(hwnd.0 as isize);
+        if !sandboxed {
+            bridge::start(hwnd.0 as isize);
         appfill::start();
         with_app(|a| a.dl_restore());
         with_app(|a| a.clock_restore());
@@ -835,6 +859,7 @@ fn main() -> Result<()> {
         });
         let (_, sec, _, _) = island::now_hm();
         SetTimer(hwnd, TIMER_CLOCK, (60 - sec as u32) * 1000 + 50, None);
+        }
         info!("ada başladı");
 
         let mut msg = MSG::default();

@@ -4,6 +4,7 @@
 //! değişikliği bildirimiyle, yoklamasız) yeni ayarı okuyup geri çağırır.
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use windows::Win32::{
     Foundation::{HANDLE, WAIT_OBJECT_0},
@@ -360,7 +361,19 @@ pub fn from_text(text: &str) -> Result<Config, String> {
     toml::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
 }
 
+/// Bu süreç ayar dosyasına yazmasın (bkz. `read_only`).
+static READ_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Bundan sonra bu süreç ayar dosyasına hiç yazmaz; `update` değişikliği yalnız
+/// döndürür. Deneme dock'u ve deneme adası kullanıcının ayarını değiştirmesin diye.
+pub fn read_only() {
+    READ_ONLY.store(true, Relaxed);
+}
+
 pub fn save(cfg: &Config) {
+    if READ_ONLY.load(Relaxed) {
+        return;
+    }
     let path = crate::paths::config_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

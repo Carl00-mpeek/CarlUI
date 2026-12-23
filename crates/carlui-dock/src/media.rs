@@ -141,6 +141,8 @@ pub enum Cmd {
     Repeat,
     /// Spotify beğen (kalp): yalnızca adaya gider (Web API orada).
     Like,
+    /// Discord'un düğmeleri: medya oturumuna gitmez (bkz. `discord`).
+    Call(crate::discord::Cmd),
 }
 
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
@@ -250,7 +252,7 @@ pub fn refresh(notify: HWND) {
 /// düğme simgesi tıklayınca hemen değiştiği için komut tutmadıysa geri dönsün.
 pub fn send(app: String, cmd: Cmd, notify: HWND) {
     // Beğenmenin SMTC karşılığı yok: ada yapar.
-    if cmd == Cmd::Like {
+    if matches!(cmd, Cmd::Like | Cmd::Call(_)) {
         return;
     }
     let notify = notify.0 as isize;
@@ -279,7 +281,7 @@ pub fn send(app: String, cmd: Cmd, notify: HWND) {
                     };
                     s.TryChangeAutoRepeatModeAsync(next).and_then(|op| op.get())
                 }
-                Cmd::Like => Ok(false),
+                Cmd::Like | Cmd::Call(_) => Ok(false),
             };
             match r {
                 Ok(true) => {}

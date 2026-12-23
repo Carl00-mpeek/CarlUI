@@ -13,8 +13,8 @@ pub struct ShotsConfig {
     pub name: String,
     pub format: ShotFormat,
     /// Deneysel: özel tam ekran oyunda da alan seçme düzenleyicisi açılsın
-    /// (kapalıyken ekran doğrudan alınır). Gerçek özel tam ekranda oyun
-    /// simge durumuna düşebilir ya da düzenleyici görünmeyebilir.
+    /// (kapalıyken ekran doğrudan alınır). Düzenleyicinin görünemediği oyunda
+    /// yine bütün ekran alınır.
     pub select_in_fullscreen: bool,
     /// Win+X: ekrandaki yazıyı seçip Ctrl+C ile kopyalama (Windows'un Win+X
     /// menüsünün yerine). Varsayılan kapalı. Eski `text_select` anahtarı bilerek

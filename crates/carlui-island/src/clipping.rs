@@ -173,6 +173,13 @@ impl App {
     /// açılış yuvarlağının farenin altında doğmasını ayarlar.
     fn place_pop(&mut self) {
         let p = cursor();
+        // Panel farenin bulunduğu ekranda, o ekranın ölçeğiyle açılır.
+        let scale = screening::scale_at(p);
+        match self.pop.rescale(&self.gfx, scale, POP_MARGIN) {
+            Ok(true) => self.viewer.set_scale(scale),
+            Ok(false) => {}
+            Err(e) => carlui_core::error!("pano yeni ölçekle kurulamadı: {e}"),
+        }
         let s = self.pop.s;
         let (pw, ph) = island::clip_panel_size(s);
         let (ww, wh) = self.pop.window_size();

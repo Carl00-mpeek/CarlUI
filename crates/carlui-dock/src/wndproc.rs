@@ -365,6 +365,15 @@ pub(crate) extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                         carlui_core::raise::open(w);
                     }
                     Some(popup::Action::Close(w)) => tracker::close(w),
+                    Some(popup::Action::Call(cmd)) => {
+                        let Some((was, want)) = a.popup.toggle_call(cmd) else { return };
+                        // Paylaşılacak ekran Discord'da seçilir: penceresi öne gelsin.
+                        if cmd == discord::Cmd::Stream && was.stream == Some(false) {
+                            a.popup.hide();
+                            carlui_core::raise::open(HWND(was.hwnd as _));
+                        }
+                        discord::send(cmd, want, a.hwnd);
+                    }
                     Some(popup::Action::Media(app, cmd)) => {
                         match cmd {
                             media::Cmd::PlayPause => a.popup.toggle_play(),

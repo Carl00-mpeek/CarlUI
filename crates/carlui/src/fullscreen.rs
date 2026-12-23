@@ -38,18 +38,19 @@ pub struct State {
 }
 
 pub fn query() -> State {
-    // CarlUI'nin kendi tam ekran katmanı öndeyken (ekran görüntüsü seçimi)
-    // Windows "meşgul" der; bu oyun değildir, dock uyutulmasın.
-    // Seçim katmanı odak almaz; bu yüzden öndeki pencereye ek olarak katmanın
-    // görünür olup olmadığına da bakılır.
-    let shot = unsafe { FindWindowW(windows::core::w!("CarlUI.Shot"), None) }.is_ok_and(|h| unsafe { IsWindowVisible(h).as_bool() });
-    if shot || win::class_name(unsafe { GetForegroundWindow() }).starts_with("CarlUI.") {
+    // CarlUI'nin kendi penceresi öndeyse oyun yoktur.
+    if win::class_name(unsafe { GetForegroundWindow() }).starts_with("CarlUI.") {
         return State::default();
     }
+    // Ekran görüntüsü seçimi odak almadan bütün ekranı kaplar ve Windows o sırada
+    // "meşgul" der; bu söz oyun sayılmaz, dock uyutulmasın. Arkada gerçekten oyun
+    // varsa öndeki pencere yine odur ve aşağıda tanınır: seçim sürerken dock
+    // ve ada oyunun üstüne geri gelmez.
+    let shot = unsafe { FindWindowW(windows::core::w!("CarlUI.Shot"), None) }.is_ok_and(|h| unsafe { IsWindowVisible(h).as_bool() });
     let quns = unsafe { SHQueryUserNotificationState() }.unwrap_or(QUNS_ACCEPTS_NOTIFICATIONS);
-    let busy = quns == QUNS_BUSY || quns == QUNS_PRESENTATION_MODE;
+    let busy = !shot && (quns == QUNS_BUSY || quns == QUNS_PRESENTATION_MODE);
     let covers = foreground_covers_monitor();
-    let exclusive = quns == QUNS_RUNNING_D3D_FULL_SCREEN || (covers && owns_display());
+    let exclusive = quns == QUNS_RUNNING_D3D_FULL_SCREEN || (covers && win::owns_display(unsafe { GetForegroundWindow() }));
     let active = exclusive || busy || covers;
     let monitor = if active { win::monitor_name(unsafe { GetForegroundWindow() }) } else { String::new() };
     State { active, exclusive, monitor }
@@ -96,36 +97,5 @@ fn foreground_covers_monitor() -> bool {
             return r == m;
         }
         r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
-    }
-}
-
-#[link(name = "gdi32")]
-extern "system" {
-    /// Bir süreç ekranı özel olarak ele geçirmiş mi (gerçek tam ekran, d3dkmthk.h)?
-    fn D3DKMTCheckExclusiveOwnership() -> u8;
-}
-
-/// Öndeki oyun ekranı ele geçirmiş mi (özel tam ekran)? Bu kipte oyunun üstünde
-/// beliren her pencere (ses göstergesi bile) Windows'un oyunu tam ekrandan
-/// düşürmesine, oyunun da küçülüp arkaya geçmesine yol açar. İki iz: ekran
-/// kartında özel sahiplik ya da öndeki pencerenin monitöründe çözünürlüğün /
-/// yenileme hızının masaüstü ayarından farklı olması (oyun kipi değiştirmiş).
-fn owns_display() -> bool {
-    unsafe {
-        if D3DKMTCheckExclusiveOwnership() != 0 {
-            return true;
-        }
-        let mon = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFOEXW::default();
-        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-        if !GetMonitorInfoW(mon, &mut mi as *mut _ as *mut MONITORINFO).as_bool() {
-            return false;
-        }
-        let dev = windows::core::PCWSTR(mi.szDevice.as_ptr());
-        let mode = |which| {
-            let mut d = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
-            EnumDisplaySettingsW(dev, which, &mut d).as_bool().then_some((d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency))
-        };
-        matches!((mode(ENUM_CURRENT_SETTINGS), mode(ENUM_REGISTRY_SETTINGS)), (Some(now), Some(desk)) if now != desk)
     }
 }

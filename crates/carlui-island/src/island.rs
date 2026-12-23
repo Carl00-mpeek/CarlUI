@@ -350,10 +350,13 @@ pub struct Island {
 
 impl Island {
     pub fn new(gfx: &Gfx, hwnd: HWND, theme: &Theme, s: f32, top_margin: f32) -> Result<Self> {
+        let target = unsafe { gfx.comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)? };
+        Self::with_target(gfx, hwnd, target, theme, s, top_margin)
+    }
+
+    fn with_target(gfx: &Gfx, hwnd: HWND, target: DesktopWindowTarget, theme: &Theme, s: f32, top_margin: f32) -> Result<Self> {
         let comp = gfx.comp.clone();
-        let target = unsafe { comp.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, true)? };
         let root = comp.CreateContainerVisual()?;
-        target.SetRoot(&root)?;
         // En büyük görünüm arama paneli; pencere onu kapsayacak kadar.
         let win_w = (680.0 * s).round();
         let win_h = (top_margin * s + 720.0 * s).round();
@@ -374,6 +377,7 @@ impl Island {
         let swipe = comp.CreatePropertySet()?;
         swipe.InsertScalar(h!("Dx"), 0.0)?;
         swipe.InsertScalar(h!("Dy"), 0.0)?;
+        target.SetRoot(&root)?;
         Ok(Self {
             hwnd,
             motion: Motion::new(&comp, theme),
@@ -434,6 +438,26 @@ impl Island {
             swipe_in: (0.0, 0.0),
             hub_media: None,
         })
+    }
+
+    /// Ekranın ölçeği değişti: ada yeni ölçekle baştan kurulur. Gizli başlar;
+    /// görünümü çağıran yeniler. Dönüş: ölçek gerçekten değişti.
+    pub fn rescale(&mut self, gfx: &Gfx, s: f32, top_margin: f32) -> Result<bool> {
+        if (s - self.s).abs() < 0.001 {
+            return Ok(false);
+        }
+        let theme = self.theme;
+        let mut new = Self::with_target(gfx, self.hwnd, self._target.clone(), &theme, s, top_margin)?;
+        new.set_style(self.style, top_margin);
+        new.hub_seen = std::mem::take(&mut self.hub_seen);
+        new.mood = self.mood.take();
+        new.extras_seen = self.extras_seen.take();
+        new.offer_key = self.offer_key;
+        new.alarm_key = self.alarm_key;
+        new.prog_duration = self.prog_duration;
+        new.set_region(None);
+        *self = new;
+        Ok(true)
     }
 
     pub fn window_size(&self) -> (i32, i32) {

@@ -416,6 +416,59 @@ pub fn exclusive_fullscreen() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
+#[link(name = "gdi32")]
+extern "system" {
+    /// Bir süreç ekranı özel olarak ele geçirmiş mi (gerçek tam ekran, d3dkmthk.h)?
+    fn D3DKMTCheckExclusiveOwnership() -> u8;
+}
+
+/// Bu oyun ekranı ele geçirmiş mi (özel tam ekran)? Bu kipte oyunun üstünde
+/// beliren her saydam olmayan pencere (ses göstergesi bile) Windows'un oyunu tam
+/// ekrandan düşürmesine, oyunun da küçülüp arkaya geçmesine yol açar. İki iz: ekran
+/// kartında özel sahiplik ya da pencerenin monitöründe çözünürlüğün / yenileme
+/// hızının masaüstü ayarından farklı olması (oyun kipi değiştirmiş).
+pub fn owns_display(hwnd: HWND) -> bool {
+    unsafe {
+        if D3DKMTCheckExclusiveOwnership() != 0 {
+            return true;
+        }
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFOEXW::default();
+        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(mon, &mut mi as *mut _ as *mut MONITORINFO).as_bool() {
+            return false;
+        }
+        let dev = PCWSTR(mi.szDevice.as_ptr());
+        let mode = |which| {
+            let mut d = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+            EnumDisplaySettingsW(dev, which, &mut d).as_bool().then_some((d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency))
+        };
+        matches!((mode(ENUM_CURRENT_SETTINGS), mode(ENUM_REGISTRY_SETTINGS)), (Some(now), Some(desk)) if now != desk)
+    }
+}
+
+/// Bu pencere ekranı ele geçirmiş OLABİLİR mi? Windows özel tam ekranı her
+/// zaman bildirmez (ölçüldü: DXGI oyununda "hayır" diyor); o oyunların ortak izi
+/// monitörü kaplayan, üstte duran bir penceredir. Bazı kenarlıksız oyunlar da
+/// üstte durur, yani `true` kesin bilgi değildir.
+pub fn maybe_exclusive(hwnd: HWND) -> bool {
+    let class = class_name(hwnd);
+    if hwnd.is_invalid() || class.starts_with("CarlUI.") || matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow") {
+        return false;
+    }
+    unsafe {
+        let mut r = RECT::default();
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetWindowRect(hwnd, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        let topmost = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        covers && (topmost || exclusive_fullscreen() || owns_display(hwnd))
+    }
+}
+
 /// Pencere geçişi, Alt+Tab ekranı ya da Başlat/arama yüzeyi mi? Öne gelmeleri
 /// ne oyuna girmek ne de oyundan çıkmak demektir.
 pub fn passing_surface(hwnd: HWND) -> bool {

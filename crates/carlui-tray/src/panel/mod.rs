@@ -325,6 +325,16 @@ pub struct Panel {
 }
 
 impl Panel {
+    /// Panel açılmadan önce: düğmenin bulunduğu ekranın ölçeği.
+    pub fn set_scale(&mut self, s: f32) {
+        if (s - self.s).abs() < 0.001 {
+            return;
+        }
+        self.s = s;
+        self.width = (320.0 * s).round();
+        self.icon_cache.clear();
+    }
+
     /// Ayar dosyasından gelen yeni tema (vurgu, cam, köşe, hız). Görseller bir
     /// sonraki yeniden kurulumda yeni renklerle çizilir; açık panel `refresh` ile yenilenir.
     pub fn set_theme(&mut self, theme: &Theme) {

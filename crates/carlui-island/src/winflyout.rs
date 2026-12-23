@@ -1,6 +1,9 @@
 //! Windows 10'un kendi ses ve medya ekranı (sol üstteki koyu kutu). Aynı bilgi
 //! adada gösterildiğinde o kutu gizlenir, ikisi üst üste binmez.
 //!
+//! Ses tuşlarında kutu çoğu zaman hiç açılmaz (`volkeys`); burası medya tuşları
+//! ve adanın görmediği ses tuşları (yönetici penceresi önde) içindir.
+//!
 //! Kutu Gezgin'in tek bir penceresidir ve parlaklık ile uçak modunu da o
 //! gösterir. Bu yüzden kalıcı kapatılmaz: her açılışında bir ses ya da medya
 //! tuşundan mı geldiğine bakılır, yalnızca ada göstergeyi açtıysa gizlenir.
