@@ -104,49 +104,6 @@ impl Tween {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kayma_egrisi() {
-        assert!(glide_curve(0.0).abs() < 1e-3);
-        assert!((glide_curve(1.0) - 1.0).abs() < 1e-3);
-        // Hızlı başlar: yarı zamanda yolun çoğu gidilmiş olur; geri gitmez.
-        assert!(glide_curve(0.5) > 0.8);
-        let mut prev = 0.0;
-        for i in 0..=20 {
-            let v = glide_curve(i as f32 / 20.0);
-            assert!(v + 1e-4 >= prev);
-            prev = v;
-        }
-    }
-
-    #[test]
-    fn takip_hemen_hareket_eder() {
-        let ((x1, y1), (x2, y2)) = FOLLOW_CURVE;
-        let bez = |a: f32, b: f32, t: f32| 3.0 * (1.0 - t).powi(2) * t * a + 3.0 * (1.0 - t) * t * t * b + t.powi(3);
-        for i in 0..=20 {
-            let t = i as f32 / 20.0;
-            assert!((bez(x1, x2, t) - t).abs() < 1e-4);
-            assert!((bez(y1, y2, t) - (1.0 - (1.0 - t).powi(3))).abs() < 1e-4);
-        }
-        let mut t = Tween::still(0.2);
-        assert!((t.follow(0.9, 0.0) - 0.2).abs() < 1e-6);
-        assert!((t.now() - 0.9).abs() < 1e-6 && !t.eased());
-    }
-
-    #[test]
-    fn tween_yeniden_hedeflenir() {
-        let mut t = Tween::still(0.3);
-        assert!((t.now() - 0.3).abs() < 1e-6);
-        let from = t.retarget(0.8, 0.0, false);
-        assert!((from - 0.3).abs() < 1e-6);
-        assert!((t.now() - 0.8).abs() < 1e-6);
-        assert!((t.target() - 0.8).abs() < 1e-6);
-    }
-}
-
 #[derive(Clone)]
 pub struct Motion {
     pub comp: Compositor,
@@ -235,5 +192,48 @@ impl Motion {
             a.SetDelayTime(ts(self.scaled(delay_ms)))?;
         }
         obj.StartAnimation(prop, &a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kayma_egrisi() {
+        assert!(glide_curve(0.0).abs() < 1e-3);
+        assert!((glide_curve(1.0) - 1.0).abs() < 1e-3);
+        // Hızlı başlar: yarı zamanda yolun çoğu gidilmiş olur; geri gitmez.
+        assert!(glide_curve(0.5) > 0.8);
+        let mut prev = 0.0;
+        for i in 0..=20 {
+            let v = glide_curve(i as f32 / 20.0);
+            assert!(v + 1e-4 >= prev);
+            prev = v;
+        }
+    }
+
+    #[test]
+    fn takip_hemen_hareket_eder() {
+        let ((x1, y1), (x2, y2)) = FOLLOW_CURVE;
+        let bez = |a: f32, b: f32, t: f32| 3.0 * (1.0 - t).powi(2) * t * a + 3.0 * (1.0 - t) * t * t * b + t.powi(3);
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            assert!((bez(x1, x2, t) - t).abs() < 1e-4);
+            assert!((bez(y1, y2, t) - (1.0 - (1.0 - t).powi(3))).abs() < 1e-4);
+        }
+        let mut t = Tween::still(0.2);
+        assert!((t.follow(0.9, 0.0) - 0.2).abs() < 1e-6);
+        assert!((t.now() - 0.9).abs() < 1e-6 && !t.eased());
+    }
+
+    #[test]
+    fn tween_yeniden_hedeflenir() {
+        let mut t = Tween::still(0.3);
+        assert!((t.now() - 0.3).abs() < 1e-6);
+        let from = t.retarget(0.8, 0.0, false);
+        assert!((from - 0.3).abs() < 1e-6);
+        assert!((t.now() - 0.8).abs() < 1e-6);
+        assert!((t.target() - 0.8).abs() < 1e-6);
     }
 }

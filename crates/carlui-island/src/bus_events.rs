@@ -136,7 +136,7 @@ impl App {
                         self.fullscreen = true;
                         // Sırada bekleyen bildirimler de oyun sonrasına kalsın.
                         if self.cfg.game.hold_notes {
-                            self.missed.extend(self.pending.drain(..));
+                            self.missed.append(&mut self.pending);
                         }
                         self.pending.clear();
                         self.note = None;

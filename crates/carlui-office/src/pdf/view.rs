@@ -153,7 +153,7 @@ impl PdfView {
         let (tops, _) = self.tops();
         (0..self.sizes.len()).find_map(|i| {
             let r = self.page_rect(&tops, i);
-            r.contains(pt).then(|| (i, (pt.0 - r.x) / r.w, (pt.1 - r.y) / r.h))
+            r.contains(pt).then_some((i, (pt.0 - r.x) / r.w, (pt.1 - r.y) / r.h))
         })
     }
 

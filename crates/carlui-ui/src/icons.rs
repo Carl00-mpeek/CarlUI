@@ -146,21 +146,6 @@ fn unplated_size(name: &str, stem: &str) -> Option<i32> {
     Some(44 * pct / 100)
 }
 
-#[cfg(test)]
-mod unplated_tests {
-    use super::unplated_size;
-
-    #[test]
-    fn names() {
-        assert_eq!(unplated_size("logo.targetsize-48_altform-unplated.png", "logo"), Some(48));
-        assert_eq!(unplated_size("logo.scale-200_altform-unplated.png", "logo"), Some(88));
-        assert_eq!(unplated_size("logo.altform-unplated.png", "logo"), Some(44));
-        assert_eq!(unplated_size("logo.scale-200_altform-lightunplated.png", "logo"), None);
-        assert_eq!(unplated_size("logo.scale-200.png", "logo"), None);
-        assert_eq!(unplated_size("logox.altform-unplated.png", "logo"), None);
-    }
-}
-
 /// PNG dosyasını PBGRA olarak yükler.
 fn png_file(wic: &IWICImagingFactory, path: &std::path::Path) -> Result<IWICFormatConverter> {
     unsafe {
@@ -443,4 +428,19 @@ pub fn draw_chevron_mark(dc: &ID2D1DeviceContext, px: f32, stroke: &ID2D1StrokeS
         dc.DrawLine(pt(m, top), pt(r, bottom), &fg, w, stroke);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod unplated_tests {
+    use super::unplated_size;
+
+    #[test]
+    fn names() {
+        assert_eq!(unplated_size("logo.targetsize-48_altform-unplated.png", "logo"), Some(48));
+        assert_eq!(unplated_size("logo.scale-200_altform-unplated.png", "logo"), Some(88));
+        assert_eq!(unplated_size("logo.altform-unplated.png", "logo"), Some(44));
+        assert_eq!(unplated_size("logo.scale-200_altform-lightunplated.png", "logo"), None);
+        assert_eq!(unplated_size("logo.scale-200.png", "logo"), None);
+        assert_eq!(unplated_size("logox.altform-unplated.png", "logo"), None);
+    }
 }

@@ -132,7 +132,7 @@ fn toward(k: u64, target: f32, speed: f32, snap: f32) -> f32 {
 /// Yaklaşma hızı süre çarpanına bölünür (çarpan 0,5 → iki kat hızlı);
 /// çarpan 0 ise (hareket azaltılmış) `None`: değer anında hedefte.
 fn rate(speed: f32, scale: f32) -> Option<f32> {
-    (scale > 0.0).then(|| speed / scale)
+    (scale > 0.0).then_some(speed / scale)
 }
 
 /// Değeri zorla ayarlar (ör. sayfa değişince içerik aşağıdan başlasın).
