@@ -39,6 +39,14 @@ pub(super) extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 });
                 LRESULT(0)
             }
+            WM_TIMER if wp.0 == TIMER_PLAYLIST => {
+                with_host(|h| {
+                    if !h.fullscreen.active {
+                        playlist::tick();
+                    }
+                });
+                LRESULT(0)
+            }
             WM_TIMER if wp.0 == TIMER_WINDOWS_BACK => {
                 let _ = KillTimer(hwnd, TIMER_WINDOWS_BACK);
                 with_host(|h| {

@@ -107,7 +107,7 @@ fn run(dir: &Path, purge: bool, dry: bool, rep: &Reporter) -> Outcome {
     rep.step(t!("Kısayollar ve kayıtlar kaldırılıyor", "Removing shortcuts and registry entries"), 0.55);
     if let Some(m) = shell::menu_dir() {
         // Kurulum hangi dilde yapıldıysa o adlar; ikisi de denenir.
-        for n in ["CarlUI.lnk", "CarlUI Ayarları.lnk", "CarlUI'yi kaldır.lnk", "CarlUI Settings.lnk", "Uninstall CarlUI.lnk", "Carl Vault.lnk", "CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk", "Carl Dosyalar.lnk", "Carl Files.lnk", "CarlUI İndirmeler.lnk", "CarlUI Downloads.lnk", office::LINK, photos::LINK].into_iter().chain(planner::LINKS) {
+        for n in ["CarlUI.lnk", "CarlUI Ayarları.lnk", "CarlUI'yi kaldır.lnk", "CarlUI Settings.lnk", "Uninstall CarlUI.lnk", "Carl Vault.lnk", "CarlUI Tam Kaldırıcı.lnk", "CarlUI Uninstaller.lnk", "Carl Dosyalar.lnk", "Carl Files.lnk", "CarlUI İndirmeler.lnk", "CarlUI Downloads.lnk", "Playlist Aktarıcı.lnk", "Playlist Converter.lnk", office::LINK, photos::LINK].into_iter().chain(planner::LINKS) {
             let _ = std::fs::remove_file(m.join(n));
         }
         let _ = std::fs::remove_dir(&m);

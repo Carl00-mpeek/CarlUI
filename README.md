@@ -158,6 +158,10 @@ https://github.com/user-attachments/assets/e0d93873-5a6e-4288-a6a6-ff0b95643c70
 - **Download manager:** Paste a link into search and pick "Download" (or type
   `download <url>`); the file goes to Downloads with percent and speed on the
   island. Pause / resume / cancel.
+- **Playlist Converter:** Moves playlists between Spotify, YouTube, Apple Music,
+  Deezer and iTunes, and can keep two playlists in sync (a song added to one is
+  added to the other). Public playlists are read without an account; connect
+  your account to write to Spotify and YouTube.
 - **Look:** Light / dark / system theme, accent color, glass density, corner
   radius, animation speed and an optional **CarlUI cursor** (turn it off to
   get the Windows cursor back).

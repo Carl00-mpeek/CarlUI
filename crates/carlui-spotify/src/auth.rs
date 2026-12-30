@@ -20,7 +20,7 @@ pub const REDIRECT: &str = "http://127.0.0.1:43821/callback";
 const BIND: &str = "127.0.0.1:43821";
 const AUTH_URL: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
-const SCOPE: &str = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read user-library-modify";
+const SCOPE: &str = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read user-library-modify playlist-modify-public playlist-modify-private";
 /// Tarayıcıda onay için beklenen en uzun süre.
 const CONNECT_WAIT: Duration = Duration::from_secs(180);
 const FORM: &str = "Content-Type: application/x-www-form-urlencoded";
@@ -33,7 +33,7 @@ static TOKEN: Mutex<Option<(String, Instant, String)>> = Mutex::new(None);
 static REFRESHING: Mutex<()> = Mutex::new(());
 
 /// Form / sorgu kodlaması.
-pub(crate) fn enc(s: &str) -> String {
+pub fn enc(s: &str) -> String {
     let mut o = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
@@ -56,13 +56,14 @@ fn sha256(data: &[u8]) -> Option<[u8; 32]> {
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) }.is_ok().then_some(out)
 }
 
-struct Pkce {
-    verifier: String,
-    challenge: String,
-    state: String,
+/// Tek bağlanma denemesinin rastgele değerleri (RFC 7636).
+pub struct Pkce {
+    pub verifier: String,
+    pub challenge: String,
+    pub state: String,
 }
 
-fn pkce() -> Option<Pkce> {
+pub fn pkce() -> Option<Pkce> {
     let mut v = [0u8; 32];
     let mut s = [0u8; 16];
     getrandom::getrandom(&mut v).ok()?;
@@ -110,17 +111,17 @@ fn query_value(query: &str, key: &str) -> Option<String> {
     })
 }
 
-fn page(ok: bool) -> String {
+fn page(service: &str, ok: bool) -> String {
     let msg = if ok {
-        "Spotify bağlandı. Bu sekmeyi kapatabilirsin.<br>Spotify is connected. You can close this tab."
+        format!("{service} bağlandı. Bu sekmeyi kapatabilirsin.<br>{service} is connected. You can close this tab.")
     } else {
-        "Spotify bağlanamadı. CarlUI ayarlarına dön.<br>Spotify couldn't be connected. Go back to CarlUI settings."
+        format!("{service} bağlanamadı. CarlUI'ye dön.<br>{service} couldn't be connected. Go back to CarlUI.")
     };
-    format!("<!doctype html><meta charset=utf-8><title>CarlUI</title><body style=\"font:16px Segoe UI,sans-serif;background:#16131c;color:#eee;display:grid;place-items:center;height:90vh\"><div><h2>CarlUI · Spotify</h2><p>{msg}</p></div>")
+    format!("<!doctype html><meta charset=utf-8><title>CarlUI</title><body style=\"font:16px Segoe UI,sans-serif;background:#16131c;color:#eee;display:grid;place-items:center;height:90vh\"><div><h2>CarlUI · {service}</h2><p>{msg}</p></div>")
 }
 
-fn answer(mut s: TcpStream, ok: bool) {
-    let p = page(ok);
+fn answer(mut s: TcpStream, service: &str, ok: bool) {
+    let p = page(service, ok);
     let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{p}", p.len());
     let _ = s.flush();
 }
@@ -129,8 +130,9 @@ fn auth_err(m: impl Into<String>) -> Error {
     Error::Auth(m.into())
 }
 
-/// Tarayıcının dönüşünü bekler; onay kodunu döner.
-fn wait_code(l: &TcpListener, state: &str, cancel: &AtomicBool) -> Result<String, Error> {
+/// Tarayıcının dönüşünü bekler; onay kodunu döner. `service` sayfada ve
+/// hatada görünen addır (Playlist Aktarıcı Google için de kullanır).
+pub fn wait_code(l: &TcpListener, service: &str, state: &str, cancel: &AtomicBool) -> Result<String, Error> {
     l.set_nonblocking(true).map_err(|e| auth_err(e.to_string()))?;
     let end = Instant::now() + CONNECT_WAIT;
     loop {
@@ -160,18 +162,18 @@ fn wait_code(l: &TcpListener, state: &str, cancel: &AtomicBool) -> Result<String
             continue;
         }
         if query_value(query, "state").as_deref() != Some(state) {
-            answer(s, false);
+            answer(s, service, false);
             continue; // başka sekmeden gelen istek: asıl dönüşü beklemeye devam
         }
         if let Some(err) = query_value(query, "error") {
-            answer(s, false);
-            return Err(auth_err(if err == "access_denied" { t!("Spotify'da izin verilmedi.", "Permission wasn't granted on Spotify.").to_string() } else { format!("Spotify: {err}") }));
+            answer(s, service, false);
+            return Err(auth_err(if err == "access_denied" { t!(format!("{service}'da izin verilmedi."), format!("Permission wasn't granted on {service}.")) } else { format!("{service}: {err}") }));
         }
         let Some(code) = query_value(query, "code").filter(|c| !c.is_empty()) else {
-            answer(s, false);
+            answer(s, service, false);
             continue;
         };
-        answer(s, true);
+        answer(s, service, true);
         return Ok(code);
     }
 }
@@ -226,7 +228,7 @@ pub fn connect(client_id: &str, open: impl FnOnce(&str), cancel: &AtomicBool) ->
     })?;
     let p = pkce().ok_or_else(|| auth_err("rastgele sayı üretilemedi"))?;
     open(&auth_url(client_id, &p));
-    let code = wait_code(&l, &p.state, cancel)?;
+    let code = wait_code(&l, "Spotify", &p.state, cancel)?;
     drop(l);
     let form = format!(
         "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",

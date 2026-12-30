@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/carlui-core", "crates/carlui-ui", "crates/carlui", "crates/carlui-dock", "crates/carlui-tray", "crates/carlui-island", "crates/carlui-launcher", "crates/carlui-clip", "crates/carlui-sys", "crates/carlui-sensors", "crates/carlui-corners", "crates/carlui-taskmgr", "crates/carlui-convert", "crates/carlui-settings", "crates/carlui-start", "crates/carlui-setup", "crates/carlui-vault",
-    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files", "crates/carlui-dl", "crates/carlui-downloads", "crates/carlui-spotify", "crates/carlui-calendar", "crates/carlui-clock"]
+    "crates/carlui-remover", "crates/carlui-office", "crates/carlui-tools", "crates/carlui-expand", "crates/carlui-replay", "crates/carlui-ai", "crates/carlui-photos", "crates/carlui-files", "crates/carlui-dl", "crates/carlui-downloads", "crates/carlui-spotify", "crates/carlui-calendar", "crates/carlui-clock", "crates/carlui-playlist"]
 
 [workspace.package]
 version = "1.8.2"
@@ -94,6 +94,7 @@ features = [
     "Media_Ocr",
     "Graphics_Imaging",
     "Globalization",
+    "Win32_Globalization",
     "Media_Playback",
     "Storage",
     "Storage_Streams",

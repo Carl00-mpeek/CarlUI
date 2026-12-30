@@ -434,6 +434,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "carlui-playlist"
+version = "1.8.2"
+dependencies = [
+ "carlui-clip",
+ "carlui-core",
+ "carlui-dl",
+ "carlui-spotify",
+ "carlui-ui",
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "carlui-remover"
 version = "1.8.2"
 dependencies = [

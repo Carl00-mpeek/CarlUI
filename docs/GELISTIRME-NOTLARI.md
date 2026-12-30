@@ -33,7 +33,8 @@ crates/
   Pencereler ve araçlar
     carlui-settings, carlui-files, carlui-photos, carlui-vault, carlui-taskmgr,
     carlui-office, carlui-calendar, carlui-clock, carlui-downloads,
-    carlui-convert, carlui-remover, carlui-replay, carlui-tools
+    carlui-convert, carlui-remover, carlui-replay, carlui-tools,
+    carlui-playlist (çalma listesi aktarma ve eşitleme)
   Kurulum
     carlui-setup     tek dosyalık kurucu (CarlUI-Setup.exe)
 ```
@@ -135,6 +136,7 @@ Ayrıntılar GitHub'daki sürüm notlarında.
 
 | Sürüm | Öne çıkan |
 |---|---|
+| 1.8.3 (2026-12-30) | Playlist Aktarıcı (`carlui-playlist`; saatlik eşitleme `carlui/src/playlist.rs`); dock önizlemesinde Discord düğmeleri (`dock/discord.rs`); odak almayan ekran alıntısı, gerçek tam ekranda önce işaret denemesi (`shots/seen.rs`); ses tuşlarını ada alıyor (`volkeys.rs`); ada tam ekrandan 250 ms sonra dönüyor (`RESUME_MS`); Windows ölçeği değişimi (`Island::rescale`, `Panel::set_scale`); eklenti 1.9.1 |
 | 1.8.2 (2026-12-23) | Windows'un ses ekranı gizlenip adada gösteriliyor (`island/winflyout.rs`, `views.rs` `osd_song`); ses çubukları yumuşak (`motion.rs` `Tween::follow`, `slide_volume`); Windows 10 sağ tık menüsünde yuvarlak köşe, seçim ve düğmeler (`carlui-corners/src/menu.cpp`, `selection.rs`); güncelleme köşe yardımcısını da yeniliyor (`--stale`); CarlUI'nin sağ tık menüsü Windows menüsünün renginde, seçim gri (`tone.rs` `menu_base`, `menu_select`); Carl Dosyalar'ın sol menüsünde açık klasörün yolu ve alt klasörleri (`ui/tree.rs`), renkli simgeler (`ui/icons.rs` `Icons::side`) |
 | 1.8.1 (2026-12-22) | Windows 10'da deneysel yuvarlak pencere köşesi (`carlui-corners`, `core/dwm_corners.rs`); kapanıştaki 0x87A çökmesi (`caption.rs`); Ctrl+A (`select.rs`); sığmayan yazı (`render_wrapped`); Windows'un tepsi listesi (`shell_list.rs`); 4:3'te pencereler daralan ekranda kalıyor (`layouts.rs`); Win+X'te metin seçme varsayılan kapalı (`win_x_text`); ses yazmaları ayrı iş parçacığında (`tray/volume_queue.rs`) |
 | 1.8.0 (2026-12-22) | Ayarlar 14 sayfadan 11'e indi (`pages/windows.rs`; eski `--page` adları çalışır); dock'ta sıralama bütün uygulamalar arasında (`dock/reorder.rs`); GitHub sorgu sınırı ayrı ileti (`core/update.rs`) |

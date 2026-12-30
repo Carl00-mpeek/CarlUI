@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const API: &str = "https://api.spotify.com/v1";
+pub(crate) const API: &str = "https://api.spotify.com/v1";
 /// Çalma listesi önbelleğinin ömrü.
 const CACHE_FOR: Duration = Duration::from_secs(60 * 60);
 /// Başarısız ön yüklemeden sonra yeniden denemeden önce beklenen süre:
@@ -73,7 +73,7 @@ fn api_error(status: u32, body: &[u8]) -> Error {
 }
 
 /// Kimlikli tek istek; başarılı yanıtın gövdesini döner.
-fn call(method: &str, url: &str, body: Option<&serde_json::Value>) -> Result<Vec<u8>, Error> {
+pub(crate) fn call(method: &str, url: &str, body: Option<&serde_json::Value>) -> Result<Vec<u8>, Error> {
     let data = body.map(|b| b.to_string()).unwrap_or_default();
     let mut retried_auth = false;
     let mut retried_rate = false;
@@ -115,12 +115,12 @@ fn retry_server<T>(waits: &[Duration], mut f: impl FnMut() -> Result<T, Error>) 
     f()
 }
 
-fn get(url: &str) -> Result<serde_json::Value, Error> {
+pub(crate) fn get(url: &str) -> Result<serde_json::Value, Error> {
     let body = retry_server(&SERVER_RETRY, || call("GET", url, None))?;
     Ok(serde_json::from_slice(&body).unwrap_or_default())
 }
 
-fn str_of(v: &serde_json::Value, k: &str) -> String {
+pub(crate) fn str_of(v: &serde_json::Value, k: &str) -> String {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
 }
 

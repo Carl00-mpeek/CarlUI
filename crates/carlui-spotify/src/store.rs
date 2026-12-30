@@ -43,8 +43,7 @@ pub fn save(s: &Saved) -> bool {
 
 /// Çözülmüş yenileme anahtarı.
 pub fn refresh_token(s: &Saved) -> Option<String> {
-    let blob = b64_decode(&s.refresh)?;
-    String::from_utf8(dpapi::unprotect(&blob)?).ok().filter(|t| !t.is_empty())
+    unseal(&s.refresh)
 }
 
 pub fn set_refresh(s: &mut Saved, token: &str) -> bool {
@@ -53,16 +52,22 @@ pub fn set_refresh(s: &mut Saved, token: &str) -> bool {
 
 /// Çözülmüş Soloist anahtarı.
 pub fn soloist_key(s: &Saved) -> Option<String> {
-    let blob = b64_decode(&s.soloist_key)?;
-    String::from_utf8(dpapi::unprotect(&blob)?).ok().filter(|t| !t.is_empty())
+    unseal(&s.soloist_key)
 }
 
 pub fn set_soloist_key(s: &mut Saved, key: &str) -> bool {
     seal(key).map(|v| s.soloist_key = v).is_some()
 }
 
-fn seal(secret: &str) -> Option<String> {
+/// Sırrı DPAPI ile şifreler, base64 döner.
+pub fn seal(secret: &str) -> Option<String> {
     dpapi::protect(secret.as_bytes()).map(|b| b64(&b, STD))
+}
+
+/// `seal` ile şifrelenmiş sır; bozuksa ya da boşsa `None`.
+pub fn unseal(sealed: &str) -> Option<String> {
+    let blob = b64_decode(sealed)?;
+    String::from_utf8(dpapi::unprotect(&blob)?).ok().filter(|t| !t.is_empty())
 }
 
 pub const STD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

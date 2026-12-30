@@ -12,8 +12,15 @@ extern crate carlui_core;
 mod api;
 mod auth;
 pub mod device;
+pub mod library;
 pub mod soloist;
 mod store;
+
+/// Başka servislerin OAuth bağlantısı ve şifreli kaydı için ortak parçalar.
+pub mod oauth {
+    pub use crate::auth::{enc, pkce, wait_code, Pkce};
+    pub use crate::store::{b64, b64_decode, seal, unseal, STD, URL};
+}
 
 pub use api::{control, likeable, liked, loading, now_playing, pause, player_json, play_list, play_track, playlists, playlists_cached, playlists_error, prefetch, prefetch_volume, resume, set_liked, set_volume, volume_cached, Control, NowPlaying, Playlist, Repeat, Track};
 pub use auth::{connect, valid_client_id, REDIRECT};

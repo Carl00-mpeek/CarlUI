@@ -41,6 +41,7 @@ fn describe(pkg: &str) -> (&'static str, &'static str) {
         "carlui-downloads" => ("CarlUI İndirmeler", "CarlUI Downloads"),
         "carlui-calendar" => ("Carl Takvim", "Carl Calendar"),
         "carlui-clock" => ("Carl Saat", "Carl Clock"),
+        "carlui-playlist" => ("Playlist Aktarıcı", "Playlist Converter"),
         "carlui-setup" => ("CarlUI Kurulum", "CarlUI Setup"),
         _ => ("CarlUI", "CarlUI"),
     }

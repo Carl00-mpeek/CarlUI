@@ -253,7 +253,8 @@ fn run(o: &Options, rep: &Reporter) -> Outcome {
             let f = !o.dir.join("carlui-files.exe").exists() || shell::shortcut(&m.join(t!("Carl Dosyalar.lnk", "Carl Files.lnk")), &o.dir.join("carlui-files.exe"), "", t!("İki panelli dosya yöneticisi (zip, rar, 7z)", "Two-panel file manager (zip, rar, 7z)"));
             let g = !o.dir.join("carlui-downloads.exe").exists() || shell::shortcut(&m.join(t!("CarlUI İndirmeler.lnk", "CarlUI Downloads.lnk")), &o.dir.join("carlui-downloads.exe"), "", t!("İndirme yöneticisi", "Download manager"));
             let h = !o.planner || planner::shortcuts(&m, &o.dir);
-            if !(a && b && c && d && e && f && g && h) {
+            let i = !o.dir.join("carlui-playlist.exe").exists() || shell::shortcut(&m.join(t!("Playlist Aktarıcı.lnk", "Playlist Converter.lnk")), &o.dir.join("carlui-playlist.exe"), "", t!("Çalma listelerini müzik servisleri arasında aktarır", "Moves playlists between music services"));
+            if !(a && b && c && d && e && f && g && h && i) {
                 notes.push(t!("Başlat menüsü kısayollarının bazıları oluşturulamadı", "Some Start menu shortcuts couldn't be created").into());
             }
         }

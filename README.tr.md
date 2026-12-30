@@ -162,6 +162,10 @@ https://github.com/user-attachments/assets/32ac0719-0703-4333-b002-407c6ebbbc30
 - **İndirme yöneticisi:** Aramaya bağlantı yapıştırıp "İndir" de (ya da
   `indir <adres>` yaz); dosya İndirilenler'e iner, adada yüzde ve hız görünür.
   Duraklat / sürdür / iptal.
+- **Playlist Aktarıcı:** Çalma listelerini Spotify, YouTube, Apple Music, Deezer
+  ve iTunes arasında aktarır; iki listeyi eşitli tutabilir (birine eklenen
+  şarkı ötekine de eklenir). Herkese açık listeler hesapsız okunur; Spotify ve
+  YouTube'a yazmak için hesabını bağlarsın.
 - **Görünüm:** Açık / koyu / sistem teması, vurgu rengi, cam yoğunluğu, köşe
   yuvarlaklığı, animasyon hızı ve isteğe bağlı **CarlUI imleci** (kapatınca
   Windows'un imleci geri gelir).

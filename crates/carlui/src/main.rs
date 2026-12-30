@@ -21,6 +21,7 @@ mod filedlg;
 mod fullscreen;
 mod hotkey;
 mod layouts;
+mod playlist;
 mod pointer;
 mod shake;
 mod presence;
@@ -66,6 +67,8 @@ const TIMER_CURSOR: usize = 4;
 const TIMER_WINDOWS: usize = 5;
 /// Ekran değişimi ya da uyanma yatıştı: pencereleri geri koy.
 const TIMER_WINDOWS_BACK: usize = 6;
+/// Çalma listesi eşitlemesinin zamanı geldi mi?
+const TIMER_PLAYLIST: usize = 8;
 
 struct Host {
     hwnd: HWND,
@@ -418,6 +421,7 @@ fn run() -> Result<()> {
         // Ön plan değişmeden tam ekrana geçen oyunlar için seyrek bir yedek kontrol.
         SetTimer(hwnd, TIMER_FULLSCREEN, 1500, None);
         SetTimer(hwnd, TIMER_WINDOWS, 5000, None);
+        SetTimer(hwnd, TIMER_PLAYLIST, playlist::CHECK_MS, None);
         // Yeni kurulumda karşılama (tam ekran yokken, birkaç saniye sonra).
         welcome::arm(hwnd, &cfg);
 

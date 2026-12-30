@@ -85,6 +85,17 @@ $marks = @{
     # Takvim ve saat: Windows simge yazı tipinden.
     'calendar' = 'E787'
     'clock'    = 'E917'
+    # Playlist Aktarıcı: şarkı satırları ve sağa giden ok.
+    'playlist' = {
+        param($g, $s, $b)
+        $pen = New-Object System.Drawing.Pen $white, ([float][Math]::Max(1.2, 0.065 * $s))
+        $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+        $pt = { param($x, $y) New-Object System.Drawing.PointF ($x * $s), ($y * $s) }
+        $g.DrawLine($pen, (& $pt 0.26 0.31), (& $pt 0.74 0.31))
+        $g.DrawLine($pen, (& $pt 0.26 0.47), (& $pt 0.56 0.47))
+        $g.DrawLine($pen, (& $pt 0.26 0.68), (& $pt 0.74 0.68))
+        $g.DrawLines($pen, [System.Drawing.PointF[]]@((& $pt 0.62 0.56), (& $pt 0.74 0.68), (& $pt 0.62 0.80)))
+    }
     # Sensörler: termometre.
     'sensors'  = { param($g, $s, $b) $g.FillPath($b, (RoundRect (0.43*$s) (0.18*$s) (0.14*$s) (0.46*$s) (0.07*$s))); $g.FillEllipse($b, (0.36*$s), (0.56*$s), (0.28*$s), (0.28*$s)) }
 }
