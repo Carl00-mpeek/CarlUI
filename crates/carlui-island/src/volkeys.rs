@@ -117,7 +117,7 @@ impl App {
         if !self.cfg.notify.volume_osd || ((self.fullscreen || self.exclusive) && !self.cfg.game.show_osd) {
             return false;
         }
-        if self.exclusive && gamescreen::osd_monitor(&self.cfg, &self.game_monitor).is_none() {
+        if self.taken_screen(false).is_some_and(|game| gamescreen::osd_monitor(&self.cfg, &game).is_none()) {
             return false;
         }
         let old = self.osd.replace(Osd::Volume { level: 0, muted: false });

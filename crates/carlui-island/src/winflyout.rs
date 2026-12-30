@@ -1,12 +1,13 @@
-//! Windows 10'un kendi ses ve medya ekranı (sol üstteki koyu kutu). Aynı bilgi
-//! adada gösterildiğinde o kutu gizlenir, ikisi üst üste binmez.
+//! Windows 10'un kendi ses ve medya ekranı (sol üstteki koyu kutu). Ses adada
+//! gösterildiğinde o kutu gizlenir, ikisi üst üste binmez. Medya tuşuyla açılan
+//! kutuya dokunulmaz (kullanıcının isteği).
 //!
-//! Ses tuşlarında kutu çoğu zaman hiç açılmaz (`volkeys`); burası medya tuşları
-//! ve adanın görmediği ses tuşları (yönetici penceresi önde) içindir.
+//! Ses tuşlarında kutu çoğu zaman hiç açılmaz (`volkeys`); burası adanın
+//! görmediği ses tuşları (yönetici penceresi önde) içindir.
 //!
 //! Kutu Gezgin'in tek bir penceresidir ve parlaklık ile uçak modunu da o
-//! gösterir. Bu yüzden kalıcı kapatılmaz: her açılışında bir ses ya da medya
-//! tuşundan mı geldiğine bakılır, yalnızca ada göstergeyi açtıysa gizlenir.
+//! gösterir. Bu yüzden kalıcı kapatılmaz: her açılışında bir ses tuşundan mı
+//! geldiğine bakılır, yalnızca ada göstergeyi açtıysa gizlenir.
 //! Ada kapanınca Windows'un ekranı kendiliğinden eskisi gibi çalışır.
 
 use super::*;
@@ -101,26 +102,22 @@ impl App {
         if !self.cfg.notify.volume_osd {
             return;
         }
+        // Medya tuşu: Windows'un kutusu ekranda kalır.
+        if keys & MEDIA_KEYS != 0 && keys & VOLUME_KEYS == 0 {
+            self.flyout.seen = None;
+            return;
+        }
         let near = self.flyout.moved.is_some_and(|t| t.elapsed() < NEAR);
         if keys & VOLUME_KEYS != 0 || near {
             if let Some((level, muted)) = audio::current() {
                 self.show_osd(Osd::Volume { level, muted });
             }
-        } else if keys & MEDIA_KEYS != 0 {
-            if self.media_active() && self.desired() != View::MediaFull {
-                self.show_osd(Osd::Track);
-            }
         } else {
             self.flyout.seen = Some((hwnd, Instant::now()));
             return;
         }
-        let shows = match self.desired() {
-            View::Osd => true,
-            // Açık medya kartı şarkıyı zaten gösteriyor; sistem sesini göstermiyor.
-            View::MediaFull => keys & VOLUME_KEYS == 0 && !near,
-            _ => false,
-        };
-        if shows {
+        // Açık medya kartı sistem sesini göstermiyor: o zaman kutu kalır.
+        if self.desired() == View::Osd {
             hide(hwnd);
         }
     }
