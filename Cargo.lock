@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "carlui"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "serde",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-ai"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "deflate64",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-calendar"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-clip"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "serde",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-clock"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-convert"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-ai",
  "carlui-clip",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-core"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-corners"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "cc",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-dl"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "serde",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-dock"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-sys",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-downloads"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-expand"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-files"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-island"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-launcher"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-spotify",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-office"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "calamine",
  "carlui-core",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-photos"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-ai",
  "carlui-core",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-playlist"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-remover"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-replay"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-ui",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-sensors"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-sys",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-settings"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-ai",
  "carlui-core",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-setup"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-ui",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-spotify"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-dl",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-start"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-launcher",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-sys"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "windows",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-taskmgr"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-sys",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-tools"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-clip",
  "carlui-core",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-tray"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "carlui-ui",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-ui"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "carlui-core",
  "windows",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "carlui-vault"
-version = "1.8.4"
+version = "1.8.5"
 dependencies = [
  "argon2",
  "carlui-core",
