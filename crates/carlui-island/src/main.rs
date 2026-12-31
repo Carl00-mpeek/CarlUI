@@ -586,7 +586,7 @@ impl App {
         }
         // Özel tam ekran oyunun monitöründe beliren her pencere oyunu düşürür:
         // gösterge oyunun olmadığı monitörde çıkar (tek monitörde hiç çıkmaz).
-        if let Some(game) = self.taken_screen(osd == Osd::Track) {
+        if let Some(game) = self.taken_screen() {
             let Some(rect) = gamescreen::osd_monitor(&self.cfg, &game) else {
                 info!("gösterge açılmadı: oyunun ekranı ve başka monitör yok");
                 // Ada zaten görünüyorsa kartındaki şarkı eski kalmasın.

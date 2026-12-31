@@ -170,14 +170,15 @@ pub fn rank(index: &[Entry], query: &str) -> Vec<Entry> {
     hits.into_iter().filter(|(_, _, e)| seen.insert((e.page, fold(&e.label)))).take(MAX).map(|(_, _, e)| e.clone()).collect()
 }
 
-/// Bütün sayfaları görünmeden çizip satırlarını toplar.
-pub fn build(app: &App, p: &mut P, x: f32, w: f32) -> Vec<Entry> {
+/// Bütün sayfaları görünmeden çizip satırlarını toplar. `place`: animasyon
+/// kimliklerinin başlangıcı; ekrandaki sayfalarınki 0'dır.
+pub fn build(app: &App, p: &mut P, x: f32, w: f32, place: u64) -> Vec<Entry> {
     let mut out = Vec::new();
     for (n, pg) in Page::ALL.iter().enumerate() {
         out.push(Entry { page: *pg, section: String::new(), label: pg.title().to_string(), info: String::new(), y: 0.0, h: 0.0, hit: Some(p.hits.len()) });
         crate::ui::record_start();
         let mut f = Flow::new(x, 0.0, w);
-        carlui_ui::tween::place(n as u64 + 1, x, 0.0);
+        carlui_ui::tween::place(place + n as u64 + 1, x, 0.0);
         crate::meta::set_page(Some(*pg));
         crate::pages::paint_page(app, *pg, p, &mut f);
         crate::meta::set_page(None);

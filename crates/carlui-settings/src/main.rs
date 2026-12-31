@@ -583,14 +583,27 @@ impl App {
                 rt.BeginDraw();
                 base.PushAxisAlignedClip(&R::new(0.0, 0.0, 0.0, 0.0).d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
             }
-            let index = find::build(self, &mut p, x, cw);
+            let index = find::build(self, &mut p, x, cw, 0);
+            // Güncellemeden sonraki ilk açılış: açma kapamalar ters çevrilince ya da
+            // varsayılan ayarla kaybolan satırlar "Yeni" sayılmasın (bkz. `meta::news`).
+            let steady = (!self.meta_ready && meta::updated()).then(|| {
+                let flipped = meta::flipped(&self.cfg);
+                let real = std::mem::replace(&mut self.cfg, flipped);
+                let mut p = P { rt: &base, fonts: &self.fonts, mouse: (-1.0e6, -1.0e6), hits: &mut Vec::new(), accent: carlui_ui::tone::accent(self.accent) };
+                let mut keep = meta::labels(&find::build(self, &mut p, x, cw, 1000));
+                self.cfg = Config::default();
+                let plain = meta::labels(&find::build(self, &mut p, x, cw, 2000));
+                self.cfg = real;
+                keep.retain(|l| plain.contains(l));
+                keep
+            });
             unsafe {
                 base.PopAxisAlignedClip();
                 let _ = rt.EndDraw(None, None);
             }
             if !self.meta_ready {
                 self.meta_ready = true;
-                meta::init(self, &index, &scratch);
+                meta::init(self, &index, &scratch, steady.as_ref());
                 if let Some((pg, label)) = self.jump.take() {
                     let want = find::fold(label.trim());
                     let hit = index.iter().filter(|e| e.page == pg).find(|e| find::fold(&e.label) == want).or_else(|| index.iter().find(|e| find::fold(&e.label) == want));

@@ -6,7 +6,8 @@
 //!   tıklayınca `carlui-settings --jump <sayfa> <başlık>` o satıra gider.
 //! - **"Yeni" rozeti**: güncellemeden sonra önceki sürümün dizininde olmayan
 //!   satırlar ve bölümler; kenar çubuğunda o sayfanın yanında nokta. Bir
-//!   sonraki güncellemeye kadar kalır.
+//!   sonraki güncellemeye kadar kalır. Başka bir ayar açılınca görünen satırlar
+//!   rozet almaz: önceki dizinde yoklukları yeni oldukları anlamına gelmez.
 //! - **Bölümü varsayılana döndür**: her bölümdeki denetimlerin (`Act::Edit`,
 //!   `Act::Slider`) kapanışları ayarın bir kopyasına uygulanır; değişen
 //!   alanlar o bölümün alanlarıdır. Elle liste tutulmaz, yeni eklenen her ayar
@@ -107,7 +108,8 @@ pub fn armed(page: Page, section: &str) -> bool {
 
 /// Dizin çıkarıldıktan sonra: bölüm alanları, "yeni" listesi ve dizin dosyası.
 /// `hits` dizin çizilirken toplanan tıklama alanlarıdır (`Entry::hit` bunun içine işaret eder).
-pub fn init(app: &App, index: &[Entry], hits: &[(R, Act)]) {
+/// `steady`: bkz. `news`.
+pub fn init(app: &App, index: &[Entry], hits: &[(R, Act)], steady: Option<&HashSet<String>>) {
     PROBING.with(|p| p.set(true));
     let keys = section_keys(&app.cfg, index, hits);
     PROBING.with(|p| p.set(false));
@@ -118,7 +120,7 @@ pub fn init(app: &App, index: &[Entry], hits: &[(R, Act)]) {
         v.sort();
         carlui_core::info!("ayarlar: bölüm alanları\n{}", v.join("\n"));
     }
-    let (new, new_pages) = news(index);
+    let (new, new_pages) = news(index, steady);
     S.with(|s| {
         let mut s = s.borrow_mut();
         s.keys = keys;
@@ -261,10 +263,42 @@ fn header() -> String {
     format!("{MAGIC}\t{VERSION}\t{}", lang())
 }
 
-/// Önceki sürümün dizinine göre bu sürümde yeni olanlar; dizin dosyasını da yazar.
-fn news(index: &[Entry]) -> (HashSet<String>, HashSet<Page>) {
+pub fn labels(index: &[Entry]) -> HashSet<String> {
+    index.iter().map(|e| fold(e.label.trim())).collect()
+}
+
+/// Dizin dosyası başka bir sürümden mi kaldı?
+pub fn updated() -> bool {
+    let old = std::fs::read_to_string(index_file()).unwrap_or_default();
+    let mut head = old.lines().next().unwrap_or("").split('\t');
+    head.next() == Some(MAGIC) && head.next() != Some(VERSION)
+}
+
+/// Bütün açma kapamaları ters çevrilmiş ayar: bunlara bağlı satırlar onunla
+/// çizilince kaybolur.
+pub fn flipped(cfg: &Config) -> Config {
+    fn flip(v: &mut Value) {
+        match v {
+            Value::Bool(b) => *b = !*b,
+            Value::Object(m) => m.values_mut().for_each(flip),
+            _ => {}
+        }
+    }
+    let mut v = serde_json::to_value(cfg).unwrap_or(Value::Null);
+    flip(&mut v);
+    serde_json::from_value(v).unwrap_or_else(|_| cfg.clone())
+}
+
+/// Önceki sürümde olmayan ve başka bir ayara bağlı olmayan başlıklar.
+fn fresh(labels: &HashSet<String>, before: &HashSet<String>, steady: Option<&HashSet<String>>) -> HashSet<String> {
+    labels.iter().filter(|l| !before.contains(*l) && steady.is_none_or(|s| s.contains(*l))).cloned().collect()
+}
+
+/// Önceki sürümün dizinine göre bu sürümde yeni olanlar; dizin dosyasını da
+/// yazar. `steady`: açma kapamalar tersken ve varsayılan ayarla da görünen başlıklar.
+fn news(index: &[Entry], steady: Option<&HashSet<String>>) -> (HashSet<String>, HashSet<Page>) {
     let body = lines(index);
-    let labels: HashSet<String> = index.iter().map(|e| fold(e.label.trim())).collect();
+    let labels = labels(index);
     let old = std::fs::read_to_string(index_file()).unwrap_or_default();
     let mut it = old.lines();
     let head: Vec<&str> = it.next().unwrap_or("").split('\t').collect();
@@ -273,7 +307,7 @@ fn news(index: &[Entry]) -> (HashSet<String>, HashSet<Page>) {
         if head.get(1) != Some(&VERSION) {
             // Güncelleme sonrası ilk açılış: farkı bul ve bu sürüm için sakla.
             let before: HashSet<String> = it.filter_map(|l| l.split('\t').nth(3)).map(|l| fold(l.trim())).collect();
-            new = labels.iter().filter(|l| !before.contains(*l)).cloned().collect();
+            new = fresh(&labels, &before, steady);
             let mut text = header();
             for l in &new {
                 text.push('\n');
@@ -329,6 +363,22 @@ mod tests {
         let r = reset(&c, &[path("dock.icon_size")]);
         assert_eq!(r.dock.icon_size, Config::default().dock.icon_size);
         assert_eq!(r.dock.show_search, c.dock.show_search);
+    }
+
+    #[test]
+    fn rows_behind_a_toggle_are_not_new() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let now = set(&["imlec", "stil", "yeni ayar"]);
+        assert_eq!(fresh(&now, &set(&["imlec"]), Some(&set(&["imlec", "yeni ayar"]))), set(&["yeni ayar"]));
+    }
+
+    #[test]
+    fn flipped_turns_every_toggle() {
+        let c = Config::default();
+        let f = flipped(&c);
+        assert_eq!(f.cursor.enabled, !c.cursor.enabled);
+        assert_eq!(f.dock.icon_size, c.dock.icon_size);
+        assert!(flipped(&f) == c);
     }
 
     #[test]

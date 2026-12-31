@@ -224,7 +224,7 @@ pub(crate) extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         // düşürür (şarkı değişince oyundan atılma). Oyun bitince
                         // `Event::Fullscreen` adayı yerine götürür.
                         if a.osd.is_none() && !a.exclusive {
-                            if a.taken_screen(true).is_some() {
+                            if a.taken_screen().is_some() {
                                 SetTimer(hwnd, TIMER_HOME, 5000, None);
                             } else {
                                 a.restore_monitor();
